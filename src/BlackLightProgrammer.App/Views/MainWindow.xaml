@@ -13,6 +13,7 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <views:InverseBooleanToVisibilityConverter x:Key="InvBoolToVis" />
+        <views:InverseBooleanConverter x:Key="InvBool" />
     </Window.Resources>
 
     <Grid Margin="8">
@@ -55,6 +56,7 @@
                               MaxWidth="340"
                               ItemsSource="{Binding DeviceBar.Ports}"
                               SelectedItem="{Binding DeviceBar.SelectedPort}"
+                              IsEnabled="{Binding IsBusy, Converter={StaticResource InvBool}}"
                               DisplayMemberPath="DisplayText"
                               Padding="6,3"
                               Margin="0,0,6,2" />
@@ -272,6 +274,7 @@
                     <ListBox Grid.Row="3"
                              ItemsSource="{Binding FilteredModels}"
                              SelectedItem="{Binding SelectedModel}"
+                             IsEnabled="{Binding IsBusy, Converter={StaticResource InvBool}}"
                              Visibility="{Binding HasFilteredModels, Converter={StaticResource BoolToVis}}"
                              BorderThickness="1"
                              BorderBrush="#E2E8F0"

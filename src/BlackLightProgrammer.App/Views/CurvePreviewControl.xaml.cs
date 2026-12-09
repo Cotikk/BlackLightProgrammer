@@ -48,6 +48,7 @@ public partial class CurvePreviewControl : UserControl
     public CurvePreviewControl()
     {
         InitializeComponent();
+        PlotCanvas.LostMouseCapture += OnPlotCanvasLostMouseCapture;
         DataContextChanged += OnDataContextChanged;
         Unloaded += OnUnloaded;
     }
@@ -155,7 +156,11 @@ public partial class CurvePreviewControl : UserControl
             return;
         }
 
-        ComputeBounds(_boundItem);
+        if (!_draggingPointIndex.HasValue)
+        {
+            ComputeBounds(_boundItem);
+        }
+
         DrawGridAndAxes(plotWidth, plotHeight);
 
         var polyline = new Polyline
@@ -338,6 +343,7 @@ public partial class CurvePreviewControl : UserControl
 
         if (sender is Ellipse { Tag: int index } && index >= 0 && index < _boundItem.CurvePoints.Count)
         {
+            ComputeBounds(_boundItem);
             _boundItem.SelectedCurvePoint = _boundItem.CurvePoints[index];
             _draggingPointIndex = index;
             PlotCanvas.CaptureMouse();
@@ -374,6 +380,16 @@ public partial class CurvePreviewControl : UserControl
         {
             _draggingPointIndex = null;
             PlotCanvas.ReleaseMouseCapture();
+            RedrawCurve();
+        }
+    }
+
+    private void OnPlotCanvasLostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (_draggingPointIndex.HasValue)
+        {
+            _draggingPointIndex = null;
+            RedrawCurve();
         }
     }
 }

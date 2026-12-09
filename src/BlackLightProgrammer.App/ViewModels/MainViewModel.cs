@@ -20,8 +20,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly AdapterRegistry _adapterRegistry;
     private readonly WriteSafetyCoordinator _writeSafetyCoordinator;
     private readonly HashSet<AdapterProcessHost> _subscribedHosts = new();
+    private readonly SemaphoreSlim _operationGate = new(1, 1);
 
     private AdapterProcessHost? _activeHost;
+    private long _schemaLoadGeneration;
     private bool _suppressBrandChange;
     private bool _suppressModelChange;
     private bool _initialized;
@@ -151,9 +153,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        var generation = Interlocked.Increment(ref _schemaLoadGeneration);
         if (value is not null)
         {
-            _ = LoadModelSchemaAsync(value.ModelId);
+            _ = LoadModelSchemaAsync(value.ModelId, generation);
         }
         else
         {
@@ -688,20 +691,25 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 await DisconnectActiveAsync();
             }
 
-            var host = await EnsureActiveHostAsync(brandId);
-            _activeHost = host;
+            ClearBrandSessionState();
 
+            var host = await EnsureActiveHostAsync(brandId, setAsActiveHost: false);
             var capabilities = await host.GetCapabilitiesAsync();
+            var models = await host.ListModelsAsync();
+            var adapterPorts = await host.ListPortsAsync();
+            var windowsPorts = await Task.Run(() => _portDiscoveryService.DiscoverPorts());
+            var mergedPorts = _portDiscoveryService.MergeWithAdapterPorts(windowsPorts, adapterPorts);
+
+            _activeHost = host;
             DeviceBar.ActiveCapabilities = capabilities;
 
-            var models = await host.ListModelsAsync();
             AllModels.Clear();
             foreach (var model in models)
             {
                 AllModels.Add(model);
             }
 
-            await RefreshPortsInternalAsync(preferredPortId);
+            DeviceBar.SetPorts(mergedPorts, preferredPortId);
 
             _suppressModelChange = true;
             ApplyModelFilter();
@@ -727,14 +735,48 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         });
     }
 
-    private async Task LoadModelSchemaAsync(string modelId)
+    private void ClearBrandSessionState()
     {
-        if (_activeHost is null)
-        {
-            return;
-        }
+        Interlocked.Increment(ref _schemaLoadGeneration);
+        _activeHost = null;
+        DeviceBar.IsConnected = false;
+        DeviceBar.ConnectedPortId = null;
+        DeviceBar.ConnectedTransport = null;
+        DeviceBar.ActiveCapabilities = null;
+        DeviceBar.SetPorts(Array.Empty<DevicePortInfo>());
+        AllModels.Clear();
+        _suppressModelChange = true;
+        SelectedModel = null;
+        _suppressModelChange = false;
+        ApplyModelFilter();
+        ParameterEditor.Clear();
+        NotifyActionCommands();
+    }
 
-        await ExecuteSafeAsync(() => LoadModelSchemaInternalAsync(_activeHost, modelId));
+    private async Task LoadModelSchemaAsync(string modelId, long generation)
+    {
+        await ExecuteSafeAsync(async () =>
+        {
+            if (_activeHost is null ||
+                generation != Volatile.Read(ref _schemaLoadGeneration) ||
+                !string.Equals(SelectedModel?.ModelId, modelId, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            var host = _activeHost;
+            var schema = await host.GetModelSchemaAsync(modelId);
+            if (!ReferenceEquals(_activeHost, host) ||
+                generation != Volatile.Read(ref _schemaLoadGeneration) ||
+                !string.Equals(SelectedModel?.ModelId, modelId, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            ParameterEditor.LoadSchema(schema);
+            NotifyActionCommands();
+            StatusText = AppStrings.Format("Str_StatusSchemaLoadedFormat", schema.ModelName, schema.Parameters.Count);
+        });
     }
 
     private async Task LoadModelSchemaInternalAsync(AdapterProcessHost host, string modelId)
@@ -831,7 +873,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    private async Task<AdapterProcessHost> EnsureActiveHostAsync(string brandId, CancellationToken ct = default)
+    private async Task<AdapterProcessHost> EnsureActiveHostAsync(
+        string brandId,
+        CancellationToken ct = default,
+        bool setAsActiveHost = true)
     {
         var host = await _adapterRegistry.GetOrStartAsync(brandId, ct);
         if (_subscribedHosts.Add(host))
@@ -840,7 +885,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             host.DiagnosticLineReceived += (_, line) => CaptureConsole.AppendDiagnostic(host.BrandId, line);
         }
 
-        _activeHost = host;
+        if (setAsActiveHost)
+        {
+            _activeHost = host;
+        }
+
         return host;
     }
 
@@ -929,6 +978,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private async Task ExecuteSafeAsync(Func<Task> action)
     {
+        await _operationGate.WaitAsync();
         IsBusy = true;
         try
         {
@@ -948,6 +998,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             IsBusy = false;
             UpdateLeaseStatus();
+            _operationGate.Release();
         }
     }
 

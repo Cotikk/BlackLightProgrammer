@@ -150,14 +150,19 @@ public sealed partial class ParameterItemViewModel : ObservableObject
                     var num = value.NumberValue ?? Descriptor.DefaultValue.NumberValue ?? 0;
                     NumberValue = num;
                     NumberText = num.ToString("G", CultureInfo.InvariantCulture);
+                    TextValue = HasUnit ? $"{NumberText} {Unit}" : NumberText;
                     break;
 
                 case ParameterKind.Enum:
-                    SelectedEnumOption = value.StringValue ?? Descriptor.DefaultValue.StringValue ?? EnumOptions.FirstOrDefault();
+                    var enumOption = value.StringValue ?? Descriptor.DefaultValue.StringValue ?? EnumOptions.FirstOrDefault();
+                    SelectedEnumOption = enumOption;
+                    TextValue = enumOption ?? string.Empty;
                     break;
 
                 case ParameterKind.Boolean:
-                    BoolValue = value.BoolValue ?? Descriptor.DefaultValue.BoolValue ?? false;
+                    var boolVal = value.BoolValue ?? Descriptor.DefaultValue.BoolValue ?? false;
+                    BoolValue = boolVal;
+                    TextValue = boolVal.ToString();
                     break;
 
                 case ParameterKind.Curve:

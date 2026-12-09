@@ -69,7 +69,7 @@
                            FontWeight="SemiBold"
                            TextWrapping="Wrap" />
                 <CheckBox IsChecked="{Binding ForceOverride}"
-                          IsEnabled="{Binding HasResult, Converter={StaticResource InvBool}, FallbackValue=True}"
+                          IsEnabled="{Binding CanToggleForceOverride}"
                           Content="{DynamicResource Str_WriteDiffForceOverride}"
                           Margin="0,6,0,0"
                           Foreground="#7F1D1D"
@@ -282,6 +282,7 @@
                         Margin="0,0,8,0" />
                 <Button Content="{Binding CancelOrCloseButtonText}"
                         IsCancel="True"
+                        IsEnabled="{Binding IsExecuting, Converter={StaticResource InvBool}}"
                         Click="OnCloseClicked"
                         Padding="14,6" />
             </StackPanel>

@@ -96,6 +96,8 @@ public sealed partial class WriteDiffViewModel : ObservableObject
 
     public bool HasResult => ExecutionResult is not null;
 
+    public bool CanToggleForceOverride => !IsExecuting && !HasResult;
+
     public bool CanConfirmWrite =>
         !IsExecuting &&
         !HasResult &&
@@ -151,6 +153,7 @@ public sealed partial class WriteDiffViewModel : ObservableObject
 
     partial void OnIsExecutingChanged(bool value)
     {
+        OnPropertyChanged(nameof(CanToggleForceOverride));
         OnPropertyChanged(nameof(CanConfirmWrite));
         ConfirmWriteCommand.NotifyCanExecuteChanged();
     }
@@ -158,6 +161,7 @@ public sealed partial class WriteDiffViewModel : ObservableObject
     partial void OnExecutionResultChanged(WriteExecutionResult? value)
     {
         OnPropertyChanged(nameof(HasResult));
+        OnPropertyChanged(nameof(CanToggleForceOverride));
         OnPropertyChanged(nameof(CanConfirmWrite));
         OnPropertyChanged(nameof(CancelOrCloseButtonText));
         OnPropertyChanged(nameof(IsResultSuccess));

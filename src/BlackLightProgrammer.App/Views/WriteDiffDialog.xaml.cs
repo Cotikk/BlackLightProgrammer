@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using BlackLightProgrammer.App.ViewModels;
 
@@ -11,17 +12,25 @@ public partial class WriteDiffDialog : Window
         DataContext = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
     }
 
-    private void OnCloseClicked(object sender, RoutedEventArgs e)
+    protected override void OnClosing(CancelEventArgs e)
     {
-        if (DataContext is WriteDiffViewModel { IsResultSuccess: true })
+        if (DataContext is WriteDiffViewModel { IsExecuting: true })
         {
-            DialogResult = true;
-        }
-        else
-        {
-            DialogResult = false;
+            e.Cancel = true;
+            return;
         }
 
+        base.OnClosing(e);
+    }
+
+    private void OnCloseClicked(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is WriteDiffViewModel { IsExecuting: true })
+        {
+            return;
+        }
+
+        DialogResult = DataContext is WriteDiffViewModel { IsResultSuccess: true };
         Close();
     }
 }
