@@ -305,4 +305,209 @@ public class AdapterProcessHostTests
         Assert.Same(diagnosticReceived.Task, completed);
         Assert.Contains("MOCK-COM1", await diagnosticReceived.Task);
     }
+
+    [Fact]
+    public async Task ProcessCrash_ConcurrentCallsAndImmediateRestart_PreserveNewLeaseAndFailCleanly()
+    {
+        var leaseManager = new TransportLeaseManager();
+        await using var host = new AdapterProcessHost(
+            CreateMockLaunchSpec(),
+            leaseManager,
+            TimeSpan.FromSeconds(10));
+
+        // Part 1: Concurrent RPC calls racing with a crash must not throw AdapterCrashedException
+        // before ActiveLease is cleared and IsRunning becomes false.
+        await host.StartAsync();
+        await leaseManager.AcquireAsync(
+            brandId: "mock",
+            portId: "MOCK-COM1",
+            kind: TransportKind.SerialCom,
+            disconnectActiveAsync: _ => Task.CompletedTask);
+        await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom, dryRun: false);
+
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var raceViolations = new ConcurrentQueue<string>();
+        var concurrentTasks = new List<Task>
+        {
+            Task.Run(async () =>
+            {
+                await startGate.Task;
+                try
+                {
+                    await host.InvokeRawAsync("debug.crash");
+                    raceViolations.Enqueue("debug.crash unexpectedly succeeded.");
+                }
+                catch (AdapterCrashedException)
+                {
+                    if (leaseManager.ActiveLease is not null)
+                    {
+                        raceViolations.Enqueue("ActiveLease was non-null when debug.crash threw AdapterCrashedException.");
+                    }
+
+                    if (host.IsRunning)
+                    {
+                        raceViolations.Enqueue("IsRunning was true when debug.crash threw AdapterCrashedException.");
+                    }
+                }
+            })
+        };
+
+        for (var i = 0; i < 6; i++)
+        {
+            concurrentTasks.Add(Task.Run(async () =>
+            {
+                await startGate.Task;
+                try
+                {
+                    await host.ReadDriverAsync("MOCK-CC-150W");
+                }
+                catch (AdapterCrashedException)
+                {
+                    if (leaseManager.ActiveLease is not null)
+                    {
+                        raceViolations.Enqueue("ActiveLease was non-null when concurrent ReadDriverAsync threw AdapterCrashedException.");
+                    }
+
+                    if (host.IsRunning)
+                    {
+                        raceViolations.Enqueue("IsRunning was true when concurrent ReadDriverAsync threw AdapterCrashedException.");
+                    }
+                }
+            }));
+        }
+
+        startGate.SetResult();
+        await Task.WhenAll(concurrentTasks).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(raceViolations);
+        Assert.Null(leaseManager.ActiveLease);
+        Assert.False(host.IsRunning);
+
+        // Part 2: Immediate StartAsync + AcquireAsync as soon as !IsRunning is observed must retire
+        // the crashed session cleanly so delayed dead-session cleanup never revokes the new lease.
+        for (var iteration = 0; iteration < 3; iteration++)
+        {
+            await host.StartAsync();
+            await leaseManager.AcquireAsync(
+                brandId: "mock",
+                portId: "MOCK-COM1",
+                kind: TransportKind.SerialCom,
+                disconnectActiveAsync: _ => Task.CompletedTask);
+            await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom, dryRun: false);
+
+            var pendingCrashTask = host.InvokeRawAsync("debug.crash");
+
+            var deadline = Stopwatch.StartNew();
+            while (host.IsRunning && deadline.Elapsed < TimeSpan.FromSeconds(3))
+            {
+                await Task.Delay(1);
+            }
+
+            Assert.False(host.IsRunning);
+
+            await host.StartAsync();
+            var newLease = await leaseManager.AcquireAsync(
+                brandId: "mock",
+                portId: "MOCK-COM1",
+                kind: TransportKind.SerialCom,
+                disconnectActiveAsync: _ => Task.CompletedTask);
+
+            await Assert.ThrowsAsync<AdapterCrashedException>(() => pendingCrashTask).WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Allow any delayed exit watchers/cleanup timers from the dead session to run if still active.
+            await Task.Delay(250);
+
+            Assert.Equal(newLease, leaseManager.ActiveLease);
+            Assert.True(host.IsRunning);
+
+            var capabilities = await host.GetCapabilitiesAsync();
+            Assert.Equal("mock", capabilities.BrandId);
+
+            await host.DisconnectAsync();
+            await leaseManager.ReleaseAsync("mock");
+        }
+    }
+
+    [Fact]
+    public async Task ProcessCrash_StdoutEofBeforeExit_WaitsForLeaseReleaseAndPreservesRestartedLease()
+    {
+        // Reproduces the exact race where stdout hits EOF while the child process takes >50ms to exit:
+        // TerminateSessionAsync enters the 50ms WaitForExitAsync window before clearing ActiveLease.
+        const string script =
+            "while ($null -ne ($line = [Console]::In.ReadLine())) { " +
+            "if ($line.Contains('crash-eof')) { " +
+            "[Console]::Out.WriteLine('BLP-RPC:{broken'); [Console]::Out.Flush(); Start-Sleep -Milliseconds 350; exit 77 " +
+            "} " +
+            "if ($line -match '\"id\":\"([^\"]+)\"') { " +
+            "[Console]::Out.WriteLine('BLP-RPC:{\"jsonrpc\":\"2.0\",\"id\":\"' + $Matches[1] + '\",\"result\":{\"ok\":true}}'); " +
+            "[Console]::Out.Flush() " +
+            "} }";
+
+        var encodedCommand = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+        var spec = new AdapterLaunchSpec(
+            BrandId: "mock-race",
+            ExecutablePath: "powershell.exe",
+            Arguments: $"-NoProfile -NonInteractive -EncodedCommand {encodedCommand}",
+            WorkingDirectory: AppContext.BaseDirectory);
+
+        var leaseManager = new TransportLeaseManager();
+        await using var host = new AdapterProcessHost(spec, leaseManager, TimeSpan.FromSeconds(10));
+
+        await host.StartAsync();
+        await leaseManager.AcquireAsync(
+            brandId: "mock-race",
+            portId: "MOCK-COM1",
+            kind: TransportKind.SerialCom,
+            disconnectActiveAsync: _ => Task.CompletedTask);
+
+        // First verify the worker is responsive before triggering EOF-before-exit.
+        await host.InvokeRawAsync("warmup");
+
+        // Now send a request that closes stdout immediately and keeps the process alive for 180ms.
+        // Wait briefly so ReadStdoutLoopAsync enters TerminateSessionAsync and hits the 50ms WaitForExitAsync wait.
+        var inFlightTask = host.InvokeRawAsync("crash-eof");
+        var waitDeadline = Stopwatch.StartNew();
+        while (host.IsRunning && waitDeadline.Elapsed < TimeSpan.FromSeconds(3))
+        {
+            await Task.Delay(1);
+        }
+
+        Assert.False(host.IsRunning);
+
+        // Concurrent InvokeRawAsync during the termination window must wait for ForceRelease before throwing.
+        await Assert.ThrowsAsync<AdapterCrashedException>(() => host.InvokeRawAsync("concurrent-ping"));
+        Assert.Null(leaseManager.ActiveLease);
+
+        // Also test immediate StartAsync + AcquireAsync directly while the prior session is still terminating:
+        // Restart first, acquire new lease, then wait past the dead child's 180ms exit delay.
+        await host.StartAsync();
+        await leaseManager.AcquireAsync(
+            brandId: "mock-race",
+            portId: "MOCK-COM1",
+            kind: TransportKind.SerialCom,
+            disconnectActiveAsync: _ => Task.CompletedTask);
+
+        var secondInFlight = host.InvokeRawAsync("crash-eof");
+        var waitSecond = Stopwatch.StartNew();
+        while (host.IsRunning && waitSecond.Elapsed < TimeSpan.FromSeconds(3))
+        {
+            await Task.Delay(1);
+        }
+
+        await host.StartAsync();
+        var restartedLease = await leaseManager.AcquireAsync(
+            brandId: "mock-race",
+            portId: "MOCK-COM1",
+            kind: TransportKind.SerialCom,
+            disconnectActiveAsync: _ => Task.CompletedTask);
+
+        await Assert.ThrowsAsync<AdapterCrashedException>(() => inFlightTask);
+        await Assert.ThrowsAsync<AdapterCrashedException>(() => secondInFlight);
+
+        // Sleep past the 180ms child exit + 50ms/150ms watchers of the retired dead session.
+        await Task.Delay(300);
+
+        Assert.Equal(restartedLease, leaseManager.ActiveLease);
+        Assert.True(host.IsRunning);
+        await host.InvokeRawAsync("post-restart-ping");
+    }
 }

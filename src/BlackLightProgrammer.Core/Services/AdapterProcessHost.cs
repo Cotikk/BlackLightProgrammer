@@ -55,10 +55,12 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
         public JsonRpcLineChannel Channel { get; }
         public CancellationTokenSource ShutdownCts { get; } = new();
         public ConcurrentDictionary<string, TaskCompletionSource<JsonRpcResponse>> PendingRequests { get; } = new(StringComparer.Ordinal);
+        public TaskCompletionSource TerminationCompleted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task StdoutLoopTask { get; set; } = Task.CompletedTask;
         public Task StderrLoopTask { get; set; } = Task.CompletedTask;
         public Task ExitWatcherTask { get; set; } = Task.CompletedTask;
         public volatile bool IntentionalShutdown;
+        public volatile AdapterCrashedException? CrashException;
         public int Terminated;
 
         public ProcessSession(Process process, JsonRpcLineChannel channel)
@@ -137,19 +139,46 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
         await _lifecycleLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            ProcessSession? sessionToRetire = null;
             lock (_sessionLock)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
 
-                if (_activeSession is { } existing &&
-                    Volatile.Read(ref existing.Terminated) == 0 &&
-                    !SafeHasExited(existing.Process))
+                if (_activeSession is { } existing)
                 {
-                    return;
-                }
+                    if (Volatile.Read(ref existing.Terminated) == 0 &&
+                        !SafeHasExited(existing.Process))
+                    {
+                        return;
+                    }
 
-                _activeSession = null;
-                _lastCrashException = null;
+                    sessionToRetire = existing;
+                }
+                else
+                {
+                    _lastCrashException = null;
+                }
+            }
+
+            if (sessionToRetire is not null)
+            {
+                await TerminateSessionAsync(
+                    sessionToRetire,
+                    "Retiring terminated adapter session before restart.",
+                    innerException: null).ConfigureAwait(false);
+
+                ct.ThrowIfCancellationRequested();
+
+                lock (_sessionLock)
+                {
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+                    if (ReferenceEquals(_activeSession, sessionToRetire))
+                    {
+                        _activeSession = null;
+                    }
+
+                    _lastCrashException = null;
+                }
             }
 
             var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -217,7 +246,8 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
 
             if (session.IntentionalShutdown)
             {
-                await ShutdownSessionGracefullyAsync(session).ConfigureAwait(false);
+                await TerminateSessionAsync(session, "Host disposed during startup.", innerException: null).ConfigureAwait(false);
+                _leaseManager.ForceRelease(_spec.BrandId);
                 throw new ObjectDisposedException(nameof(AdapterProcessHost));
             }
 
@@ -359,6 +389,7 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
         {
             if (session.PendingRequests.TryRemove(requestId, out _))
             {
+                await session.TerminationCompleted.Task.ConfigureAwait(false);
                 throw CreateTerminationException(session, "Session terminated before request was sent.", null);
             }
         }
@@ -425,7 +456,6 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         ProcessSession? sessionToStop;
-        Task? retiredCleanup;
 
         await _lifecycleLock.WaitAsync().ConfigureAwait(false);
         try
@@ -440,8 +470,6 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
                 _disposed = true;
                 sessionToStop = _activeSession;
                 _activeSession = null;
-                retiredCleanup = _retiredCleanupTask;
-                _retiredCleanupTask = null;
             }
 
             if (sessionToStop is not null)
@@ -456,12 +484,20 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
 
         if (sessionToStop is not null)
         {
-            await ShutdownSessionGracefullyAsync(sessionToStop).ConfigureAwait(false);
+            await TerminateSessionAsync(sessionToStop, "Host disposed.", innerException: null).ConfigureAwait(false);
+            _leaseManager.ForceRelease(_spec.BrandId);
+        }
+
+        Task? retiredCleanup;
+        lock (_sessionLock)
+        {
+            retiredCleanup = _retiredCleanupTask;
+            _retiredCleanupTask = null;
         }
 
         if (retiredCleanup is not null)
         {
-            await Task.WhenAny(retiredCleanup, Task.Delay(500)).ConfigureAwait(false);
+            await Task.WhenAny(retiredCleanup, Task.Delay(1000)).ConfigureAwait(false);
         }
 
         _lifecycleLock.Dispose();
@@ -647,72 +683,99 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
     {
         if (Interlocked.Exchange(ref session.Terminated, 1) != 0)
         {
+            await session.TerminationCompleted.Task.ConfigureAwait(false);
             return;
         }
 
-        if (!session.IntentionalShutdown && !SafeHasExited(session.Process))
+        try
         {
-            try
+            var isIntentional = session.IntentionalShutdown;
+
+            if (isIntentional)
             {
-                await Task.WhenAny(session.Process.WaitForExitAsync(), Task.Delay(50)).ConfigureAwait(false);
-            }
-            catch
-            {
-                // Ignore wait errors while terminating crashed session.
+                try
+                {
+                    session.Process.StandardInput.Close();
+                }
+                catch
+                {
+                    // Ignore stdin close errors if process already exited.
+                }
             }
 
             if (!SafeHasExited(session.Process))
             {
-                TryKillProcessTree(session.Process);
+                try
+                {
+                    await Task.WhenAny(
+                        session.Process.WaitForExitAsync(),
+                        Task.Delay(isIntentional ? 500 : 50)).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Ignore wait errors while terminating session.
+                }
+
+                if (!SafeHasExited(session.Process))
+                {
+                    TryKillProcessTree(session.Process);
+                    await Task.WhenAny(
+                        session.Process.WaitForExitAsync(),
+                        Task.Delay(isIntentional ? 500 : 50)).ConfigureAwait(false);
+                }
             }
-        }
 
-        var exitCode = SafeExitCode(session.Process);
-        var exitInfo = exitCode.HasValue ? $" (exit code {exitCode.Value})" : string.Empty;
-        var crashMessage = $"Adapter '{_spec.BrandId}' terminated unexpectedly{exitInfo}: {reason}";
-        var crashException = session.IntentionalShutdown
-            ? null
-            : new AdapterCrashedException(crashMessage, innerException);
+            var exitCode = SafeExitCode(session.Process);
+            var exitInfo = exitCode.HasValue ? $" (exit code {exitCode.Value})" : string.Empty;
+            var crashMessage = $"Adapter '{_spec.BrandId}' terminated unexpectedly{exitInfo}: {reason}";
+            var crashException = isIntentional
+                ? null
+                : new AdapterCrashedException(crashMessage, innerException);
 
-        // Clear active session state and release transport lease BEFORE failing pending TCSs
-        // so callers waking from AdapterCrashedException observe clean state immediately.
-        lock (_sessionLock)
-        {
-            if (ReferenceEquals(_activeSession, session))
+            session.CrashException = crashException;
+
+            // Only mutate host-level state and release the brand lease if this session still owns _activeSession.
+            // Clear _activeSession and release the lease BEFORE failing pending TCSs so callers waking from
+            // AdapterCrashedException immediately observe clean host and lease state.
+            bool ownsHostSession;
+            lock (_sessionLock)
             {
-                _activeSession = null;
+                ownsHostSession = ReferenceEquals(_activeSession, session);
+                if (ownsHostSession)
+                {
+                    _activeSession = null;
+                    if (crashException is not null)
+                    {
+                        _lastCrashException = crashException;
+                    }
+                }
             }
 
-            if (crashException is not null)
+            if (ownsHostSession)
             {
-                _lastCrashException = crashException;
+                _leaseManager.ForceRelease(_spec.BrandId);
             }
-        }
 
-        _leaseManager.ForceRelease(_spec.BrandId);
-
-        try
-        {
-            session.ShutdownCts.Cancel();
-        }
-        catch
-        {
-            // Ignore cancellation errors.
-        }
-
-        foreach (var key in session.PendingRequests.Keys)
-        {
-            if (session.PendingRequests.TryRemove(key, out var pendingTcs))
+            try
             {
-                pendingTcs.TrySetException(
-                    session.IntentionalShutdown
-                        ? new ObjectDisposedException(nameof(AdapterProcessHost))
-                        : new AdapterCrashedException(crashMessage, innerException));
+                session.ShutdownCts.Cancel();
             }
-        }
+            catch
+            {
+                // Ignore cancellation errors.
+            }
 
-        if (!session.IntentionalShutdown)
-        {
+            foreach (var key in session.PendingRequests.Keys)
+            {
+                if (session.PendingRequests.TryRemove(key, out var pendingTcs))
+                {
+                    pendingTcs.TrySetException(
+                        isIntentional
+                            ? new ObjectDisposedException(nameof(AdapterProcessHost))
+                            : new AdapterCrashedException(crashMessage, innerException));
+                }
+            }
+
             var cleanupTask = Task.Run(async () =>
             {
                 try
@@ -735,74 +798,10 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
                 _retiredCleanupTask = cleanupTask;
             }
         }
-    }
-
-    private async Task ShutdownSessionGracefullyAsync(ProcessSession session)
-    {
-        session.IntentionalShutdown = true;
-        _leaseManager.ForceRelease(_spec.BrandId);
-
-        try
+        finally
         {
-            session.Process.StandardInput.Close();
+            session.TerminationCompleted.TrySetResult();
         }
-        catch
-        {
-            // Ignore stdin close errors if process already exited.
-        }
-
-        try
-        {
-            if (!SafeHasExited(session.Process))
-            {
-                await Task.WhenAny(session.Process.WaitForExitAsync(), Task.Delay(500)).ConfigureAwait(false);
-            }
-
-            if (!SafeHasExited(session.Process))
-            {
-                TryKillProcessTree(session.Process);
-                await Task.WhenAny(session.Process.WaitForExitAsync(), Task.Delay(500)).ConfigureAwait(false);
-            }
-        }
-        catch
-        {
-            // Best-effort process cleanup.
-        }
-
-        Interlocked.Exchange(ref session.Terminated, 1);
-
-        try
-        {
-            session.ShutdownCts.Cancel();
-        }
-        catch
-        {
-            // Ignore cancellation errors.
-        }
-
-        foreach (var key in session.PendingRequests.Keys)
-        {
-            if (session.PendingRequests.TryRemove(key, out var pendingTcs))
-            {
-                pendingTcs.TrySetException(new ObjectDisposedException(nameof(AdapterProcessHost)));
-            }
-        }
-
-        try
-        {
-            var drainTask = Task.WhenAll(
-                IgnoreTaskFailure(session.StdoutLoopTask),
-                IgnoreTaskFailure(session.StderrLoopTask),
-                IgnoreTaskFailure(session.ExitWatcherTask));
-            await Task.WhenAny(drainTask, Task.Delay(1000)).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Ignore drain errors during disposal.
-        }
-
-        session.ShutdownCts.Dispose();
-        session.Process.Dispose();
     }
 
     private Exception CreateTerminationException(ProcessSession session, string fallbackMessage, Exception? innerException)
@@ -810,6 +809,11 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
         if (session.IntentionalShutdown)
         {
             return new ObjectDisposedException(nameof(AdapterProcessHost));
+        }
+
+        if (session.CrashException is { } sessionCrash)
+        {
+            return new AdapterCrashedException(sessionCrash.Message, sessionCrash);
         }
 
         lock (_sessionLock)
