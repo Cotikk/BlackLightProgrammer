@@ -462,8 +462,8 @@ public class AdapterProcessHostTests
         // First verify the worker is responsive before triggering EOF-before-exit.
         await host.InvokeRawAsync("warmup");
 
-        // Now send a request that closes stdout immediately and keeps the process alive for 180ms.
-        // Wait briefly so ReadStdoutLoopAsync enters TerminateSessionAsync and hits the 50ms WaitForExitAsync wait.
+        // Now send a request that emits a malformed protocol line and keeps the process alive for 350ms,
+        // forcing ReadStdoutLoopAsync into TerminateSessionAsync's 50ms WaitForExitAsync window.
         var inFlightTask = host.InvokeRawAsync("crash-eof");
         var waitDeadline = Stopwatch.StartNew();
         while (host.IsRunning && waitDeadline.Elapsed < TimeSpan.FromSeconds(3))
@@ -478,7 +478,7 @@ public class AdapterProcessHostTests
         Assert.Null(leaseManager.ActiveLease);
 
         // Also test immediate StartAsync + AcquireAsync directly while the prior session is still terminating:
-        // Restart first, acquire new lease, then wait past the dead child's 180ms exit delay.
+        // Restart first, acquire new lease, then wait past the dead child's 350ms exit delay.
         await host.StartAsync();
         await leaseManager.AcquireAsync(
             brandId: "mock-race",
@@ -503,8 +503,8 @@ public class AdapterProcessHostTests
         await Assert.ThrowsAsync<AdapterCrashedException>(() => inFlightTask);
         await Assert.ThrowsAsync<AdapterCrashedException>(() => secondInFlight);
 
-        // Sleep past the 180ms child exit + 50ms/150ms watchers of the retired dead session.
-        await Task.Delay(300);
+        // Sleep past the 350ms child exit + 50ms/150ms watchers of the retired dead session.
+        await Task.Delay(450);
 
         Assert.Equal(restartedLease, leaseManager.ActiveLease);
         Assert.True(host.IsRunning);

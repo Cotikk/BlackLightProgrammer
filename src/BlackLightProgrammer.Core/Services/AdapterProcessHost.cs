@@ -735,25 +735,20 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
             session.CrashException = crashException;
 
             // Only mutate host-level state and release the brand lease if this session still owns _activeSession.
-            // Clear _activeSession and release the lease BEFORE failing pending TCSs so callers waking from
-            // AdapterCrashedException immediately observe clean host and lease state.
-            bool ownsHostSession;
+            // Release the lease BEFORE clearing _activeSession / setting _lastCrashException inside _sessionLock,
+            // and BEFORE failing pending TCSs so callers waking from AdapterCrashedException or calling StartAsync
+            // never observe a released session while ActiveLease is still held or get a restarted lease revoked.
             lock (_sessionLock)
             {
-                ownsHostSession = ReferenceEquals(_activeSession, session);
-                if (ownsHostSession)
+                if (ReferenceEquals(_activeSession, session))
                 {
+                    _leaseManager.ForceRelease(_spec.BrandId);
                     _activeSession = null;
                     if (crashException is not null)
                     {
                         _lastCrashException = crashException;
                     }
                 }
-            }
-
-            if (ownsHostSession)
-            {
-                _leaseManager.ForceRelease(_spec.BrandId);
             }
 
             try
