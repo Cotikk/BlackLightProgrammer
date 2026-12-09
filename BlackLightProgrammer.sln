@@ -1,0 +1,64 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{C8085BB1-F699-48DE-9F46-E1816DC09519}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlackLightProgrammer.Core", "src\BlackLightProgrammer.Core\BlackLightProgrammer.Core.csproj", "{93B8BEA1-90B7-4141-8EDC-BB50C57E8412}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlackLightProgrammer.Adapter.Mock", "src\BlackLightProgrammer.Adapter.Mock\BlackLightProgrammer.Adapter.Mock.csproj", "{955ED74A-D697-496A-AE06-6547A4409119}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlackLightProgrammer.Adapter.Sosen", "src\BlackLightProgrammer.Adapter.Sosen\BlackLightProgrammer.Adapter.Sosen.csproj", "{CAA2EF6F-C91A-4ABD-8A89-F706749547DD}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlackLightProgrammer.App", "src\BlackLightProgrammer.App\BlackLightProgrammer.App.csproj", "{A24502F8-DC8E-4677-9D4B-E73D943F43C4}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{9D60CD0A-2129-486F-B4DC-AB6A5F6CCC16}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlackLightProgrammer.Core.Tests", "tests\BlackLightProgrammer.Core.Tests\BlackLightProgrammer.Core.Tests.csproj", "{B714C686-F825-4530-B303-6590D7F3E89C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlackLightProgrammer.Adapter.Sosen.Tests", "tests\BlackLightProgrammer.Adapter.Sosen.Tests\BlackLightProgrammer.Adapter.Sosen.Tests.csproj", "{6B55ABB9-9448-44F4-B152-5E6B4D6EA019}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{93B8BEA1-90B7-4141-8EDC-BB50C57E8412}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{93B8BEA1-90B7-4141-8EDC-BB50C57E8412}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{93B8BEA1-90B7-4141-8EDC-BB50C57E8412}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{93B8BEA1-90B7-4141-8EDC-BB50C57E8412}.Release|Any CPU.Build.0 = Release|Any CPU
+		{955ED74A-D697-496A-AE06-6547A4409119}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{955ED74A-D697-496A-AE06-6547A4409119}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{955ED74A-D697-496A-AE06-6547A4409119}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{955ED74A-D697-496A-AE06-6547A4409119}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CAA2EF6F-C91A-4ABD-8A89-F706749547DD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CAA2EF6F-C91A-4ABD-8A89-F706749547DD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CAA2EF6F-C91A-4ABD-8A89-F706749547DD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CAA2EF6F-C91A-4ABD-8A89-F706749547DD}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A24502F8-DC8E-4677-9D4B-E73D943F43C4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A24502F8-DC8E-4677-9D4B-E73D943F43C4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A24502F8-DC8E-4677-9D4B-E73D943F43C4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A24502F8-DC8E-4677-9D4B-E73D943F43C4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B714C686-F825-4530-B303-6590D7F3E89C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B714C686-F825-4530-B303-6590D7F3E89C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B714C686-F825-4530-B303-6590D7F3E89C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B714C686-F825-4530-B303-6590D7F3E89C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6B55ABB9-9448-44F4-B152-5E6B4D6EA019}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6B55ABB9-9448-44F4-B152-5E6B4D6EA019}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6B55ABB9-9448-44F4-B152-5E6B4D6EA019}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6B55ABB9-9448-44F4-B152-5E6B4D6EA019}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{93B8BEA1-90B7-4141-8EDC-BB50C57E8412} = {C8085BB1-F699-48DE-9F46-E1816DC09519}
+		{955ED74A-D697-496A-AE06-6547A4409119} = {C8085BB1-F699-48DE-9F46-E1816DC09519}
+		{CAA2EF6F-C91A-4ABD-8A89-F706749547DD} = {C8085BB1-F699-48DE-9F46-E1816DC09519}
+		{A24502F8-DC8E-4677-9D4B-E73D943F43C4} = {C8085BB1-F699-48DE-9F46-E1816DC09519}
+		{B714C686-F825-4530-B303-6590D7F3E89C} = {9D60CD0A-2129-486F-B4DC-AB6A5F6CCC16}
+		{6B55ABB9-9448-44F4-B152-5E6B4D6EA019} = {9D60CD0A-2129-486F-B4DC-AB6A5F6CCC16}
+	EndGlobalSection
+EndGlobal
