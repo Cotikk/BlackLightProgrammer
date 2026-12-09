@@ -1,0 +1,229 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.Text;
+using System.Windows;
+using System.Windows.Data;
+using BlackLightProgrammer.App.Services;
+using BlackLightProgrammer.Core.Models;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace BlackLightProgrammer.App.ViewModels;
+
+public sealed record CaptureDirectionFilterOption(CaptureDirection? Direction, string DisplayText);
+
+public sealed record CaptureEntryItem(
+    DateTimeOffset TimestampUtc,
+    CaptureDirection Direction,
+    string DirectionLabel,
+    string BrandId,
+    string Transport,
+    string Summary,
+    string HexPayload)
+{
+    public string TimeDisplay => TimestampUtc.ToLocalTime().ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
+}
+
+public sealed partial class CaptureConsoleViewModel : ObservableObject
+{
+    private const int MaxEntries = 5000;
+    private readonly Action<Action> _dispatchToUi;
+
+    [ObservableProperty]
+    private bool _isExpanded = true;
+
+    [ObservableProperty]
+    private bool _autoScroll = true;
+
+    [ObservableProperty]
+    private string _searchText = string.Empty;
+
+    [ObservableProperty]
+    private CaptureDirectionFilterOption? _selectedDirectionFilter;
+
+    [ObservableProperty]
+    private int _totalCount;
+
+    [ObservableProperty]
+    private int _errorCount;
+
+    public CaptureConsoleViewModel(Action<Action>? dispatchToUi = null)
+    {
+        _dispatchToUi = dispatchToUi ?? DefaultDispatchToUi;
+
+        DirectionFilters = new ObservableCollection<CaptureDirectionFilterOption>
+        {
+            new(null, AppStrings.Get("Str_CaptureAllDirections")),
+            new(CaptureDirection.Tx, AppStrings.Get("Str_CaptureDirTx")),
+            new(CaptureDirection.Rx, AppStrings.Get("Str_CaptureDirRx")),
+            new(CaptureDirection.Info, AppStrings.Get("Str_CaptureDirInfo")),
+            new(CaptureDirection.Error, AppStrings.Get("Str_CaptureDirError"))
+        };
+        _selectedDirectionFilter = DirectionFilters[0];
+
+        FilteredEntries = CollectionViewSource.GetDefaultView(Entries);
+        FilteredEntries.Filter = FilterEntry;
+    }
+
+    public ObservableCollection<CaptureEntryItem> Entries { get; } = new();
+
+    public ICollectionView FilteredEntries { get; }
+
+    public ObservableCollection<CaptureDirectionFilterOption> DirectionFilters { get; }
+
+    public string StatsText => AppStrings.Format("Str_CaptureStatsFormat", TotalCount, ErrorCount);
+
+    public event EventHandler? EntryAdded;
+
+    partial void OnSearchTextChanged(string value) => FilteredEntries.Refresh();
+
+    partial void OnSelectedDirectionFilterChanged(CaptureDirectionFilterOption? value) => FilteredEntries.Refresh();
+
+    partial void OnTotalCountChanged(int value) => OnPropertyChanged(nameof(StatsText));
+
+    partial void OnErrorCountChanged(int value) => OnPropertyChanged(nameof(StatsText));
+
+    public void AppendFrame(CaptureFrameEntry frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+
+        var item = new CaptureEntryItem(
+            TimestampUtc: frame.TimestampUtc,
+            Direction: frame.Direction,
+            DirectionLabel: ResolveDirectionLabel(frame.Direction),
+            BrandId: frame.BrandId,
+            Transport: frame.Transport,
+            Summary: frame.Summary,
+            HexPayload: frame.HexPayload ?? string.Empty);
+
+        _dispatchToUi(() => AddEntryOnUi(item));
+    }
+
+    public void AppendDiagnostic(string brandId, string message, bool isError = false)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        var direction = isError ? CaptureDirection.Error : CaptureDirection.Info;
+        var item = new CaptureEntryItem(
+            TimestampUtc: DateTimeOffset.UtcNow,
+            Direction: direction,
+            DirectionLabel: ResolveDirectionLabel(direction),
+            BrandId: brandId,
+            Transport: AppStrings.Get("Str_AdapterDiagTransport"),
+            Summary: message.Trim(),
+            HexPayload: string.Empty);
+
+        _dispatchToUi(() => AddEntryOnUi(item));
+    }
+
+    [RelayCommand]
+    public void Clear()
+    {
+        Entries.Clear();
+        TotalCount = 0;
+        ErrorCount = 0;
+    }
+
+    public string BuildLogText()
+    {
+        var sb = new StringBuilder();
+        foreach (var obj in FilteredEntries)
+        {
+            if (obj is not CaptureEntryItem entry)
+            {
+                continue;
+            }
+
+            sb.Append('[')
+              .Append(entry.TimeDisplay)
+              .Append("] [")
+              .Append(entry.DirectionLabel)
+              .Append("] [")
+              .Append(entry.BrandId)
+              .Append('/')
+              .Append(entry.Transport)
+              .Append("] ")
+              .Append(entry.Summary);
+
+            if (!string.IsNullOrWhiteSpace(entry.HexPayload))
+            {
+                sb.Append(" | HEX: ").Append(entry.HexPayload);
+            }
+
+            sb.AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    private void AddEntryOnUi(CaptureEntryItem item)
+    {
+        if (Entries.Count >= MaxEntries)
+        {
+            var removed = Entries[0];
+            Entries.RemoveAt(0);
+            if (removed.Direction == CaptureDirection.Error && ErrorCount > 0)
+            {
+                ErrorCount--;
+            }
+        }
+
+        Entries.Add(item);
+        TotalCount = Entries.Count;
+        if (item.Direction == CaptureDirection.Error)
+        {
+            ErrorCount++;
+        }
+
+        EntryAdded?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool FilterEntry(object obj)
+    {
+        if (obj is not CaptureEntryItem entry)
+        {
+            return false;
+        }
+
+        if (SelectedDirectionFilter?.Direction is CaptureDirection filterDir &&
+            entry.Direction != filterDir)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(SearchText))
+        {
+            var query = SearchText.Trim();
+            return entry.Summary.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                   entry.HexPayload.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                   entry.BrandId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                   entry.Transport.Contains(query, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return true;
+    }
+
+    private static string ResolveDirectionLabel(CaptureDirection direction) => direction switch
+    {
+        CaptureDirection.Tx => AppStrings.Get("Str_CaptureDirTx"),
+        CaptureDirection.Rx => AppStrings.Get("Str_CaptureDirRx"),
+        CaptureDirection.Error => AppStrings.Get("Str_CaptureDirError"),
+        _ => AppStrings.Get("Str_CaptureDirInfo")
+    };
+
+    private static void DefaultDispatchToUi(Action action)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            action();
+            return;
+        }
+
+        _ = dispatcher.InvokeAsync(action);
+    }
+}

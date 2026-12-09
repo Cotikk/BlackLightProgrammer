@@ -1,0 +1,166 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <!-- Application -->
+    <sys:String x:Key="Str_AppTitle">BlackLightProgrammer</sys:String>
+    <sys:String x:Key="Str_AppSubtitle">Unified LED Driver Programmer</sys:String>
+    <sys:String x:Key="Str_WindowTitleFormat">BlackLightProgrammer — {0}</sys:String>
+
+    <!-- Device Bar -->
+    <sys:String x:Key="Str_BrandLabel">Brand:</sys:String>
+    <sys:String x:Key="Str_PortLabel">Port / Transport:</sys:String>
+    <sys:String x:Key="Str_RefreshPorts">Refresh</sys:String>
+    <sys:String x:Key="Str_RefreshPortsTooltip">Passively re-scan Windows COM/USB ports and adapter endpoints (never probes unknown ports)</sys:String>
+    <sys:String x:Key="Str_BindPort">Bind</sys:String>
+    <sys:String x:Key="Str_BindPortTooltip">Save COM port to active brand mapping</sys:String>
+    <sys:String x:Key="Str_UnbindPort">Unbind</sys:String>
+    <sys:String x:Key="Str_UnbindPortTooltip">Remove saved brand mapping for this port</sys:String>
+    <sys:String x:Key="Str_Connect">Connect</sys:String>
+    <sys:String x:Key="Str_Disconnect">Disconnect</sys:String>
+    <sys:String x:Key="Str_DryRun">Dry-Run</sys:String>
+    <sys:String x:Key="Str_DryRunTooltip">Simulate writes safely without sending write commands to live hardware</sys:String>
+    <sys:String x:Key="Str_DaliShortAddrLabel">DALI Addr:</sys:String>
+    <sys:String x:Key="Str_DaliShortAddrTooltip">Optional DALI short address (0-63) for DaliBus operations</sys:String>
+    <sys:String x:Key="Str_ChannelLabel">Ch:</sys:String>
+    <sys:String x:Key="Str_ChannelTooltip">Optional 0-based channel index for multi-channel drivers</sys:String>
+    <sys:String x:Key="Str_ImportVendorFile">Import File...</sys:String>
+    <sys:String x:Key="Str_ExportVendorFile">Export File...</sys:String>
+    <sys:String x:Key="Str_StatusConnected">Connected</sys:String>
+    <sys:String x:Key="Str_StatusConnectedDryRun">Connected (Dry-Run)</sys:String>
+    <sys:String x:Key="Str_StatusDisconnected">Disconnected</sys:String>
+    <sys:String x:Key="Str_StatusBusy">Working...</sys:String>
+    <sys:String x:Key="Str_PortBoundBadgeFormat">[{0}]</sys:String>
+    <sys:String x:Key="Str_PortNoPorts">No ports discovered</sys:String>
+    <sys:String x:Key="Str_TransportSerialCom">COM</sys:String>
+    <sys:String x:Key="Str_TransportFeigNfc">NFC</sys:String>
+    <sys:String x:Key="Str_TransportDaliBus">DALI</sys:String>
+    <sys:String x:Key="Str_CapabilityReadback">Readback Verify</sys:String>
+    <sys:String x:Key="Str_CapabilityProgrammer">Prog Memory</sys:String>
+    <sys:String x:Key="Str_CapabilityVendorIo">Vendor File I/O</sys:String>
+
+    <!-- Model Catalog -->
+    <sys:String x:Key="Str_CatalogHeader">Model Catalog</sys:String>
+    <sys:String x:Key="Str_CatalogSearchLabel">Search:</sys:String>
+    <sys:String x:Key="Str_CatalogSearchPlaceholder">Filter by model, series, or description...</sys:String>
+    <sys:String x:Key="Str_CatalogTransportAll">All</sys:String>
+    <sys:String x:Key="Str_CatalogCountFormat">{0} / {1} models</sys:String>
+    <sys:String x:Key="Str_CatalogEmpty">No driver models match the current filter.</sys:String>
+
+    <!-- Dynamic Parameter Panel -->
+    <sys:String x:Key="Str_ParametersHeader">Driver Parameters</sys:String>
+    <sys:String x:Key="Str_NoModelSelected">Select a driver model from the catalog to view and edit parameters.</sys:String>
+    <sys:String x:Key="Str_BaselineDefaults">Baseline: Model Defaults</sys:String>
+    <sys:String x:Key="Str_BaselineLiveReadFormat">Baseline: Live Read ({0})</sys:String>
+    <sys:String x:Key="Str_BaselineProgrammerFormat">Baseline: Programmer ({0})</sys:String>
+    <sys:String x:Key="Str_BaselineVendorFileFormat">Baseline: File ({0})</sys:String>
+    <sys:String x:Key="Str_UnknownHardwareModel">Unknown HW</sys:String>
+    <sys:String x:Key="Str_ModifiedCountFormat">{0} modified</sys:String>
+    <sys:String x:Key="Str_ReadOnlyBadge">Read-Only</sys:String>
+    <sys:String x:Key="Str_RangeHintFormat">Min {0} .. Max {1}</sys:String>
+    <sys:String x:Key="Str_RangeStepHintFormat">Min {0} .. Max {1} (Step {2})</sys:String>
+    <sys:String x:Key="Str_ResetDefaults">Reset Defaults</sys:String>
+    <sys:String x:Key="Str_ReadDriver">Read Driver</sys:String>
+    <sys:String x:Key="Str_WriteDriver">Write Driver...</sys:String>
+    <sys:String x:Key="Str_ReadProgrammer">Read Programmer</sys:String>
+    <sys:String x:Key="Str_WriteProgrammer">Write Programmer...</sys:String>
+    <sys:String x:Key="Str_TargetDriver">Driver</sys:String>
+    <sys:String x:Key="Str_TargetProgrammer">Programmer Memory</sys:String>
+
+    <!-- Curve Preview Control -->
+    <sys:String x:Key="Str_CurvePreviewHeader">Curve Preview</sys:String>
+    <sys:String x:Key="Str_CurvePointsHeader">Curve Points</sys:String>
+    <sys:String x:Key="Str_CurveAxisX">X</sys:String>
+    <sys:String x:Key="Str_CurveAxisY">Y</sys:String>
+    <sys:String x:Key="Str_CurveAddPoint">+ Add Point</sys:String>
+    <sys:String x:Key="Str_CurveRemovePoint">- Remove</sys:String>
+    <sys:String x:Key="Str_CurveSortPoints">Sort X</sys:String>
+    <sys:String x:Key="Str_CurveNoPoints">No curve points defined</sys:String>
+    <sys:String x:Key="Str_CurvePointCountFormat">{0} pts</sys:String>
+    <sys:String x:Key="Str_CurveDragHint">Drag points on the graph or edit X/Y values below</sys:String>
+
+    <!-- Write Diff Dialog -->
+    <sys:String x:Key="Str_WriteDiffTitleFormat">Write Preview &amp; Safety Check — {0}</sys:String>
+    <sys:String x:Key="Str_WriteDiffSubtitleFormat">Target: {0} | Model: {1}</sys:String>
+    <sys:String x:Key="Str_WriteDiffBaselineLive">Comparing proposed values against the last live hardware read.</sys:String>
+    <sys:String x:Key="Str_WriteDiffBaselineDefaults">Cold write: no prior live read. Comparing proposed values against model defaults.</sys:String>
+    <sys:String x:Key="Str_WriteDiffDryRunBanner">DRY-RUN MODE ACTIVE: Validation and preview only — no hardware write will occur.</sys:String>
+    <sys:String x:Key="Str_WriteDiffMismatchBannerFormat">HARDWARE MODEL MISMATCH: Connected device reported '{0}', but selected model is '{1}'. Write is blocked unless expert override is checked.</sys:String>
+    <sys:String x:Key="Str_WriteDiffForceOverride">Force Override (Expert) — Proceed despite hardware model mismatch</sys:String>
+    <sys:String x:Key="Str_WriteDiffValidationHeader">Validation Errors (Write Blocked)</sys:String>
+    <sys:String x:Key="Str_WriteDiffChangesHeader">Proposed Parameter Changes</sys:String>
+    <sys:String x:Key="Str_WriteDiffNoChanges">No parameter differences from baseline. Confirming will write the baseline configuration.</sys:String>
+    <sys:String x:Key="Str_WriteDiffColParameter">Parameter</sys:String>
+    <sys:String x:Key="Str_WriteDiffColKey">Key</sys:String>
+    <sys:String x:Key="Str_WriteDiffColBaseline">Baseline</sys:String>
+    <sys:String x:Key="Str_WriteDiffColProposed">Proposed</sys:String>
+    <sys:String x:Key="Str_WriteDiffColUnit">Unit</sys:String>
+    <sys:String x:Key="Str_WriteDiffCancel">Cancel</sys:String>
+    <sys:String x:Key="Str_WriteDiffConfirm">Confirm Write</sys:String>
+    <sys:String x:Key="Str_WriteDiffConfirmDryRun">Run Dry-Run Write</sys:String>
+    <sys:String x:Key="Str_WriteDiffClose">Close</sys:String>
+    <sys:String x:Key="Str_WriteDiffExecuting">Executing write and verification...</sys:String>
+    <sys:String x:Key="Str_WriteDiffResultHeader">Write &amp; Verification Summary</sys:String>
+    <sys:String x:Key="Str_WriteDiffResultDryRun">Dry-Run completed cleanly. No hardware memory was modified.</sys:String>
+    <sys:String x:Key="Str_WriteDiffResultVerified">Write succeeded and was verified by automatic readback.</sys:String>
+    <sys:String x:Key="Str_WriteDiffResultUnverified">Write succeeded (readback verification is not supported by this adapter).</sys:String>
+    <sys:String x:Key="Str_WriteDiffResultMismatchHeaderFormat">Readback Verification Mismatches ({0}):</sys:String>
+    <sys:String x:Key="Str_WriteDiffResultErrorPrefix">Write failed: </sys:String>
+
+    <!-- Capture Console -->
+    <sys:String x:Key="Str_CaptureConsoleTitle">Capture Console</sys:String>
+    <sys:String x:Key="Str_CaptureAllDirections">All</sys:String>
+    <sys:String x:Key="Str_CaptureDirTx">TX</sys:String>
+    <sys:String x:Key="Str_CaptureDirRx">RX</sys:String>
+    <sys:String x:Key="Str_CaptureDirInfo">INFO</sys:String>
+    <sys:String x:Key="Str_CaptureDirError">ERR</sys:String>
+    <sys:String x:Key="Str_CaptureSearchPlaceholder">Filter summary or hex...</sys:String>
+    <sys:String x:Key="Str_CaptureAutoScroll">Auto-scroll</sys:String>
+    <sys:String x:Key="Str_CaptureClear">Clear</sys:String>
+    <sys:String x:Key="Str_CaptureCopy">Copy Log</sys:String>
+    <sys:String x:Key="Str_CaptureSave">Save Log...</sys:String>
+    <sys:String x:Key="Str_CaptureColTime">Time</sys:String>
+    <sys:String x:Key="Str_CaptureColDirection">Dir</sys:String>
+    <sys:String x:Key="Str_CaptureColBrand">Brand</sys:String>
+    <sys:String x:Key="Str_CaptureColTransport">Transport</sys:String>
+    <sys:String x:Key="Str_CaptureColSummary">Summary</sys:String>
+    <sys:String x:Key="Str_CaptureColHex">Hex Payload</sys:String>
+    <sys:String x:Key="Str_CaptureStatsFormat">{0} frames ({1} errors)</sys:String>
+
+    <!-- Status & Dialogs -->
+    <sys:String x:Key="Str_StatusReady">Ready</sys:String>
+    <sys:String x:Key="Str_StatusInitializingFormat">Starting adapter '{0}'...</sys:String>
+    <sys:String x:Key="Str_StatusBrandLoadedFormat">Adapter '{0}' ready ({1} models, {2} ports).</sys:String>
+    <sys:String x:Key="Str_StatusConnectedFormat">Connected to {0} via {1}{2}.</sys:String>
+    <sys:String x:Key="Str_StatusDryRunSuffix"> [Dry-Run]</sys:String>
+    <sys:String x:Key="Str_StatusDisconnectedMessage">Disconnected and transport lease released.</sys:String>
+    <sys:String x:Key="Str_StatusPortBoundFormat">Saved port binding: {0} -&gt; {1}.</sys:String>
+    <sys:String x:Key="Str_StatusPortUnboundFormat">Removed saved port binding for {0}.</sys:String>
+    <sys:String x:Key="Str_StatusSchemaLoadedFormat">Loaded {0} ({1} parameters).</sys:String>
+    <sys:String x:Key="Str_StatusReadDriverOkFormat">Read driver {0} successfully.</sys:String>
+    <sys:String x:Key="Str_StatusReadProgrammerOkFormat">Read programmer memory for {0} successfully.</sys:String>
+    <sys:String x:Key="Str_StatusWriteDriverVerifiedFormat">Wrote {0} and verified readback.</sys:String>
+    <sys:String x:Key="Str_StatusWriteDriverDryRunFormat">Dry-Run write completed for {0}.</sys:String>
+    <sys:String x:Key="Str_StatusWriteDriverUnverifiedFormat">Wrote {0} (readback verification unsupported).</sys:String>
+    <sys:String x:Key="Str_StatusWriteFailedFormat">Write failed: {0}</sys:String>
+    <sys:String x:Key="Str_StatusImportOkFormat">Imported '{0}' (model {1}).</sys:String>
+    <sys:String x:Key="Str_StatusExportOkFormat">Exported configuration to '{0}'.</sys:String>
+    <sys:String x:Key="Str_StatusAdapterCrashedFormat">Adapter '{0}' terminated unexpectedly and its lease was released: {1}</sys:String>
+    <sys:String x:Key="Str_StatusErrorFormat">Error: {0}</sys:String>
+    <sys:String x:Key="Str_StatusCopiedLogFormat">Copied {0} capture log entries to clipboard.</sys:String>
+    <sys:String x:Key="Str_StatusSavedLogFormat">Saved capture log to '{0}'.</sys:String>
+    <sys:String x:Key="Str_StatusConnectRequired">Connect to a port first (or enable Dry-Run mode for simulated writes).</sys:String>
+    <sys:String x:Key="Str_StatusPortRequired">Select a port before connecting.</sys:String>
+    <sys:String x:Key="Str_StatusInvalidDaliAddress">DALI short address must be blank or an integer between 0 and 63.</sys:String>
+    <sys:String x:Key="Str_StatusInvalidChannelIndex">Channel index must be blank or a non-negative integer.</sys:String>
+    <sys:String x:Key="Str_DialogImportTitle">Import Vendor Configuration File</sys:String>
+    <sys:String x:Key="Str_DialogExportTitle">Export Vendor Configuration File</sys:String>
+    <sys:String x:Key="Str_DialogSaveLogTitle">Save Capture Log</sys:String>
+    <sys:String x:Key="Str_DialogLogFilter">Log Files (*.log;*.txt)|*.log;*.txt|All Files (*.*)|*.*</sys:String>
+    <sys:String x:Key="Str_DialogVendorFilterPrefix">Vendor Files</sys:String>
+    <sys:String x:Key="Str_DialogAllFilesFilter">All Files (*.*)|*.*</sys:String>
+    <sys:String x:Key="Str_LeaseNone">No active transport lease</sys:String>
+    <sys:String x:Key="Str_LeaseActiveFormat">Lease: {0} | {1} ({2})</sys:String>
+    <sys:String x:Key="Str_AdapterDiagTransport">Host</sys:String>
+
+</ResourceDictionary>

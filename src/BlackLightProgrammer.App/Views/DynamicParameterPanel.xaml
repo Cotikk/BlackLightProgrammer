@@ -1,0 +1,405 @@
+<UserControl x:Class="BlackLightProgrammer.App.Views.DynamicParameterPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:views="clr-namespace:BlackLightProgrammer.App.Views"
+             mc:Ignorable="d"
+             d:DesignHeight="480" d:DesignWidth="740">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <views:InverseBooleanToVisibilityConverter x:Key="InvBoolToVis" />
+        <views:InverseBooleanConverter x:Key="InvBool" />
+
+        <DataTemplate x:Key="NumericParamTemplate">
+            <Border Background="#FFFFFF"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="10,7"
+                    Margin="0,0,0,6">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="210" />
+                        <ColumnDefinition Width="105" />
+                        <ColumnDefinition Width="48" />
+                        <ColumnDefinition Width="*" MinWidth="120" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7"
+                                 Fill="#D97706"
+                                 Margin="0,0,6,0"
+                                 Visibility="{Binding IsModified, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding Label}"
+                                   FontWeight="Medium"
+                                   Foreground="#1E293B"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Key}" />
+                    </StackPanel>
+
+                    <TextBox Grid.Column="1"
+                             Text="{Binding NumberText, UpdateSourceTrigger=PropertyChanged}"
+                             IsReadOnly="{Binding IsReadOnly}"
+                             FontFamily="Consolas"
+                             FontSize="12"
+                             Padding="6,3"
+                             VerticalContentAlignment="Center">
+                        <TextBox.Style>
+                            <Style TargetType="TextBox">
+                                <Setter Property="BorderBrush" Value="#CBD5E1" />
+                                <Setter Property="BorderThickness" Value="1" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasNumericParseError}" Value="True">
+                                        <Setter Property="BorderBrush" Value="#DC2626" />
+                                        <Setter Property="Background" Value="#FEF2F2" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBox.Style>
+                    </TextBox>
+
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding Unit}"
+                               Margin="6,0,0,0"
+                               VerticalAlignment="Center"
+                               Foreground="#64748B"
+                               FontSize="11.5" />
+
+                    <Slider Grid.Column="3"
+                            Minimum="{Binding SliderMin}"
+                            Maximum="{Binding SliderMax}"
+                            Value="{Binding NumberValue, Mode=TwoWay}"
+                            TickFrequency="{Binding SliderTickFrequency}"
+                            IsSnapToTickEnabled="{Binding IsSnapToTickEnabled}"
+                            IsEnabled="{Binding IsReadOnly, Converter={StaticResource InvBool}, FallbackValue=True}"
+                            Visibility="{Binding HasNumericRange, Converter={StaticResource BoolToVis}}"
+                            Margin="6,0,10,0"
+                            VerticalAlignment="Center" />
+
+                    <TextBlock Grid.Column="4"
+                               Text="{Binding RangeHint}"
+                               VerticalAlignment="Center"
+                               Foreground="#64748B"
+                               FontSize="11" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="EnumParamTemplate">
+            <Border Background="#FFFFFF"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="10,7"
+                    Margin="0,0,0,6">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="210" />
+                        <ColumnDefinition Width="230" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7"
+                                 Fill="#D97706"
+                                 Margin="0,0,6,0"
+                                 Visibility="{Binding IsModified, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding Label}"
+                                   FontWeight="Medium"
+                                   Foreground="#1E293B"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Key}" />
+                    </StackPanel>
+
+                    <ComboBox Grid.Column="1"
+                              ItemsSource="{Binding EnumOptions}"
+                              SelectedItem="{Binding SelectedEnumOption}"
+                              Padding="6,4"
+                              FontSize="12" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="BooleanParamTemplate">
+            <Border Background="#FFFFFF"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="10,7"
+                    Margin="0,0,0,6">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="210" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7"
+                                 Fill="#D97706"
+                                 Margin="0,0,6,0"
+                                 Visibility="{Binding IsModified, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding Label}"
+                                   FontWeight="Medium"
+                                   Foreground="#1E293B"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Key}" />
+                    </StackPanel>
+
+                    <CheckBox Grid.Column="1"
+                              IsChecked="{Binding BoolValue}"
+                              VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="TextParamTemplate">
+            <Border Background="#FFFFFF"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="10,7"
+                    Margin="0,0,0,6">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="210" />
+                        <ColumnDefinition Width="230" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7"
+                                 Fill="#D97706"
+                                 Margin="0,0,6,0"
+                                 Visibility="{Binding IsModified, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding Label}"
+                                   FontWeight="Medium"
+                                   Foreground="#1E293B"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Key}" />
+                    </StackPanel>
+
+                    <TextBox Grid.Column="1"
+                             Text="{Binding TextValue, UpdateSourceTrigger=PropertyChanged}"
+                             FontFamily="Consolas"
+                             FontSize="12"
+                             Padding="6,3" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ReadOnlyParamTemplate">
+            <Border Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="10,7"
+                    Margin="0,0,0,6">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="210" />
+                        <ColumnDefinition Width="230" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding Label}"
+                               VerticalAlignment="Center"
+                               Foreground="#475569"
+                               FontWeight="Medium"
+                               ToolTip="{Binding Key}" />
+
+                    <TextBox Grid.Column="1"
+                             Text="{Binding TextValue, Mode=OneWay}"
+                             IsReadOnly="True"
+                             Background="#F1F5F9"
+                             BorderBrush="#CBD5E1"
+                             FontFamily="Consolas"
+                             FontSize="12"
+                             Padding="6,3" />
+
+                    <Border Grid.Column="2"
+                            Margin="8,0,0,0"
+                            Background="#E2E8F0"
+                            CornerRadius="3"
+                            Padding="6,2"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="{DynamicResource Str_ReadOnlyBadge}"
+                                   Foreground="#475569"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold" />
+                    </Border>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="CurveParamTemplate">
+            <StackPanel Margin="0,0,0,6">
+                <StackPanel Orientation="Horizontal" Margin="2,0,0,4">
+                    <Ellipse Width="7" Height="7"
+                             Fill="#D97706"
+                             Margin="0,0,6,0"
+                             Visibility="{Binding IsModified, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Text="{Binding Label}"
+                               FontWeight="SemiBold"
+                               Foreground="#1E293B"
+                               ToolTip="{Binding Key}" />
+                </StackPanel>
+                <views:CurvePreviewControl />
+            </StackPanel>
+        </DataTemplate>
+
+        <views:ParameterTemplateSelector x:Key="ParamTemplateSelector"
+                                         NumericTemplate="{StaticResource NumericParamTemplate}"
+                                         EnumTemplate="{StaticResource EnumParamTemplate}"
+                                         BooleanTemplate="{StaticResource BooleanParamTemplate}"
+                                         TextTemplate="{StaticResource TextParamTemplate}"
+                                         ReadOnlyTemplate="{StaticResource ReadOnlyParamTemplate}"
+                                         CurveTemplate="{StaticResource CurveParamTemplate}" />
+    </UserControl.Resources>
+
+    <Border Background="#F8FAFC"
+            BorderBrush="#CBD5E1"
+            BorderThickness="1"
+            CornerRadius="4">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Parameter Editor Header -->
+            <Border Grid.Row="0"
+                    Background="#FFFFFF"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,0,0,1"
+                    Padding="10,8">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Left">
+                        <TextBlock Text="{Binding ParameterEditor.Schema.ModelName, FallbackValue={x:Null}}"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="#0F172A"
+                                   Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding ParameterEditor.Schema.ModelId}"
+                                   FontFamily="Consolas"
+                                   FontSize="11.5"
+                                   Foreground="#64748B"
+                                   Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{DynamicResource Str_ParametersHeader}"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="#0F172A"
+                                   Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource InvBoolToVis}}" />
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}">
+                        <Border Background="#F1F5F9"
+                                BorderBrush="#CBD5E1"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Padding="8,3"
+                                Margin="0,0,6,0">
+                            <TextBlock Text="{Binding ParameterEditor.BaselineBannerText}"
+                                       FontSize="11.5"
+                                       Foreground="#334155" />
+                        </Border>
+                        <Border Background="#FEF3C7"
+                                BorderBrush="#F59E0B"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Padding="8,3">
+                            <TextBlock Text="{Binding ParameterEditor.ModifiedSummaryText}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#92400E" />
+                        </Border>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Empty state -->
+            <TextBlock Grid.Row="1"
+                       Text="{DynamicResource Str_NoModelSelected}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Foreground="#64748B"
+                       FontSize="13"
+                       Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource InvBoolToVis}}" />
+
+            <!-- Dynamic Group Tabs -->
+            <TabControl Grid.Row="1"
+                        ItemsSource="{Binding ParameterEditor.Groups}"
+                        SelectedItem="{Binding ParameterEditor.SelectedGroup}"
+                        Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}"
+                        Background="#F8FAFC"
+                        BorderThickness="0"
+                        Padding="8">
+                <TabControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding GroupName}"
+                                   FontWeight="Medium"
+                                   Padding="4,1" />
+                    </DataTemplate>
+                </TabControl.ItemTemplate>
+                <TabControl.ContentTemplate>
+                    <DataTemplate>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Padding="0,4,4,0">
+                            <ItemsControl ItemsSource="{Binding Parameters}"
+                                          ItemTemplateSelector="{StaticResource ParamTemplateSelector}" />
+                        </ScrollViewer>
+                    </DataTemplate>
+                </TabControl.ContentTemplate>
+            </TabControl>
+
+            <!-- Action Bar -->
+            <Border Grid.Row="2"
+                    Background="#FFFFFF"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,1,0,0"
+                    Padding="10,8">
+                <DockPanel>
+                    <Button DockPanel.Dock="Left"
+                            Content="{DynamicResource Str_ResetDefaults}"
+                            Command="{Binding ResetDefaultsCommand}"
+                            Padding="10,5" />
+
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right">
+                        <Button Content="{DynamicResource Str_ReadProgrammer}"
+                                Command="{Binding ReadProgrammerCommand}"
+                                Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}"
+                                Padding="10,5"
+                                Margin="0,0,6,0" />
+                        <Button Content="{DynamicResource Str_WriteProgrammer}"
+                                Command="{Binding WriteProgrammerCommand}"
+                                Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}"
+                                Padding="10,5"
+                                Margin="0,0,12,0" />
+                        <Button Content="{DynamicResource Str_ReadDriver}"
+                                Command="{Binding ReadDriverCommand}"
+                                Padding="12,5"
+                                Margin="0,0,6,0"
+                                FontWeight="SemiBold" />
+                        <Button Content="{DynamicResource Str_WriteDriver}"
+                                Command="{Binding WriteDriverCommand}"
+                                Padding="14,5"
+                                Background="#2563EB"
+                                Foreground="#FFFFFF"
+                                BorderBrush="#1D4ED8"
+                                FontWeight="SemiBold" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

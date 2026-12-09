@@ -1,0 +1,379 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using BlackLightProgrammer.App.Services;
+using BlackLightProgrammer.App.ViewModels;
+
+namespace BlackLightProgrammer.App.Views;
+
+public partial class CurvePreviewControl : UserControl
+{
+    private const double PadLeft = 38;
+    private const double PadRight = 14;
+    private const double PadTop = 12;
+    private const double PadBottom = 22;
+
+    private static readonly Brush GridStroke = new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0));
+    private static readonly Brush AxisStroke = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+    private static readonly Brush AxisLabelBrush = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
+    private static readonly Brush CurveLineStroke = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB));
+    private static readonly Brush PointFillBrush = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB));
+    private static readonly Brush SelectedPointFillBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06));
+    private static readonly Brush PointBorderBrush = Brushes.White;
+
+    private ParameterItemViewModel? _boundItem;
+    private readonly List<EditableCurvePoint> _hookedPoints = new();
+    private int? _draggingPointIndex;
+    private double _plotMinX;
+    private double _plotMaxX;
+    private double _plotMinY;
+    private double _plotMaxY;
+
+    static CurvePreviewControl()
+    {
+        GridStroke.Freeze();
+        AxisStroke.Freeze();
+        AxisLabelBrush.Freeze();
+        CurveLineStroke.Freeze();
+        PointFillBrush.Freeze();
+        SelectedPointFillBrush.Freeze();
+        PointBorderBrush.Freeze();
+    }
+
+    public CurvePreviewControl()
+    {
+        InitializeComponent();
+        DataContextChanged += OnDataContextChanged;
+        Unloaded += OnUnloaded;
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        DetachItem();
+    }
+
+    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        DetachItem();
+        if (e.NewValue is ParameterItemViewModel item)
+        {
+            AttachItem(item);
+        }
+
+        RedrawCurve();
+    }
+
+    private void AttachItem(ParameterItemViewModel item)
+    {
+        _boundItem = item;
+        item.PropertyChanged += OnItemPropertyChanged;
+        item.CurvePoints.CollectionChanged += OnCurveCollectionChanged;
+        foreach (var pt in item.CurvePoints)
+        {
+            pt.PropertyChanged += OnCurvePointPropertyChanged;
+            _hookedPoints.Add(pt);
+        }
+    }
+
+    private void DetachItem()
+    {
+        if (_boundItem is not null)
+        {
+            _boundItem.PropertyChanged -= OnItemPropertyChanged;
+            _boundItem.CurvePoints.CollectionChanged -= OnCurveCollectionChanged;
+            _boundItem = null;
+        }
+
+        foreach (var pt in _hookedPoints)
+        {
+            pt.PropertyChanged -= OnCurvePointPropertyChanged;
+        }
+
+        _hookedPoints.Clear();
+    }
+
+    private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ParameterItemViewModel.SelectedCurvePoint))
+        {
+            RedrawCurve();
+        }
+    }
+
+    private void OnCurveCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_boundItem is not null)
+        {
+            foreach (var pt in _hookedPoints)
+            {
+                pt.PropertyChanged -= OnCurvePointPropertyChanged;
+            }
+
+            _hookedPoints.Clear();
+            foreach (var pt in _boundItem.CurvePoints)
+            {
+                pt.PropertyChanged += OnCurvePointPropertyChanged;
+                _hookedPoints.Add(pt);
+            }
+        }
+
+        RedrawCurve();
+    }
+
+    private void OnCurvePointPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        RedrawCurve();
+    }
+
+    private void OnPlotCanvasSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        RedrawCurve();
+    }
+
+    private void RedrawCurve()
+    {
+        PlotCanvas.Children.Clear();
+
+        var width = PlotCanvas.ActualWidth;
+        var height = PlotCanvas.ActualHeight;
+        if (width < PadLeft + PadRight + 20 || height < PadTop + PadBottom + 20)
+        {
+            return;
+        }
+
+        var plotWidth = width - PadLeft - PadRight;
+        var plotHeight = height - PadTop - PadBottom;
+
+        if (_boundItem is null || _boundItem.CurvePoints.Count == 0)
+        {
+            DrawEmptyMessage(width, height);
+            return;
+        }
+
+        ComputeBounds(_boundItem);
+        DrawGridAndAxes(plotWidth, plotHeight);
+
+        var polyline = new Polyline
+        {
+            Stroke = CurveLineStroke,
+            StrokeThickness = 2,
+            StrokeLineJoin = PenLineJoin.Round
+        };
+
+        var screenPoints = new List<(int Index, Point ScreenPos, EditableCurvePoint Model)>(_boundItem.CurvePoints.Count);
+        for (var i = 0; i < _boundItem.CurvePoints.Count; i++)
+        {
+            var pt = _boundItem.CurvePoints[i];
+            var sx = DataToScreenX(pt.X, plotWidth);
+            var sy = DataToScreenY(pt.Y, plotHeight);
+            var pos = new Point(sx, sy);
+            polyline.Points.Add(pos);
+            screenPoints.Add((i, pos, pt));
+        }
+
+        PlotCanvas.Children.Add(polyline);
+
+        foreach (var (index, pos, model) in screenPoints)
+        {
+            var isSelected = ReferenceEquals(model, _boundItem.SelectedCurvePoint);
+            var diameter = isSelected ? 10.0 : 8.0;
+            var marker = new Ellipse
+            {
+                Width = diameter,
+                Height = diameter,
+                Fill = isSelected ? SelectedPointFillBrush : PointFillBrush,
+                Stroke = PointBorderBrush,
+                StrokeThickness = 1.5,
+                Cursor = _boundItem.IsReadOnly ? Cursors.Arrow : Cursors.Hand,
+                Tag = index,
+                ToolTip = $"({model.X.ToString("G", CultureInfo.InvariantCulture)}, {model.Y.ToString("G", CultureInfo.InvariantCulture)})"
+            };
+
+            marker.MouseLeftButtonDown += OnMarkerMouseLeftButtonDown;
+            Canvas.SetLeft(marker, pos.X - diameter / 2.0);
+            Canvas.SetTop(marker, pos.Y - diameter / 2.0);
+            PlotCanvas.Children.Add(marker);
+        }
+    }
+
+    private void ComputeBounds(ParameterItemViewModel item)
+    {
+        var points = item.CurvePoints;
+        var minX = points.Min(p => p.X);
+        var maxX = points.Max(p => p.X);
+        if (Math.Abs(maxX - minX) < 1e-6)
+        {
+            minX -= 1;
+            maxX += 1;
+        }
+
+        var minY = item.Descriptor.Min ?? points.Min(p => p.Y);
+        var maxY = item.Descriptor.Max ?? points.Max(p => p.Y);
+        minY = Math.Min(minY, points.Min(p => p.Y));
+        maxY = Math.Max(maxY, points.Max(p => p.Y));
+        if (Math.Abs(maxY - minY) < 1e-6)
+        {
+            minY -= 10;
+            maxY += 10;
+        }
+
+        _plotMinX = minX;
+        _plotMaxX = maxX;
+        _plotMinY = minY;
+        _plotMaxY = maxY;
+    }
+
+    private void DrawGridAndAxes(double plotWidth, double plotHeight)
+    {
+        const int divisions = 4;
+        for (var i = 0; i <= divisions; i++)
+        {
+            var frac = i / (double)divisions;
+            var y = PadTop + plotHeight * (1.0 - frac);
+            var hLine = new Line
+            {
+                X1 = PadLeft,
+                Y1 = y,
+                X2 = PadLeft + plotWidth,
+                Y2 = y,
+                Stroke = i == 0 ? AxisStroke : GridStroke,
+                StrokeThickness = 1
+            };
+            PlotCanvas.Children.Add(hLine);
+
+            var yVal = _plotMinY + (_plotMaxY - _plotMinY) * frac;
+            AddAxisLabel(
+                yVal.ToString("0.##", CultureInfo.InvariantCulture),
+                x: 2,
+                y: y - 7,
+                width: PadLeft - 6,
+                TextAlignment.Right);
+
+            var x = PadLeft + plotWidth * frac;
+            var vLine = new Line
+            {
+                X1 = x,
+                Y1 = PadTop,
+                X2 = x,
+                Y2 = PadTop + plotHeight,
+                Stroke = i == 0 ? AxisStroke : GridStroke,
+                StrokeThickness = 1
+            };
+            PlotCanvas.Children.Add(vLine);
+
+            var xVal = _plotMinX + (_plotMaxX - _plotMinX) * frac;
+            AddAxisLabel(
+                xVal.ToString("0.##", CultureInfo.InvariantCulture),
+                x: x - 18,
+                y: PadTop + plotHeight + 3,
+                width: 36,
+                TextAlignment.Center);
+        }
+    }
+
+    private void AddAxisLabel(string text, double x, double y, double width, TextAlignment alignment)
+    {
+        var label = new TextBlock
+        {
+            Text = text,
+            Foreground = AxisLabelBrush,
+            FontSize = 10,
+            Width = width,
+            TextAlignment = alignment
+        };
+        Canvas.SetLeft(label, x);
+        Canvas.SetTop(label, y);
+        PlotCanvas.Children.Add(label);
+    }
+
+    private void DrawEmptyMessage(double width, double height)
+    {
+        var msg = new TextBlock
+        {
+            Foreground = AxisLabelBrush,
+            FontSize = 11.5
+        };
+        msg.SetResourceReference(TextBlock.TextProperty, "Str_CurveNoPoints");
+        Canvas.SetLeft(msg, Math.Max(8, (width - 140) / 2.0));
+        Canvas.SetTop(msg, Math.Max(8, (height - 18) / 2.0));
+        PlotCanvas.Children.Add(msg);
+    }
+
+    private double DataToScreenX(double x, double plotWidth)
+    {
+        var norm = (x - _plotMinX) / (_plotMaxX - _plotMinX);
+        return PadLeft + Math.Clamp(norm, 0, 1) * plotWidth;
+    }
+
+    private double DataToScreenY(double y, double plotHeight)
+    {
+        var norm = (y - _plotMinY) / (_plotMaxY - _plotMinY);
+        return PadTop + (1.0 - Math.Clamp(norm, 0, 1)) * plotHeight;
+    }
+
+    private (double DataX, double DataY) ScreenToData(Point screenPoint)
+    {
+        var plotWidth = Math.Max(1, PlotCanvas.ActualWidth - PadLeft - PadRight);
+        var plotHeight = Math.Max(1, PlotCanvas.ActualHeight - PadTop - PadBottom);
+
+        var normX = Math.Clamp((screenPoint.X - PadLeft) / plotWidth, 0, 1);
+        var normY = Math.Clamp(1.0 - ((screenPoint.Y - PadTop) / plotHeight), 0, 1);
+
+        var dataX = _plotMinX + normX * (_plotMaxX - _plotMinX);
+        var dataY = _plotMinY + normY * (_plotMaxY - _plotMinY);
+        return (dataX, dataY);
+    }
+
+    private void OnMarkerMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_boundItem is null || _boundItem.IsReadOnly)
+        {
+            return;
+        }
+
+        if (sender is Ellipse { Tag: int index } && index >= 0 && index < _boundItem.CurvePoints.Count)
+        {
+            _boundItem.SelectedCurvePoint = _boundItem.CurvePoints[index];
+            _draggingPointIndex = index;
+            PlotCanvas.CaptureMouse();
+            e.Handled = true;
+        }
+    }
+
+    private void OnPlotCanvasMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_draggingPointIndex is not int index || _boundItem is null || e.LeftButton != MouseButtonState.Pressed)
+        {
+            return;
+        }
+
+        var (dataX, dataY) = ScreenToData(e.GetPosition(PlotCanvas));
+
+        // Keep X between neighboring points during drag so curves stay monotonically ordered.
+        if (index > 0)
+        {
+            dataX = Math.Max(dataX, _boundItem.CurvePoints[index - 1].X);
+        }
+
+        if (index + 1 < _boundItem.CurvePoints.Count)
+        {
+            dataX = Math.Min(dataX, _boundItem.CurvePoints[index + 1].X);
+        }
+
+        _boundItem.UpdateCurvePointFromGraph(index, dataX, dataY);
+    }
+
+    private void OnPlotCanvasMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_draggingPointIndex.HasValue)
+        {
+            _draggingPointIndex = null;
+            PlotCanvas.ReleaseMouseCapture();
+        }
+    }
+}

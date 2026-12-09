@@ -1,0 +1,169 @@
+<UserControl x:Class="BlackLightProgrammer.App.Views.CaptureConsoleView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:models="clr-namespace:BlackLightProgrammer.Core.Models;assembly=BlackLightProgrammer.Core"
+             mc:Ignorable="d"
+             d:DesignHeight="200" d:DesignWidth="1000">
+    <Border Background="#FFFFFF"
+            BorderBrush="#CBD5E1"
+            BorderThickness="1"
+            CornerRadius="4">
+        <Expander IsExpanded="{Binding CaptureConsole.IsExpanded}"
+                  Background="#FFFFFF"
+                  BorderThickness="0"
+                  Padding="0">
+            <Expander.Header>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{DynamicResource Str_CaptureConsoleTitle}"
+                               FontWeight="SemiBold"
+                               Foreground="#0F172A"
+                               FontSize="12.5" />
+                    <TextBlock Text="{Binding CaptureConsole.StatsText}"
+                               Margin="10,0,0,0"
+                               Foreground="#64748B"
+                               FontSize="11.5" />
+                </StackPanel>
+            </Expander.Header>
+
+            <Grid Height="156" Margin="6,2,6,6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <DockPanel Grid.Row="0" Margin="0,0,0,5">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <ComboBox Width="82"
+                                  ItemsSource="{Binding CaptureConsole.DirectionFilters}"
+                                  SelectedItem="{Binding CaptureConsole.SelectedDirectionFilter}"
+                                  DisplayMemberPath="DisplayText"
+                                  Margin="0,0,6,0"
+                                  FontSize="11.5" />
+                        <TextBox Width="210"
+                                 Text="{Binding CaptureConsole.SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="{DynamicResource Str_CaptureSearchPlaceholder}"
+                                 FontSize="11.5"
+                                 Padding="5,2"
+                                 Margin="0,0,8,0" />
+                        <CheckBox Content="{DynamicResource Str_CaptureAutoScroll}"
+                                  IsChecked="{Binding CaptureConsole.AutoScroll}"
+                                  VerticalAlignment="Center"
+                                  FontSize="11.5" />
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right">
+                        <Button Content="{DynamicResource Str_CaptureClear}"
+                                Command="{Binding CaptureConsole.ClearCommand}"
+                                Padding="8,2"
+                                Margin="0,0,6,0"
+                                FontSize="11.5" />
+                        <Button Content="{DynamicResource Str_CaptureCopy}"
+                                Command="{Binding CopyCaptureLogCommand}"
+                                Padding="8,2"
+                                Margin="0,0,6,0"
+                                FontSize="11.5" />
+                        <Button Content="{DynamicResource Str_CaptureSave}"
+                                Command="{Binding SaveCaptureLogCommand}"
+                                Padding="8,2"
+                                FontSize="11.5" />
+                    </StackPanel>
+                </DockPanel>
+
+                <DataGrid x:Name="CaptureGrid"
+                          Grid.Row="1"
+                          ItemsSource="{Binding CaptureConsole.FilteredEntries}"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
+                          CanUserResizeRows="False"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          EnableRowVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          FontFamily="Consolas"
+                          FontSize="11.5"
+                          RowHeight="21"
+                          BorderBrush="#CBD5E1"
+                          BorderThickness="1">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Binding="{Binding TimeDisplay}" Width="88">
+                            <DataGridTextColumn.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{DynamicResource Str_CaptureColTime}" />
+                                </DataTemplate>
+                            </DataGridTextColumn.HeaderTemplate>
+                        </DataGridTextColumn>
+
+                        <DataGridTemplateColumn Width="54">
+                            <DataGridTemplateColumn.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{DynamicResource Str_CaptureColDirection}" />
+                                </DataTemplate>
+                            </DataGridTemplateColumn.HeaderTemplate>
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DirectionLabel}" FontWeight="SemiBold">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#475569" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Direction}" Value="{x:Static models:CaptureDirection.Tx}">
+                                                        <Setter Property="Foreground" Value="#2563EB" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Direction}" Value="{x:Static models:CaptureDirection.Rx}">
+                                                        <Setter Property="Foreground" Value="#15803D" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Direction}" Value="{x:Static models:CaptureDirection.Error}">
+                                                        <Setter Property="Foreground" Value="#DC2626" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <DataGridTextColumn Binding="{Binding BrandId}" Width="72">
+                            <DataGridTextColumn.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{DynamicResource Str_CaptureColBrand}" />
+                                </DataTemplate>
+                            </DataGridTextColumn.HeaderTemplate>
+                        </DataGridTextColumn>
+
+                        <DataGridTextColumn Binding="{Binding Transport}" Width="80">
+                            <DataGridTextColumn.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{DynamicResource Str_CaptureColTransport}" />
+                                </DataTemplate>
+                            </DataGridTextColumn.HeaderTemplate>
+                        </DataGridTextColumn>
+
+                        <DataGridTextColumn Binding="{Binding Summary}" Width="*">
+                            <DataGridTextColumn.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{DynamicResource Str_CaptureColSummary}" />
+                                </DataTemplate>
+                            </DataGridTextColumn.HeaderTemplate>
+                        </DataGridTextColumn>
+
+                        <DataGridTextColumn Binding="{Binding HexPayload}" Width="210">
+                            <DataGridTextColumn.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{DynamicResource Str_CaptureColHex}" />
+                                </DataTemplate>
+                            </DataGridTextColumn.HeaderTemplate>
+                        </DataGridTextColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </Expander>
+    </Border>
+</UserControl>
