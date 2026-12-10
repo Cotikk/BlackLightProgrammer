@@ -495,6 +495,8 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
 
     public ObservableCollection<ParameterGroupViewModel> Groups { get; } = new();
 
+    public IEnumerable<ParameterItemViewModel> Parameters => EnumerateItems();
+
     public bool HasSchema => Schema is not null;
 
     public string ModifiedSummaryText => AppStrings.Format("Str_ModifiedCountFormat", ModifiedCount);
@@ -610,6 +612,22 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             ReportedHardwareModelId: LiveReadBaseline?.ReportedHardwareModelId,
             Values: values,
             IsFromLiveRead: false);
+    }
+
+    public IReadOnlyList<string> GetInvalidParameterLabels()
+    {
+        var invalid = new List<string>();
+        foreach (var item in EnumerateItems())
+        {
+            if (item.HasNumericParseError ||
+                (item.Kind == ParameterKind.Numeric && !double.IsFinite(item.NumberValue)) ||
+                (item.Kind == ParameterKind.Curve && item.CurvePoints.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y))))
+            {
+                invalid.Add($"{item.Label} ({item.Key})");
+            }
+        }
+
+        return invalid;
     }
 
     public void Clear()

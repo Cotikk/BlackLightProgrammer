@@ -15,11 +15,19 @@ function Resolve-NormalizedPath {
         [Parameter(Mandatory = $true)][string]$BaseDir
     )
 
-    if ([System.IO.Path]::IsPathRooted($PathValue)) {
-        return [System.IO.Path]::GetFullPath($PathValue).TrimEnd('\', '/')
+    $full = if ([System.IO.Path]::IsPathRooted($PathValue)) {
+        [System.IO.Path]::GetFullPath($PathValue)
+    } else {
+        [System.IO.Path]::GetFullPath((Join-Path $BaseDir $PathValue))
     }
 
-    return [System.IO.Path]::GetFullPath((Join-Path $BaseDir $PathValue)).TrimEnd('\', '/')
+    $root = [System.IO.Path]::GetPathRoot($full)
+    if (-not [string]::IsNullOrEmpty($root) -and
+        $full.TrimEnd('\', '/').Equals($root.TrimEnd('\', '/'), [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $root
+    }
+
+    return $full.TrimEnd('\', '/')
 }
 
 function Test-PathOverlap {
@@ -42,21 +50,45 @@ function Test-PathOverlap {
            $normB.StartsWith($prefixA, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
+function Test-IsSameOrAncestor {
+    param(
+        [Parameter(Mandatory = $true)][string]$Candidate,
+        [Parameter(Mandatory = $true)][string]$Descendant
+    )
+
+    $normCandidate = $Candidate.TrimEnd('\', '/')
+    $normDescendant = $Descendant.TrimEnd('\', '/')
+
+    if ($normCandidate.Equals($normDescendant, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+    }
+
+    $candidatePrefix = $normCandidate + [System.IO.Path]::DirectorySeparatorChar
+    return $normDescendant.StartsWith($candidatePrefix, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
 $resolvedOutput = if ([string]::IsNullOrWhiteSpace($OutputDir)) {
-    [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'dist\BlackLightProgrammer')).TrimEnd('\', '/')
+    Resolve-NormalizedPath -PathValue (Join-Path $repoRoot 'dist\BlackLightProgrammer') -BaseDir $repoRoot
 } else {
+    if ($OutputDir.Trim() -match '^[A-Za-z]:[\\/]*$') {
+        [Console]::Error.WriteLine("ERROR: OutputDir cannot be a drive root: '$OutputDir'")
+        exit 1
+    }
+
     Resolve-NormalizedPath -PathValue $OutputDir -BaseDir (Get-Location).Path
 }
 
-$normalizedRepoRoot = $repoRoot.TrimEnd('\', '/')
-if ($resolvedOutput.Equals($normalizedRepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-    [Console]::Error.WriteLine("ERROR: OutputDir cannot be the repository root: '$resolvedOutput'")
+$outputRoot = [System.IO.Path]::GetPathRoot($resolvedOutput)
+if ([string]::IsNullOrWhiteSpace($resolvedOutput) -or
+    [string]::IsNullOrEmpty($outputRoot) -or
+    $resolvedOutput.TrimEnd('\', '/').Equals($outputRoot.TrimEnd('\', '/'), [System.StringComparison]::OrdinalIgnoreCase)) {
+    [Console]::Error.WriteLine("ERROR: OutputDir cannot be a drive or filesystem root: '$resolvedOutput'")
     exit 1
 }
 
-$repoPrefix = $normalizedRepoRoot + [System.IO.Path]::DirectorySeparatorChar
-if ($normalizedRepoRoot.StartsWith($resolvedOutput + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
-    [Console]::Error.WriteLine("ERROR: OutputDir cannot be an ancestor of the repository root: '$resolvedOutput'")
+$normalizedRepoRoot = $repoRoot.TrimEnd('\', '/')
+if (Test-IsSameOrAncestor -Candidate $resolvedOutput -Descendant $normalizedRepoRoot) {
+    [Console]::Error.WriteLine("ERROR: OutputDir cannot be the repository root or an ancestor of it: '$resolvedOutput'")
     exit 1
 }
 
@@ -67,6 +99,7 @@ $protectedDirs = @(
     (Join-Path $normalizedRepoRoot 'src'),
     (Join-Path $normalizedRepoRoot 'tests'),
     (Join-Path $normalizedRepoRoot 'scripts'),
+    (Join-Path $normalizedRepoRoot 'docs'),
     (Join-Path $normalizedRepoRoot '.git')
 )
 

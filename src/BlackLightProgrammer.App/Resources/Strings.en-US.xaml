@@ -145,10 +145,13 @@
     <sys:String x:Key="Str_StatusWriteFailedFormat">Write failed: {0}</sys:String>
     <sys:String x:Key="Str_StatusImportOkFormat">Imported '{0}' (model {1}).</sys:String>
     <sys:String x:Key="Str_StatusExportOkFormat">Exported configuration to '{0}'.</sys:String>
+    <sys:String x:Key="Str_StatusExportInvalidValuesFormat">Cannot export configuration: invalid numeric or curve value for {0}.</sys:String>
     <sys:String x:Key="Str_StatusAdapterCrashedFormat">Adapter '{0}' terminated unexpectedly and its lease was released: {1}</sys:String>
     <sys:String x:Key="Str_StatusErrorFormat">Error: {0}</sys:String>
     <sys:String x:Key="Str_StatusCopiedLogFormat">Copied {0} capture log entries to clipboard.</sys:String>
-    <sys:String x:Key="Str_StatusSavedLogFormat">Saved capture log to '{0}'.</sys:String>
+    <sys:String x:Key="Str_StatusCopyLogFailedFormat">Failed to copy capture log to clipboard: {0}</sys:String>
+    <sys:String x:Key="Str_StatusSavedLogFormat">Saved {0} capture log entries to '{1}'.</sys:String>
+    <sys:String x:Key="Str_CaptureDryRunSummaryFormat">Dry-Run preview validated for {0} ({1}, {2} changed parameter(s)) — no hardware write sent.</sys:String>
     <sys:String x:Key="Str_StatusConnectRequired">Connect to a port first (or enable Dry-Run mode for simulated writes).</sys:String>
     <sys:String x:Key="Str_StatusPortRequired">Select a port before connecting.</sys:String>
     <sys:String x:Key="Str_StatusInvalidDaliAddress">DALI short address must be blank or an integer between 0 and 63.</sys:String>

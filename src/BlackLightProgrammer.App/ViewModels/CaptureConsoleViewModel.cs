@@ -128,8 +128,13 @@ public sealed partial class CaptureConsoleViewModel : ObservableObject
         ErrorCount = 0;
     }
 
-    public string BuildLogText()
+    public int FilteredCount => FilteredEntries.OfType<CaptureEntryItem>().Count();
+
+    public string BuildLogText() => BuildLogText(out _);
+
+    public string BuildLogText(out int exportedCount)
     {
+        exportedCount = 0;
         var sb = new StringBuilder();
         foreach (var obj in FilteredEntries)
         {
@@ -138,6 +143,7 @@ public sealed partial class CaptureConsoleViewModel : ObservableObject
                 continue;
             }
 
+            exportedCount++;
             sb.Append('[')
               .Append(entry.TimeDisplay)
               .Append("] [")

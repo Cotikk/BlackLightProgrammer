@@ -56,7 +56,7 @@
                               MaxWidth="340"
                               ItemsSource="{Binding DeviceBar.Ports}"
                               SelectedItem="{Binding DeviceBar.SelectedPort}"
-                              IsEnabled="{Binding IsBusy, Converter={StaticResource InvBool}}"
+                              IsEnabled="{Binding DeviceBar.CanEditConnectionSettings}"
                               DisplayMemberPath="DisplayText"
                               Padding="6,3"
                               Margin="0,0,6,2" />
@@ -166,6 +166,7 @@
                             <CheckBox Content="{DynamicResource Str_DryRun}"
                                       ToolTip="{DynamicResource Str_DryRunTooltip}"
                                       IsChecked="{Binding DeviceBar.DryRunEnabled}"
+                                      IsEnabled="{Binding DeviceBar.CanEditConnectionSettings}"
                                       FontWeight="SemiBold"
                                       VerticalAlignment="Center" />
                         </Border>

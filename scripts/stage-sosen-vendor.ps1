@@ -15,23 +15,110 @@ function Resolve-NormalizedPath {
         [Parameter(Mandatory = $true)][string]$BaseDir
     )
 
-    if ([System.IO.Path]::IsPathRooted($PathValue)) {
-        return [System.IO.Path]::GetFullPath($PathValue)
+    $full = if ([System.IO.Path]::IsPathRooted($PathValue)) {
+        [System.IO.Path]::GetFullPath($PathValue)
+    } else {
+        [System.IO.Path]::GetFullPath((Join-Path $BaseDir $PathValue))
     }
 
-    return [System.IO.Path]::GetFullPath((Join-Path $BaseDir $PathValue))
+    $root = [System.IO.Path]::GetPathRoot($full)
+    if (-not [string]::IsNullOrEmpty($root) -and
+        $full.TrimEnd('\', '/').Equals($root.TrimEnd('\', '/'), [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $root
+    }
+
+    return $full.TrimEnd('\', '/')
+}
+
+function Test-PathOverlap {
+    param(
+        [Parameter(Mandatory = $true)][string]$PathA,
+        [Parameter(Mandatory = $true)][string]$PathB
+    )
+
+    $normA = $PathA.TrimEnd('\', '/')
+    $normB = $PathB.TrimEnd('\', '/')
+
+    if ($normA.Equals($normB, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+    }
+
+    $prefixA = $normA + [System.IO.Path]::DirectorySeparatorChar
+    $prefixB = $normB + [System.IO.Path]::DirectorySeparatorChar
+
+    return $normA.StartsWith($prefixB, [System.StringComparison]::OrdinalIgnoreCase) -or
+           $normB.StartsWith($prefixA, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Test-IsSameOrAncestor {
+    param(
+        [Parameter(Mandatory = $true)][string]$Candidate,
+        [Parameter(Mandatory = $true)][string]$Descendant
+    )
+
+    $normCandidate = $Candidate.TrimEnd('\', '/')
+    $normDescendant = $Descendant.TrimEnd('\', '/')
+
+    if ($normCandidate.Equals($normDescendant, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+    }
+
+    $candidatePrefix = $normCandidate + [System.IO.Path]::DirectorySeparatorChar
+    return $normDescendant.StartsWith($candidatePrefix, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
 $resolvedSource = if ([string]::IsNullOrWhiteSpace($SourceDir)) {
-    Join-Path $repoRoot 'SosenProgrammerV2_V02.261104'
+    Resolve-NormalizedPath -PathValue (Join-Path $repoRoot 'SosenProgrammerV2_V02.261104') -BaseDir $repoRoot
 } else {
     Resolve-NormalizedPath -PathValue $SourceDir -BaseDir (Get-Location).Path
 }
 
 $resolvedTarget = if ([string]::IsNullOrWhiteSpace($TargetDir)) {
-    Join-Path $repoRoot 'vendors\sosen'
+    Resolve-NormalizedPath -PathValue (Join-Path $repoRoot 'vendors\sosen') -BaseDir $repoRoot
 } else {
+    if ($TargetDir.Trim() -match '^[A-Za-z]:[\\/]*$') {
+        [Console]::Error.WriteLine("ERROR: TargetDir cannot be a drive root: '$TargetDir'")
+        exit 1
+    }
+
     Resolve-NormalizedPath -PathValue $TargetDir -BaseDir (Get-Location).Path
+}
+
+$targetRoot = [System.IO.Path]::GetPathRoot($resolvedTarget)
+if ([string]::IsNullOrWhiteSpace($resolvedTarget) -or
+    [string]::IsNullOrEmpty($targetRoot) -or
+    $resolvedTarget.TrimEnd('\', '/').Equals($targetRoot.TrimEnd('\', '/'), [System.StringComparison]::OrdinalIgnoreCase)) {
+    [Console]::Error.WriteLine("ERROR: TargetDir cannot be a drive or filesystem root: '$resolvedTarget'")
+    exit 1
+}
+
+$normalizedRepoRoot = $repoRoot.TrimEnd('\', '/')
+if (Test-IsSameOrAncestor -Candidate $resolvedTarget -Descendant $normalizedRepoRoot) {
+    [Console]::Error.WriteLine("ERROR: TargetDir cannot be the repository root or an ancestor of it: '$resolvedTarget'")
+    exit 1
+}
+
+if (Test-PathOverlap -PathA $resolvedTarget -PathB $resolvedSource) {
+    [Console]::Error.WriteLine("ERROR: TargetDir '$resolvedTarget' overlaps SourceDir '$resolvedSource'.")
+    exit 1
+}
+
+$protectedDirs = @(
+    (Join-Path $normalizedRepoRoot 'SosenProgrammerV2_V02.261104'),
+    (Join-Path $normalizedRepoRoot 'T4TP'),
+    (Join-Path $normalizedRepoRoot 'Inventronics-Multi-Programmer-Setup-1-1'),
+    (Join-Path $normalizedRepoRoot 'src'),
+    (Join-Path $normalizedRepoRoot 'tests'),
+    (Join-Path $normalizedRepoRoot 'scripts'),
+    (Join-Path $normalizedRepoRoot 'docs'),
+    (Join-Path $normalizedRepoRoot '.git')
+)
+
+foreach ($protectedDir in $protectedDirs) {
+    if (Test-PathOverlap -PathA $resolvedTarget -PathB $protectedDir) {
+        [Console]::Error.WriteLine("ERROR: TargetDir '$resolvedTarget' overlaps protected directory '$protectedDir'.")
+        exit 1
+    }
 }
 
 if (-not (Test-Path -LiteralPath $resolvedSource -PathType Container)) {
@@ -61,11 +148,6 @@ foreach ($relSubdir in $requiredSourceSubdirs) {
 $sourceFfeig = Join-Path $resolvedSource 'Config\Ffeig.ini'
 if (-not (Test-Path -LiteralPath $sourceFfeig -PathType Leaf)) {
     [Console]::Error.WriteLine("ERROR: Expected FEIG config missing in source: '$sourceFfeig'")
-    exit 1
-}
-
-if ($resolvedTarget -eq $repoRoot -or $resolvedTarget -eq $resolvedSource) {
-    [Console]::Error.WriteLine("ERROR: Invalid target directory: '$resolvedTarget'")
     exit 1
 }
 

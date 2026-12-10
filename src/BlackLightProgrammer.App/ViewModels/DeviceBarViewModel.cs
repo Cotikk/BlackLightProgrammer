@@ -65,6 +65,8 @@ public sealed partial class DeviceBarViewModel : ObservableObject
 
     public bool CanSelectBrand => !IsBusy && Brands.Count > 0;
 
+    public bool CanEditConnectionSettings => !IsBusy && !IsConnected;
+
     public bool CanConnect => !IsBusy && (IsConnected || SelectedPort is not null);
 
     public bool CanBindPort => !IsBusy && SelectedPort is not null && !string.IsNullOrWhiteSpace(SelectedBrandId);
@@ -118,6 +120,7 @@ public sealed partial class DeviceBarViewModel : ObservableObject
     partial void OnIsConnectedChanged(bool value)
     {
         OnPropertyChanged(nameof(CanConnect));
+        OnPropertyChanged(nameof(CanEditConnectionSettings));
         OnPropertyChanged(nameof(ConnectionStatusText));
         OnPropertyChanged(nameof(ConnectButtonText));
     }
@@ -130,6 +133,7 @@ public sealed partial class DeviceBarViewModel : ObservableObject
     partial void OnIsBusyChanged(bool value)
     {
         OnPropertyChanged(nameof(CanSelectBrand));
+        OnPropertyChanged(nameof(CanEditConnectionSettings));
         OnPropertyChanged(nameof(CanConnect));
         OnPropertyChanged(nameof(CanBindPort));
         OnPropertyChanged(nameof(CanUnbindPort));

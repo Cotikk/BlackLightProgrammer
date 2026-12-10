@@ -79,8 +79,8 @@ Bu kontrol listesi, **BlackLightProgrammer** uygulamasının iş yerindeki 64-bi
   - Sarı uyarı bandını (`DRY-RUN MODE ACTIVE: Validation and preview only — no hardware write will occur.`) kontrol edin.
   - `Proposed Parameter Changes` tablosunda `Baseline` ve `Proposed` değerlerinin doğru listelendiğini doğrulayın.
   - **`Run Dry-Run Write`** düğmesine tıklayın.
-  - *Beklenen:* `Dry-Run completed cleanly. No hardware memory was modified.` mesajı görünür ve `Capture Console` içinde `DRY_RUN_WRITE_DRIVER` simüle edilmiş `TX`/`RX` çerçeveleri loglanır; gerçek donanıma hiçbir yazma komutu gitmez.
-- [ ] Pencereyi **`Close`** ile kapatıp **`Disconnect`** ve **`Dry-Run`** işaretini kaldırın.
+  - *Beklenen:* `Dry-Run completed cleanly. No hardware memory was modified.` mesajı görünür ve `Capture Console` içinde `INFO` yönünde yerel bir Dry-Run önizleme/doğrulama özet satırı (`Dry-Run preview validated for ... — no hardware write sent.`) loglanır; `WriteSafetyCoordinator` / `WriteProgrammer` Dry-Run sırasında adaptöre ve donanıma hiçbir yazma komutu göndermez. *(Gerçek `TX`/`RX` hex çerçeveleri yalnızca canlı `Read Driver`, `Write Driver` ve `Read Programmer` işlemlerinde görünür.)*
+- [ ] Pencereyi **`Close`** ile kapatıp **`Disconnect`** ve **`Dry-Run`** işaretini kaldırın. *(Bağlıyken `Dry-Run` ve Port seçimi kilitlidir; değiştirmek için önce **`Disconnect`** tıklanmalıdır.)*
 
 ---
 
@@ -137,7 +137,7 @@ Bu kontrol listesi, **BlackLightProgrammer** uygulamasının iş yerindeki 64-bi
   - `Address Mode` (`1008`), `Short Address (255 = Mask)` (`1009`), `DALI Dimming Curve` (`1010`)
   - Salt okunur kimlikler: `DALI Manufacturer ID (DMID)` (`1011`), `DALI Device ID (DDID)` (`1012`)
   - Genişletilmiş bayraklar: `DALI Extended Param 824`, `DALI Extended Param 825`, `DALI Extended Flag 826`
-- [ ] Test edilecek DALI sürücüsüne bağlı port üzerinden **`Connect`** olun. *(Gerekirse üst çubuktaki `DALI Addr:` alanına `0–63` arası kısa adres ve çok kanallı modellerde `Ch:` indeksini girin.)*
+- [ ] Test edilecek DALI sürücüsüne bağlı port üzerinden **`Connect`** olun. *(Not: Sosen DALI sürücülerde sürücünün kendi DALI kısa adresi üst çubuktaki genel `DALI Addr:` kutusundan değil, **`DALI`** parametre sekmesindeki **`Short Address (255 = Mask)`** [`dali_short_address`, `paramId 1009`] alanı üzerinden okunur ve programlanır; çok kanallı modellerde kanal seçimi için üst çubuktaki `Ch:` indeksi kullanılır.)*
 - [ ] **`Read Driver`** ile DALI parametrelerini (`1001..1012` ve `824..826`) okuyup orijinal `SosenProgrammerV2` değerleriyle karşılaştırın.
 - [ ] Güvenli bir DALI parametresinde (ör. `Minimum Level Increasing` veya `Power-On Level`) küçük bir değişiklik yapıp **`Write Driver...`** → **`Confirm Write`** uygulayın ve otomatik readback doğrulamasını kontrol edin. Ardından test öncesi değere geri alın.
 

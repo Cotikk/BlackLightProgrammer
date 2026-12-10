@@ -388,7 +388,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
                     if (result.Succeeded)
                     {
-                        if (!result.WasDryRun)
+                        if (result.WasDryRun)
+                        {
+                            LogDryRunCaptureSummary(schema, WriteTargetKind.Driver, preflight.Diffs.Count);
+                        }
+                        else
                         {
                             var hwModel = liveBaseline?.ReportedHardwareModelId ?? schema.ModelId;
                             var newBaseline = proposed with
@@ -483,6 +487,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
                 if (DeviceBar.DryRunEnabled)
                 {
+                    LogDryRunCaptureSummary(schema, WriteTargetKind.Programmer, preflight.Diffs.Count);
                     StatusText = AppStrings.Format("Str_StatusWriteDriverDryRunFormat", schema.ModelId);
                     return new WriteExecutionResult(true, true, false, Array.Empty<ParameterDiffEntry>(), null);
                 }
@@ -580,6 +585,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        var invalidParams = ParameterEditor.GetInvalidParameterLabels();
+        if (invalidParams.Count > 0)
+        {
+            StatusText = AppStrings.Format(
+                "Str_StatusExportInvalidValuesFormat",
+                string.Join(", ", invalidParams));
+            return;
+        }
+
         var extensions = DeviceBar.ActiveCapabilities?.VendorFileExtensions ?? Array.Empty<string>();
         var suggestedName = ParameterEditor.Schema.ModelId;
         var path = PickExportFilePathHandler?.Invoke(extensions, suggestedName);
@@ -599,9 +613,18 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     private void CopyCaptureLog()
     {
-        var text = CaptureConsole.BuildLogText();
-        CopyTextToClipboardHandler?.Invoke(text);
-        StatusText = AppStrings.Format("Str_StatusCopiedLogFormat", CaptureConsole.TotalCount);
+        var text = CaptureConsole.BuildLogText(out var exportedCount);
+        try
+        {
+            CopyTextToClipboardHandler?.Invoke(text);
+            StatusText = AppStrings.Format("Str_StatusCopiedLogFormat", exportedCount);
+        }
+        catch (Exception ex)
+        {
+            var brand = DeviceBar.SelectedBrandId ?? string.Empty;
+            CaptureConsole.AppendDiagnostic(brand, ex.Message, isError: true);
+            StatusText = AppStrings.Format("Str_StatusCopyLogFailedFormat", ex.Message);
+        }
     }
 
     [RelayCommand]
@@ -614,9 +637,32 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var text = CaptureConsole.BuildLogText();
-        await File.WriteAllTextAsync(path, text);
-        StatusText = AppStrings.Format("Str_StatusSavedLogFormat", Path.GetFileName(path));
+        await ExecuteSafeAsync(async () =>
+        {
+            var text = CaptureConsole.BuildLogText(out var exportedCount);
+            await File.WriteAllTextAsync(path, text);
+            StatusText = AppStrings.Format("Str_StatusSavedLogFormat", exportedCount, Path.GetFileName(path));
+        });
+    }
+
+    private void LogDryRunCaptureSummary(DriverSchema schema, WriteTargetKind targetKind, int diffCount)
+    {
+        var targetName = targetKind == WriteTargetKind.Driver
+            ? AppStrings.Get("Str_TargetDriver")
+            : AppStrings.Get("Str_TargetProgrammer");
+        var summary = AppStrings.Format(
+            "Str_CaptureDryRunSummaryFormat",
+            schema.ModelId,
+            targetName,
+            diffCount);
+
+        CaptureConsole.AppendFrame(new CaptureFrameEntry(
+            TimestampUtc: DateTimeOffset.UtcNow,
+            BrandId: schema.BrandId,
+            Direction: CaptureDirection.Info,
+            Transport: AppStrings.Get("Str_DryRun"),
+            Summary: summary,
+            HexPayload: null));
     }
 
     public void SaveCurrentSettings()
