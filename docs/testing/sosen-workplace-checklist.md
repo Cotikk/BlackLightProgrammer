@@ -33,9 +33,9 @@ Bu kontrol listesi, **BlackLightProgrammer** uygulamasının iş yerindeki 64-bi
 - [ ] Üst çubukta **`Refresh`** düğmesine tıklayın.
   - *Beklenen:* Uygulama bilinmeyen COM portlarına kör yoklama (probe) göndermez; yalnızca pasif Windows PnP/WMI taraması ve Sosen `Programmer3.dll` port listesi birleştirilerek `Port / Transport:` listesi güncellenir.
   - Listede ilgili `[COM]`, `[NFC]` veya Sosen port kaydını seçin.
-- [ ] **`Bind`** düğmesine tıklayın.
+- [ ] Üst çubukta **`Options`** düğmesini açıp **`Bind`** düğmesine tıklayın.
   - *Beklenen:* Seçili portun yanında `[sosen]` etiketi görünür ve alt durum çubuğunda `Saved port binding: ... -> sosen.` mesajı gösterilir.
-- [ ] İsteğe bağlı doğrulama: Uygulamayı kapatıp yeniden açtığınızda bağlı portun otomatik olarak `sosen` için tercih edildiğini doğrulayın. *(Eşlemeyi kaldırmak için **`Unbind`** düğmesi kullanılır.)*
+- [ ] İsteğe bağlı doğrulama: Uygulamayı kapatıp yeniden açtığınızda bağlı portun otomatik olarak `sosen` için tercih edildiğini doğrulayın. *(Eşlemeyi kaldırmak için yine **`Options`** altındaki **`Unbind`** düğmesi kullanılır.)*
 
 ---
 
@@ -48,7 +48,7 @@ Bu kontrol listesi, **BlackLightProgrammer** uygulamasının iş yerindeki 64-bi
 - [ ] Üst çubukta **`Dry-Run`** onay kutusunun **işaretsiz** olduğunu doğrulayın (durum rozeti `Disconnected`).
 - [ ] Doğru Sosen portunu seçip **`Connect`** düğmesine tıklayın.
   - *Beklenen:* Durum rozeti yeşil renkte **`Connected`** olur ve sağ alt köşede `Lease: sosen | ...` kiralama bilgisi görünür.
-- [ ] Alt bölümdeki **`Capture Console`** başlığını açın (`Expanded`), yön filtresinin `All` olduğundan emin olun.
+- [ ] Alt bölümdeki **`Capture Console`** başlığını tıklayarak genişletin (varsayılan olarak kapalı açılır), yön filtresinin `All` olduğundan emin olun.
 - [ ] Sağ alttaki **`Read Driver`** düğmesine tıklayın.
   - *Beklenen:*
     - Parametre başlığındaki temel bilgi etiketi `Baseline: Live Read (<Model>)` olarak güncellenir.
@@ -137,7 +137,7 @@ Bu kontrol listesi, **BlackLightProgrammer** uygulamasının iş yerindeki 64-bi
   - `Address Mode` (`1008`), `Short Address (255 = Mask)` (`1009`), `DALI Dimming Curve` (`1010`)
   - Salt okunur kimlikler: `DALI Manufacturer ID (DMID)` (`1011`), `DALI Device ID (DDID)` (`1012`)
   - Genişletilmiş bayraklar: `DALI Extended Param 824`, `DALI Extended Param 825`, `DALI Extended Flag 826`
-- [ ] Test edilecek DALI sürücüsüne bağlı port üzerinden **`Connect`** olun. *(Not: Sosen DALI sürücülerde sürücünün kendi DALI kısa adresi üst çubuktaki genel `DALI Addr:` kutusundan değil, **`DALI`** parametre sekmesindeki **`Short Address (255 = Mask)`** [`dali_short_address`, `paramId 1009`] alanı üzerinden okunur ve programlanır; çok kanallı modellerde kanal seçimi için üst çubuktaki `Ch:` indeksi kullanılır.)*
+- [ ] Test edilecek DALI sürücüsüne bağlı port üzerinden **`Connect`** olun. *(Not: Sosen DALI sürücülerde sürücünün kendi DALI kısa adresi **`Options`** altındaki genel `DALI Addr:` kutusundan değil, **`DALI`** parametre sekmesindeki **`Short Address (255 = Mask)`** [`dali_short_address`, `paramId 1009`] alanı üzerinden okunur ve programlanır; çok kanallı modellerde kanal seçimi için **`Options`** altındaki `Ch:` indeksi kullanılır.)*
 - [ ] **`Read Driver`** ile DALI parametrelerini (`1001..1012` ve `824..826`) okuyup orijinal `SosenProgrammerV2` değerleriyle karşılaştırın.
 - [ ] Güvenli bir DALI parametresinde (ör. `Minimum Level Increasing` veya `Power-On Level`) küçük bir değişiklik yapıp **`Write Driver...`** → **`Confirm Write`** uygulayın ve otomatik readback doğrulamasını kontrol edin. Ardından test öncesi değere geri alın.
 

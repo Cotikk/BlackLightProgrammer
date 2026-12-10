@@ -476,15 +476,29 @@ public sealed partial class ParameterItemViewModel : ObservableObject
 
 public sealed class ParameterGroupViewModel
 {
+    private static readonly HashSet<string> RedundantOutputReadOnlyKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "output_current_min_ma",
+        "output_current_max_ma",
+        "output_voltage_min_v",
+        "output_voltage_max_v",
+        "rated_power_w"
+    };
+
     public ParameterGroupViewModel(string groupName, IReadOnlyList<ParameterItemViewModel> parameters)
     {
         GroupName = groupName;
         Parameters = new ObservableCollection<ParameterItemViewModel>(parameters);
+        VisibleParameters = string.Equals(groupName, "Output", StringComparison.OrdinalIgnoreCase)
+            ? parameters.Where(p => !(p.IsReadOnly && RedundantOutputReadOnlyKeys.Contains(p.Key))).ToArray()
+            : parameters.ToArray();
     }
 
     public string GroupName { get; }
 
     public ObservableCollection<ParameterItemViewModel> Parameters { get; }
+
+    public IReadOnlyList<ParameterItemViewModel> VisibleParameters { get; }
 }
 
 public sealed partial class ParameterEditorViewModel : ObservableObject
@@ -510,15 +524,24 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
 
     public bool HasSchema => Schema is not null;
 
+    public bool HasModifications => ModifiedCount > 0;
+
     public string ModifiedSummaryText => AppStrings.Format("Str_ModifiedCountFormat", ModifiedCount);
+
+    public string ModelSummaryText => BuildModelSummaryText();
+
+    public bool HasModelSummary => !string.IsNullOrWhiteSpace(ModelSummaryText);
 
     partial void OnSchemaChanged(DriverSchema? value)
     {
         OnPropertyChanged(nameof(HasSchema));
+        OnPropertyChanged(nameof(ModelSummaryText));
+        OnPropertyChanged(nameof(HasModelSummary));
     }
 
     partial void OnModifiedCountChanged(int value)
     {
+        OnPropertyChanged(nameof(HasModifications));
         OnPropertyChanged(nameof(ModifiedSummaryText));
     }
 
@@ -561,6 +584,8 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             ? Groups.FirstOrDefault(g => string.Equals(g.GroupName, previousGroupName, StringComparison.Ordinal))
             : null) ?? Groups.FirstOrDefault();
 
+        OnPropertyChanged(nameof(ModelSummaryText));
+        OnPropertyChanged(nameof(HasModelSummary));
         RecalculateModifiedCount();
     }
 
@@ -583,6 +608,8 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             }
         }
 
+        OnPropertyChanged(nameof(ModelSummaryText));
+        OnPropertyChanged(nameof(HasModelSummary));
         RecalculateModifiedCount();
     }
 
@@ -601,6 +628,8 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             item.ApplyValue(item.Descriptor.DefaultValue, updateBaseline: true);
         }
 
+        OnPropertyChanged(nameof(ModelSummaryText));
+        OnPropertyChanged(nameof(HasModelSummary));
         RecalculateModifiedCount();
     }
 
@@ -649,6 +678,48 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         Groups.Clear();
         BaselineBannerText = string.Empty;
         ModifiedCount = 0;
+        OnPropertyChanged(nameof(ModelSummaryText));
+        OnPropertyChanged(nameof(HasModelSummary));
+    }
+
+    private string BuildModelSummaryText()
+    {
+        if (Schema is null)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>(3);
+        var itemsByKey = EnumerateItems()
+            .GroupBy(i => i.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        if (itemsByKey.TryGetValue("rated_power_w", out var powerItem) &&
+            double.IsFinite(powerItem.NumberValue) &&
+            powerItem.NumberValue > 0)
+        {
+            parts.Add($"{powerItem.NumberValue.ToString("G", CultureInfo.InvariantCulture)} W");
+        }
+
+        if (itemsByKey.TryGetValue("output_current_ma", out var currentItem) &&
+            currentItem.Descriptor.Min is double iMin &&
+            currentItem.Descriptor.Max is double iMax &&
+            double.IsFinite(iMin) &&
+            double.IsFinite(iMax))
+        {
+            parts.Add($"{iMin.ToString("G", CultureInfo.InvariantCulture)}–{iMax.ToString("G", CultureInfo.InvariantCulture)} mA");
+        }
+
+        if (itemsByKey.TryGetValue("output_voltage_v", out var voltageItem) &&
+            voltageItem.Descriptor.Min is double vMin &&
+            voltageItem.Descriptor.Max is double vMax &&
+            double.IsFinite(vMin) &&
+            double.IsFinite(vMax))
+        {
+            parts.Add($"{vMin.ToString("G", CultureInfo.InvariantCulture)}–{vMax.ToString("G", CultureInfo.InvariantCulture)} V");
+        }
+
+        return string.Join("  •  ", parts);
     }
 
     private IEnumerable<ParameterItemViewModel> EnumerateItems() =>

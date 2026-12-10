@@ -126,6 +126,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public bool CanResetDefaults => !IsBusy && ParameterEditor.HasSchema;
 
+    public bool ShowDisconnectedActionHint => ParameterEditor.HasSchema && !DeviceBar.IsConnected && !DeviceBar.DryRunEnabled;
+
     public Func<WriteDiffViewModel, bool?>? ShowWriteDiffDialogHandler { get; set; }
 
     public Func<IReadOnlyList<string>, string?>? PickImportFilePathHandler { get; set; }
@@ -1020,6 +1022,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(CanReadProgrammer));
         OnPropertyChanged(nameof(CanWriteProgrammer));
         OnPropertyChanged(nameof(CanResetDefaults));
+        OnPropertyChanged(nameof(ShowDisconnectedActionHint));
 
         RefreshPortsCommand.NotifyCanExecuteChanged();
         BindPortCommand.NotifyCanExecuteChanged();

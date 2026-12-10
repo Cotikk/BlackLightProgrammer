@@ -31,7 +31,7 @@ public sealed partial class CaptureConsoleViewModel : ObservableObject
     private readonly Action<Action> _dispatchToUi;
 
     [ObservableProperty]
-    private bool _isExpanded = true;
+    private bool _isExpanded;
 
     [ObservableProperty]
     private bool _autoScroll = true;

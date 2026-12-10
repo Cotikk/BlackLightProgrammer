@@ -57,6 +57,9 @@ public sealed partial class DeviceBarViewModel : ObservableObject
     [ObservableProperty]
     private bool _isBusy;
 
+    [ObservableProperty]
+    private bool _isAdvancedBarOpen;
+
     public ObservableCollection<string> Brands { get; } = new();
 
     public ObservableCollection<PortOptionItem> Ports { get; } = new();

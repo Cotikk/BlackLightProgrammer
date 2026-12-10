@@ -33,3 +33,28 @@ public sealed class NullToVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         throw new NotSupportedException();
 }
+
+public sealed class DistinctSubtitleVisibilityConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values is null || values.Length < 2)
+        {
+            return Visibility.Collapsed;
+        }
+
+        var primary = values[0]?.ToString()?.Trim();
+        var secondary = values[1]?.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(secondary))
+        {
+            return Visibility.Collapsed;
+        }
+
+        return string.Equals(primary, secondary, StringComparison.OrdinalIgnoreCase)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}

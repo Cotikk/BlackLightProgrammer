@@ -10,6 +10,9 @@
     <!-- Device Bar -->
     <sys:String x:Key="Str_BrandLabel">Brand:</sys:String>
     <sys:String x:Key="Str_PortLabel">Port / Transport:</sys:String>
+    <sys:String x:Key="Str_PortShortLabel">Port:</sys:String>
+    <sys:String x:Key="Str_AdvancedOptions">Options</sys:String>
+    <sys:String x:Key="Str_AdvancedOptionsTooltip">Show port binding (Bind/Unbind) and channel / DALI addressing options</sys:String>
     <sys:String x:Key="Str_RefreshPorts">Refresh</sys:String>
     <sys:String x:Key="Str_RefreshPortsTooltip">Passively re-scan Windows COM/USB ports and adapter endpoints (never probes unknown ports)</sys:String>
     <sys:String x:Key="Str_BindPort">Bind</sys:String>
@@ -60,6 +63,7 @@
     <sys:String x:Key="Str_RangeHintFormat">Min {0} .. Max {1}</sys:String>
     <sys:String x:Key="Str_RangeStepHintFormat">Min {0} .. Max {1} (Step {2})</sys:String>
     <sys:String x:Key="Str_ResetDefaults">Reset Defaults</sys:String>
+    <sys:String x:Key="Str_ActionHintDisconnected">Connect a programmer (or enable Dry-Run) to read or write.</sys:String>
     <sys:String x:Key="Str_ReadDriver">Read Driver</sys:String>
     <sys:String x:Key="Str_WriteDriver">Write Driver...</sys:String>
     <sys:String x:Key="Str_ReadProgrammer">Read Programmer</sys:String>

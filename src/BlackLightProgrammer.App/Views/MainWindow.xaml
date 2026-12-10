@@ -14,6 +14,7 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <views:InverseBooleanToVisibilityConverter x:Key="InvBoolToVis" />
         <views:InverseBooleanConverter x:Key="InvBool" />
+        <views:DistinctSubtitleVisibilityConverter x:Key="DistinctSubVis" />
     </Window.Resources>
 
     <Grid Margin="8">
@@ -33,124 +34,87 @@
                 Padding="10,7"
                 Margin="0,0,0,7">
             <StackPanel>
-                <!-- Row 1: Brand, Port, Binding, DALI Target, Connect -->
-                <WrapPanel VerticalAlignment="Center" Margin="0,0,0,5">
-                    <TextBlock Text="{DynamicResource Str_BrandLabel}"
-                               VerticalAlignment="Center"
-                               FontWeight="SemiBold"
-                               Foreground="#334155"
-                               Margin="0,0,6,0" />
-                    <ComboBox Width="120"
-                              ItemsSource="{Binding DeviceBar.Brands}"
-                              SelectedItem="{Binding DeviceBar.SelectedBrandId}"
-                              IsEnabled="{Binding DeviceBar.CanSelectBrand}"
-                              Padding="6,3"
-                              Margin="0,0,12,2" />
-
-                    <TextBlock Text="{DynamicResource Str_PortLabel}"
-                               VerticalAlignment="Center"
-                               FontWeight="SemiBold"
-                               Foreground="#334155"
-                               Margin="0,0,6,0" />
-                    <ComboBox MinWidth="240"
-                              MaxWidth="340"
-                              ItemsSource="{Binding DeviceBar.Ports}"
-                              SelectedItem="{Binding DeviceBar.SelectedPort}"
-                              IsEnabled="{Binding DeviceBar.CanEditConnectionSettings}"
-                              DisplayMemberPath="DisplayText"
-                              Padding="6,3"
-                              Margin="0,0,6,2" />
-
-                    <Button Content="{DynamicResource Str_RefreshPorts}"
-                            ToolTip="{DynamicResource Str_RefreshPortsTooltip}"
-                            Command="{Binding RefreshPortsCommand}"
-                            Padding="8,3"
-                            Margin="0,0,4,2" />
-                    <Button Content="{DynamicResource Str_BindPort}"
-                            ToolTip="{DynamicResource Str_BindPortTooltip}"
-                            Command="{Binding BindPortCommand}"
-                            Padding="8,3"
-                            Margin="0,0,4,2" />
-                    <Button Content="{DynamicResource Str_UnbindPort}"
-                            ToolTip="{DynamicResource Str_UnbindPortTooltip}"
-                            Command="{Binding UnbindPortCommand}"
-                            Padding="8,3"
-                            Margin="0,0,12,2" />
-
-                    <StackPanel Orientation="Horizontal"
-                                Visibility="{Binding DeviceBar.ShowDaliTargeting, Converter={StaticResource BoolToVis}}"
-                                VerticalAlignment="Center"
-                                Margin="0,0,12,2">
-                        <TextBlock Text="{DynamicResource Str_DaliShortAddrLabel}"
-                                   ToolTip="{DynamicResource Str_DaliShortAddrTooltip}"
+                <!-- Row 1: Calm Primary Toolbar -->
+                <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Left"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="{DynamicResource Str_BrandLabel}"
                                    VerticalAlignment="Center"
-                                   Foreground="#475569"
-                                   Margin="0,0,4,0" />
-                        <TextBox Width="44"
-                                 Text="{Binding DeviceBar.DaliShortAddressText, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="{DynamicResource Str_DaliShortAddrTooltip}"
-                                 FontFamily="Consolas"
-                                 Padding="4,2"
-                                 Margin="0,0,8,0" />
-                        <TextBlock Text="{DynamicResource Str_ChannelLabel}"
-                                   ToolTip="{DynamicResource Str_ChannelTooltip}"
+                                   FontWeight="SemiBold"
+                                   Foreground="#334155"
+                                   Margin="0,0,6,0" />
+                        <ComboBox Width="110"
+                                  ItemsSource="{Binding DeviceBar.Brands}"
+                                  SelectedItem="{Binding DeviceBar.SelectedBrandId}"
+                                  IsEnabled="{Binding DeviceBar.CanSelectBrand}"
+                                  Padding="6,3"
+                                  Margin="0,0,12,0" />
+
+                        <TextBlock Text="{DynamicResource Str_PortShortLabel}"
                                    VerticalAlignment="Center"
-                                   Foreground="#475569"
-                                   Margin="0,0,4,0" />
-                        <TextBox Width="36"
-                                 Text="{Binding DeviceBar.ChannelIndexText, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="{DynamicResource Str_ChannelTooltip}"
-                                 FontFamily="Consolas"
-                                 Padding="4,2" />
+                                   FontWeight="SemiBold"
+                                   Foreground="#334155"
+                                   Margin="0,0,6,0" />
+                        <ComboBox MinWidth="210"
+                                  MaxWidth="310"
+                                  ItemsSource="{Binding DeviceBar.Ports}"
+                                  SelectedItem="{Binding DeviceBar.SelectedPort}"
+                                  IsEnabled="{Binding DeviceBar.CanEditConnectionSettings}"
+                                  DisplayMemberPath="DisplayText"
+                                  Padding="6,3"
+                                  Margin="0,0,6,0" />
+
+                        <Button Content="{DynamicResource Str_RefreshPorts}"
+                                ToolTip="{DynamicResource Str_RefreshPortsTooltip}"
+                                Command="{Binding RefreshPortsCommand}"
+                                Padding="8,3"
+                                Margin="0,0,6,0" />
+
+                        <Button Content="{Binding DeviceBar.ConnectButtonText}"
+                                Command="{Binding ToggleConnectCommand}"
+                                Padding="12,3"
+                                Margin="0,0,8,0"
+                                FontWeight="SemiBold" />
+
+                        <Border CornerRadius="3"
+                                BorderThickness="1"
+                                Padding="8,3"
+                                VerticalAlignment="Center">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="#F1F5F9" />
+                                    <Setter Property="BorderBrush" Value="#CBD5E1" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding DeviceBar.IsConnected}" Value="True">
+                                            <Setter Property="Background" Value="#DCFCE7" />
+                                            <Setter Property="BorderBrush" Value="#16A34A" />
+                                        </DataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding DeviceBar.IsConnected}" Value="True" />
+                                                <Condition Binding="{Binding DeviceBar.DryRunEnabled}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Background" Value="#FEF3C7" />
+                                            <Setter Property="BorderBrush" Value="#D97706" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding DeviceBar.ConnectionStatusText}"
+                                       FontWeight="SemiBold"
+                                       FontSize="11.5"
+                                       Foreground="#1E293B" />
+                        </Border>
                     </StackPanel>
 
-                    <Button Content="{Binding DeviceBar.ConnectButtonText}"
-                            Command="{Binding ToggleConnectCommand}"
-                            Padding="12,3"
-                            Margin="0,0,8,2"
-                            FontWeight="SemiBold" />
-
-                    <Border CornerRadius="3"
-                            BorderThickness="1"
-                            Padding="8,3"
-                            Margin="0,0,0,2"
-                            VerticalAlignment="Center">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Background" Value="#F1F5F9" />
-                                <Setter Property="BorderBrush" Value="#CBD5E1" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding DeviceBar.IsConnected}" Value="True">
-                                        <Setter Property="Background" Value="#DCFCE7" />
-                                        <Setter Property="BorderBrush" Value="#16A34A" />
-                                    </DataTrigger>
-                                    <MultiDataTrigger>
-                                        <MultiDataTrigger.Conditions>
-                                            <Condition Binding="{Binding DeviceBar.IsConnected}" Value="True" />
-                                            <Condition Binding="{Binding DeviceBar.DryRunEnabled}" Value="True" />
-                                        </MultiDataTrigger.Conditions>
-                                        <Setter Property="Background" Value="#FEF3C7" />
-                                        <Setter Property="BorderBrush" Value="#D97706" />
-                                    </MultiDataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <TextBlock Text="{Binding DeviceBar.ConnectionStatusText}"
-                                   FontWeight="SemiBold"
-                                   FontSize="11.5"
-                                   Foreground="#1E293B" />
-                    </Border>
-                </WrapPanel>
-
-                <!-- Row 2: Dry-Run, Vendor File I/O, Capabilities -->
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Left"
+                    <StackPanel DockPanel.Dock="Right"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center">
                         <Border CornerRadius="3"
                                 BorderThickness="1"
                                 Padding="6,2"
-                                Margin="0,0,10,0">
+                                Margin="0,0,8,0">
                             <Border.Style>
                                 <Style TargetType="Border">
                                     <Setter Property="Background" Value="#F8FAFC" />
@@ -177,39 +141,61 @@
                                 Margin="0,0,6,0" />
                         <Button Content="{DynamicResource Str_ExportVendorFile}"
                                 Command="{Binding ExportVendorFileCommand}"
-                                Padding="10,3" />
-                    </StackPanel>
-
-                    <StackPanel DockPanel.Dock="Right"
-                                Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center">
-                        <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="3" Padding="6,2" Margin="0,0,4,0"
-                                Visibility="{Binding DeviceBar.SupportsSerialCom, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="{DynamicResource Str_TransportSerialCom}" FontSize="11" FontWeight="SemiBold" Foreground="#1D4ED8" />
-                        </Border>
-                        <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="3" Padding="6,2" Margin="0,0,4,0"
-                                Visibility="{Binding DeviceBar.SupportsFeigNfc, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="{DynamicResource Str_TransportFeigNfc}" FontSize="11" FontWeight="SemiBold" Foreground="#1D4ED8" />
-                        </Border>
-                        <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="3" Padding="6,2" Margin="0,0,4,0"
-                                Visibility="{Binding DeviceBar.SupportsDaliBus, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="{DynamicResource Str_TransportDaliBus}" FontSize="11" FontWeight="SemiBold" Foreground="#1D4ED8" />
-                        </Border>
-                        <Border Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="3" Padding="6,2" Margin="0,0,4,0"
-                                Visibility="{Binding DeviceBar.SupportsReadbackVerify, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="{DynamicResource Str_CapabilityReadback}" FontSize="11" Foreground="#15803D" />
-                        </Border>
-                        <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="3" Padding="6,2" Margin="0,0,4,0"
-                                Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="{DynamicResource Str_CapabilityProgrammer}" FontSize="11" Foreground="#475569" />
-                        </Border>
-                        <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="3" Padding="6,2"
-                                Visibility="{Binding DeviceBar.SupportsVendorIo, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="{DynamicResource Str_CapabilityVendorIo}" FontSize="11" Foreground="#475569" />
-                        </Border>
+                                Padding="10,3"
+                                Margin="0,0,6,0" />
+                        <ToggleButton Content="{DynamicResource Str_AdvancedOptions}"
+                                      ToolTip="{DynamicResource Str_AdvancedOptionsTooltip}"
+                                      IsChecked="{Binding DeviceBar.IsAdvancedBarOpen}"
+                                      Padding="9,3" />
                     </StackPanel>
                 </DockPanel>
+
+                <!-- Row 2 (Collapsible Advanced Drawer): Port Binding & Channel / DALI Addressing -->
+                <Border Visibility="{Binding DeviceBar.IsAdvancedBarOpen, Converter={StaticResource BoolToVis}}"
+                        Background="#F8FAFC"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="0,1,0,0"
+                        Margin="0,7,0,0"
+                        Padding="0,6,0,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="{DynamicResource Str_BindPort}"
+                                ToolTip="{DynamicResource Str_BindPortTooltip}"
+                                Command="{Binding BindPortCommand}"
+                                Padding="9,3"
+                                Margin="0,0,6,0" />
+                        <Button Content="{DynamicResource Str_UnbindPort}"
+                                ToolTip="{DynamicResource Str_UnbindPortTooltip}"
+                                Command="{Binding UnbindPortCommand}"
+                                Padding="9,3"
+                                Margin="0,0,14,0" />
+
+                        <StackPanel Orientation="Horizontal"
+                                    Visibility="{Binding DeviceBar.ShowDaliTargeting, Converter={StaticResource BoolToVis}}"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="{DynamicResource Str_DaliShortAddrLabel}"
+                                       ToolTip="{DynamicResource Str_DaliShortAddrTooltip}"
+                                       VerticalAlignment="Center"
+                                       Foreground="#475569"
+                                       Margin="0,0,4,0" />
+                            <TextBox Width="44"
+                                     Text="{Binding DeviceBar.DaliShortAddressText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="{DynamicResource Str_DaliShortAddrTooltip}"
+                                     FontFamily="Consolas"
+                                     Padding="4,2"
+                                     Margin="0,0,10,0" />
+                            <TextBlock Text="{DynamicResource Str_ChannelLabel}"
+                                       ToolTip="{DynamicResource Str_ChannelTooltip}"
+                                       VerticalAlignment="Center"
+                                       Foreground="#475569"
+                                       Margin="0,0,4,0" />
+                            <TextBox Width="36"
+                                     Text="{Binding DeviceBar.ChannelIndexText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="{DynamicResource Str_ChannelTooltip}"
+                                     FontFamily="Consolas"
+                                     Padding="4,2" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Border>
 
@@ -250,11 +236,28 @@
                                    VerticalAlignment="Center" />
                     </DockPanel>
 
-                    <TextBox Grid.Row="1"
-                             Text="{Binding CatalogSearchText, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="{DynamicResource Str_CatalogSearchPlaceholder}"
-                             Padding="6,4"
-                             Margin="0,0,0,6" />
+                    <Grid Grid.Row="1" Margin="0,0,0,6">
+                        <TextBox x:Name="CatalogSearchBox"
+                                 Text="{Binding CatalogSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="{DynamicResource Str_CatalogSearchPlaceholder}"
+                                 Padding="6,4" />
+                        <TextBlock Text="{DynamicResource Str_CatalogSearchPlaceholder}"
+                                   Foreground="#94A3B8"
+                                   FontSize="12"
+                                   Padding="8,5"
+                                   IsHitTestVisible="False">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=CatalogSearchBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
 
                     <ComboBox Grid.Row="2"
                               ItemsSource="{Binding TransportFilters}"
@@ -284,7 +287,7 @@
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Padding" Value="6,5" />
+                                <Setter Property="Padding" Value="6,4" />
                                 <Setter Property="BorderBrush" Value="#F1F5F9" />
                                 <Setter Property="BorderThickness" Value="0,0,0,1" />
                             </Style>
@@ -293,59 +296,70 @@
                             <DataTemplate>
                                 <StackPanel>
                                     <DockPanel>
-                                        <TextBlock DockPanel.Dock="Left"
-                                                   Text="{Binding ModelId}"
-                                                   FontFamily="Consolas"
-                                                   FontWeight="SemiBold"
-                                                   FontSize="12"
-                                                   Foreground="#0F172A" />
+                                        <ItemsControl DockPanel.Dock="Right"
+                                                      ItemsSource="{Binding SupportedTransports}"
+                                                      VerticalAlignment="Center"
+                                                      Margin="6,0,0,0">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="#EFF6FF"
+                                                            BorderBrush="#BFDBFE"
+                                                            BorderThickness="1"
+                                                            CornerRadius="2"
+                                                            Padding="4,0"
+                                                            Margin="2,0,0,0">
+                                                        <TextBlock FontSize="9.5" Foreground="#1D4ED8" FontWeight="SemiBold">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="{Binding}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.SerialCom}">
+                                                                            <Setter Property="Text" Value="{DynamicResource Str_TransportSerialCom}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.FeigNfc}">
+                                                                            <Setter Property="Text" Value="{DynamicResource Str_TransportFeigNfc}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.DaliBus}">
+                                                                            <Setter Property="Text" Value="{DynamicResource Str_TransportDaliBus}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                         <TextBlock DockPanel.Dock="Right"
                                                    HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center"
                                                    Text="{Binding Series}"
                                                    FontSize="10.5"
                                                    Foreground="#64748B" />
+                                        <TextBlock Text="{Binding ModelId}"
+                                                   FontFamily="Consolas"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="12"
+                                                   Foreground="#0F172A"
+                                                   TextTrimming="CharacterEllipsis" />
                                     </DockPanel>
                                     <TextBlock Text="{Binding ModelName}"
-                                               FontSize="11.5"
-                                               Foreground="#334155"
-                                               TextWrapping="Wrap"
-                                               Margin="0,2,0,3" />
-                                    <ItemsControl ItemsSource="{Binding SupportedTransports}">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Orientation="Horizontal" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Background="#EFF6FF"
-                                                        BorderBrush="#BFDBFE"
-                                                        BorderThickness="1"
-                                                        CornerRadius="2"
-                                                        Padding="4,1"
-                                                        Margin="0,0,4,0">
-                                                    <TextBlock FontSize="10" Foreground="#1D4ED8" FontWeight="SemiBold">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
-                                                                <Setter Property="Text" Value="{Binding}" />
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.SerialCom}">
-                                                                        <Setter Property="Text" Value="{DynamicResource Str_TransportSerialCom}" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.FeigNfc}">
-                                                                        <Setter Property="Text" Value="{DynamicResource Str_TransportFeigNfc}" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.DaliBus}">
-                                                                        <Setter Property="Text" Value="{DynamicResource Str_TransportDaliBus}" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                                               FontSize="11"
+                                               Foreground="#475569"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,2,0,0">
+                                        <TextBlock.Visibility>
+                                            <MultiBinding Converter="{StaticResource DistinctSubVis}">
+                                                <Binding Path="ModelId" />
+                                                <Binding Path="ModelName" />
+                                            </MultiBinding>
+                                        </TextBlock.Visibility>
+                                    </TextBlock>
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
