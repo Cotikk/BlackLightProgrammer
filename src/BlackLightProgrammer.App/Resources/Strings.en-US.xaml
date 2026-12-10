@@ -6,6 +6,11 @@
     <sys:String x:Key="Str_AppTitle">BlackLightProgrammer</sys:String>
     <sys:String x:Key="Str_AppSubtitle">Unified LED Driver Programmer</sys:String>
     <sys:String x:Key="Str_WindowTitleFormat">BlackLightProgrammer — {0}</sys:String>
+    <sys:String x:Key="Str_SplashStarting">Starting BlackLightProgrammer...</sys:String>
+    <sys:String x:Key="Str_SplashLoadingCatalogFormat">Loading {0} model catalog...</sys:String>
+    <sys:String x:Key="Str_SplashScanningPorts">Scanning COM &amp; USB ports...</sys:String>
+    <sys:String x:Key="Str_SplashPreparingWorkspace">Preparing workspace...</sys:String>
+    <sys:String x:Key="Str_SplashStartupErrorTitle">Startup Error</sys:String>
 
     <!-- Device Bar -->
     <sys:String x:Key="Str_BrandLabel">Brand:</sys:String>

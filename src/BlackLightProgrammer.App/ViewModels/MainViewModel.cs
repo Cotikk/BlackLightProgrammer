@@ -755,7 +755,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             var host = await EnsureActiveHostAsync(brandId, setAsActiveHost: false);
             var capabilities = await host.GetCapabilitiesAsync();
+            StatusText = AppStrings.Format("Str_SplashLoadingCatalogFormat", capabilities.DisplayName);
             var models = await host.ListModelsAsync();
+            StatusText = AppStrings.Get("Str_SplashScanningPorts");
             var adapterPorts = await host.ListPortsAsync();
             var windowsPorts = await Task.Run(() => _portDiscoveryService.DiscoverPorts());
             var mergedPorts = _portDiscoveryService.MergeWithAdapterPorts(windowsPorts, adapterPorts);
@@ -777,6 +779,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             SelectedModel = initialModel;
             _suppressModelChange = false;
 
+            StatusText = AppStrings.Get("Str_SplashPreparingWorkspace");
             if (initialModel is not null)
             {
                 await LoadModelSchemaInternalAsync(host, initialModel.ModelId);

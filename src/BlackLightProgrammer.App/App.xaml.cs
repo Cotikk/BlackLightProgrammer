@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using BlackLightProgrammer.App.Services;
 using BlackLightProgrammer.App.ViewModels;
@@ -10,30 +12,108 @@ public partial class App : Application
     private MainViewModel? _mainViewModel;
     private AppSettingsService? _settingsService;
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        _settingsService = new AppSettingsService();
-        var initialSettings = _settingsService.Load();
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-        var portBindingStore = new PortBindingStore(_settingsService.PortBindingsFilePath);
-        var leaseManager = new TransportLeaseManager();
-        var portDiscoveryService = new WindowsPortDiscoveryService(portBindingStore);
-        var adapterRegistry = new AdapterRegistry(leaseManager);
-        var writeSafetyCoordinator = new WriteSafetyCoordinator();
+        var splash = new Views.SplashWindow();
+        var closingSplashProgrammatically = false;
+        var splashClosedByUser = false;
+        splash.Closed += (_, _) =>
+        {
+            if (!closingSplashProgrammatically)
+            {
+                splashClosedByUser = true;
+            }
+        };
 
-        _mainViewModel = new MainViewModel(
-            _settingsService,
-            portBindingStore,
-            leaseManager,
-            portDiscoveryService,
-            adapterRegistry,
-            writeSafetyCoordinator);
+        splash.Show();
 
-        var mainWindow = new Views.MainWindow(_mainViewModel, initialSettings);
-        MainWindow = mainWindow;
-        mainWindow.Show();
+        try
+        {
+            var stopwatch = Stopwatch.StartNew();
+
+            _settingsService = new AppSettingsService();
+            var initialSettings = _settingsService.Load();
+
+            var portBindingStore = new PortBindingStore(_settingsService.PortBindingsFilePath);
+            var leaseManager = new TransportLeaseManager();
+            var portDiscoveryService = new WindowsPortDiscoveryService(portBindingStore);
+            var adapterRegistry = new AdapterRegistry(leaseManager);
+            var writeSafetyCoordinator = new WriteSafetyCoordinator();
+
+            _mainViewModel = new MainViewModel(
+                _settingsService,
+                portBindingStore,
+                leaseManager,
+                portDiscoveryService,
+                adapterRegistry,
+                writeSafetyCoordinator);
+
+            PropertyChangedEventHandler onStatusChanged = (_, args) =>
+            {
+                if (args.PropertyName == nameof(MainViewModel.StatusText) &&
+                    !string.IsNullOrWhiteSpace(_mainViewModel.StatusText))
+                {
+                    splash.SetStatus(_mainViewModel.StatusText);
+                }
+            };
+
+            _mainViewModel.PropertyChanged += onStatusChanged;
+            try
+            {
+                await _mainViewModel.InitializeAsync();
+            }
+            finally
+            {
+                _mainViewModel.PropertyChanged -= onStatusChanged;
+            }
+
+            if (splashClosedByUser)
+            {
+                Shutdown(0);
+                return;
+            }
+
+            const int minimumSplashMs = 700;
+            var remainingMs = minimumSplashMs - (int)stopwatch.ElapsedMilliseconds;
+            if (remainingMs > 0)
+            {
+                await Task.Delay(remainingMs);
+            }
+
+            if (splashClosedByUser)
+            {
+                Shutdown(0);
+                return;
+            }
+
+            var mainWindow = new Views.MainWindow(_mainViewModel, initialSettings);
+            MainWindow = mainWindow;
+            ShutdownMode = ShutdownMode.OnMainWindowClose;
+            mainWindow.Show();
+            mainWindow.Activate();
+
+            closingSplashProgrammatically = true;
+            await splash.FadeOutAndCloseAsync();
+        }
+        catch (Exception ex)
+        {
+            closingSplashProgrammatically = true;
+            if (splash.IsVisible)
+            {
+                splash.Close();
+            }
+
+            MessageBox.Show(
+                ex.Message,
+                AppStrings.Get("Str_SplashStartupErrorTitle"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            Shutdown(1);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
