@@ -176,7 +176,8 @@ Build a unified, brand-agnostic adapter architecture first:
   - Build `Adapter.T4TP` supporting: (a) local offline driver configuration & file generation via `ddf2ffconverter` (zero web portal), (b) **opening and editing existing T4T production files**, and (c) programming via COM (OT Programmer), FEIG NFC, and DALI (DALI Magic / DALI NFC drivers).
 - **Phase 3 — Inventronics Multi Programmer Unpacking, REA Analysis & Adapter:**
   - Unpack `Inventronics Multi Programmer Setup.exe` (Inno Setup) into standalone `vendors/multiprog/`, inspect with REA, and implement `Adapter.MultiProgrammer` (including vendor file import/export if supported) behind the same contract.
-- **Phase 4 — Profiles, Batch Workflow, Turkish UI & Future Evolution:**
+- **Phase 4 — Profiles, Batch Workflow, Turkish UI, UI Redesign & Future Evolution:**
+  - Apply the monochrome-modern 5-tab WPF UI redesign specified in [2026-12-10-phase4-ui-redesign-spec.md](./2026-12-10-phase4-ui-redesign-spec.md) (mockup: [phase4-ui-mockup.jpg](./assets/phase4-ui-mockup.jpg)), including favorite models, `Model Details` viewer, and dedicated `Logs`/`Connection`/`Settings` tabs.
   - Add unified saved presets/profiles (`.blp.json`) and repeatable batch programming mode.
   - Add Turkish (`tr-TR`) UI localization (`Strings.tr-TR.xaml`).
   - Optional future enhancements: parallel multi-programmer flashing and incremental pure-C# protocol migration validated against live workplace captures.
