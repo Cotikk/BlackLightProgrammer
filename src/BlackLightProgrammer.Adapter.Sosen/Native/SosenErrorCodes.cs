@@ -1,0 +1,134 @@
+namespace BlackLightProgrammer.Adapter.Sosen.Native;
+
+/// <summary>
+/// Maps Sosen <c>Programmer3.dll</c> error and event codes from <c>SosenProgrammerDef.h</c>
+/// and observed <c>Callback1</c> dispatches into human-readable diagnostic descriptions.
+/// </summary>
+public static class SosenErrorCodes
+{
+    public const int NoError = 0;
+
+    private static readonly IReadOnlyDictionary<int, string> ErrorNames = new Dictionary<int, string>
+    {
+        [0] = "SsCommError_NoError",
+        [9000] = "SsCommError_ObjectNull",
+        [9001] = "SsCommError_InvalidParameter",
+        [9002] = "SsCommError_OutOfMemory",
+        [9003] = "SsCommError_InvalidLength",
+        [9004] = "SsCommError_Overflow",
+        [9005] = "SsCommError_InvalidSigns",
+        [9006] = "SsCommError_InvalidTag",
+        [9007] = "SsCommError_InvalidCrc",
+        [9008] = "SsCommError_InvalidCommand",
+        [9009] = "SsCommError_InvalidResponseData",
+        [9010] = "SsCommError_InvalidPrecision",
+        [9011] = "SsCommError_FailedDecode",
+        [9012] = "SsCommError_FailedEncode",
+        [9013] = "SsCommError_Unrecognized",
+        [9014] = "SsCommError_OutOfValidLength",
+        [9015] = "SsCommError_IncompleteData",
+        [9016] = "SsCommError_InvalidValueRange",
+        [9017] = "SsCommError_InvalidDeviceHandle",
+        [9018] = "SsCommError_DeviceOpenFailed",
+        [9019] = "SsCommError_DeviceCloseFailed",
+        [9020] = "SsCommError_DeviceWriteError",
+        [9021] = "SsCommError_DeviceReadError",
+        [9022] = "SsCommError_OpenFailedDeviceNotFound",
+        [9023] = "SsCommError_OpenFailedAccessDenied",
+        [9024] = "SsCommError_OpenFailedSignalTimeout",
+        [9025] = "SsCommError_SetupCommBuffers",
+        [9026] = "SsCommError_SetCommTimeouts",
+        [9027] = "SsCommError_GetCommState",
+        [9028] = "SsCommError_SetCommState",
+        [9029] = "SsCommError_PurgeComm",
+        [9030] = "SsCommError_ReadDataTimeout",
+        [9031] = "SsCommError_ReadDataError",
+        [9032] = "SsCommError_WriteDataTimeout",
+        [9033] = "SsCommError_WriteDataError",
+        [9034] = "SsCommError_LoadDbsFailed",
+        [9035] = "SsCommError_LoadObjectFailed",
+        [9036] = "SsCommError_LoadDbModelFailed",
+        [9037] = "SsCommError_BuildRequestFailed",
+        [9999] = "SsCommError_UnkownError",
+
+        // Observed Callback1 offset error codes (90000 + SsCommError offset 14..21)
+        [90014] = "CallbackError_OutOfValidLength (90000 + 14)",
+        [90015] = "CallbackError_IncompleteData (90000 + 15)",
+        [90016] = "CallbackError_InvalidValueRange (90000 + 16)",
+        [90017] = "CallbackError_InvalidDeviceHandle (90000 + 17)",
+        [90018] = "CallbackError_DeviceOpenFailed (90000 + 18)",
+        [90019] = "CallbackError_DeviceCloseFailed (90000 + 19)",
+        [90020] = "CallbackError_DeviceWriteError (90000 + 20)",
+        [90021] = "CallbackError_DeviceReadError (90000 + 21)"
+    };
+
+    private static readonly IReadOnlyDictionary<int, string> EventNames = new Dictionary<int, string>
+    {
+        [8000] = "SsCommEvent_DeviceOpenSucceed",
+        [8001] = "SsCommEvent_DeviceOpenFailed",
+        [8002] = "SsCommEvent_DeviceCloseSucceed",
+        [8003] = "SsCommEvent_DeviceCloseFailed",
+        [8004] = "SsCommEvent_DeviceConnectSucceed",
+        [8005] = "SsCommEvent_DeviceConnectFailed",
+        [8006] = "SsCommEvent_ProgrammerReadingSucceed",
+        [8007] = "SsCommEvent_ProgrammerReadSucceed",
+        [8008] = "SsCommEvent_ProgrammerReadFailed",
+        [8009] = "SsCommEvent_ProgrammerWritingSucceed",
+        [8010] = "SsCommEvent_ProgrammerWriteSucceed",
+        [8011] = "SsCommEvent_ProgrammerWriteFailed",
+        [8012] = "SsCommEvent_LedDriverReadingSucceed",
+        [8013] = "SsCommEvent_LedDriverReadSucceed",
+        [8014] = "SsCommEvent_LedDriverReadFailed",
+        [8015] = "SsCommEvent_LedDriverWritingSucceed",
+        [8016] = "SsCommEvent_LedDriverWriteSucceed",
+        [8017] = "SsCommEvent_LedDriverWriteFailed",
+        [8018] = "SsCommEvent_DecodeConnectSucceed",
+        [8019] = "SsCommEvent_DecodeConnectFailed",
+        [8020] = "SsCommEvent_DecodeProgrammerReadSucceed",
+        [8021] = "SsCommEvent_DecodeProgrammerReadFailed",
+        [8022] = "SsCommEvent_DecodeProgrammerWriteSucceed",
+        [8023] = "SsCommEvent_DecodeProgrammerWriteFailed",
+        [8024] = "SsCommEvent_DecodeLedDriverReadSucceed",
+        [8025] = "SsCommEvent_DecodeLedDriverReadFailed",
+        [8026] = "SsCommEvent_DecodeLedDriverWriteSucceed",
+        [8027] = "SsCommEvent_DecodeLedDriverWriteFailed",
+        [8999] = "SsCommEvent_Unkown",
+
+        // Observed Callback1 literal eventOrCmd notification codes (RE §5.1)
+        [1] = "Callback1_OperationCode_1",
+        [2] = "Callback1_OperationCode_2",
+        [3] = "Callback1_OperationCode_3",
+        [4] = "Callback1_OperationCode_4",
+        [100] = "Callback1_StatusCode_100",
+        [101] = "Callback1_StatusCode_101",
+        [102] = "Callback1_StatusCode_102",
+        [103] = "Callback1_StatusCode_103",
+        [104] = "Callback1_StatusCode_104",
+        [105] = "Callback1_StatusCode_105",
+        [106] = "Callback1_StatusCode_106",
+        [107] = "Callback1_StatusCode_107",
+        [500] = "Callback1_ProgressCode_500",
+        [501] = "Callback1_ProgressCode_501",
+        [602] = "Callback1_StatusCode_602",
+        [1700] = "Callback1_StatusCode_1700"
+    };
+
+    private static readonly IReadOnlySet<int> FailureEventCodes = new HashSet<int>
+    {
+        8001, 8003, 8005, 8008, 8011, 8014, 8017, 8019, 8021, 8023, 8025, 8027
+    };
+
+    public static string DescribeError(int code) =>
+        ErrorNames.TryGetValue(code, out var name)
+            ? $"{name} ({code})"
+            : $"UnknownError ({code})";
+
+    public static string DescribeEvent(int code) =>
+        EventNames.TryGetValue(code, out var name)
+            ? $"{name} ({code})"
+            : $"UnknownEvent ({code})";
+
+    public static bool IsFailureEvent(int code) => FailureEventCodes.Contains(code);
+
+    public static bool IsKnownErrorCode(int code) => ErrorNames.ContainsKey(code);
+}
