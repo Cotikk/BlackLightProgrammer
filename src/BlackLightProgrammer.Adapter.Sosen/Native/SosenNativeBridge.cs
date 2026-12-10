@@ -234,6 +234,63 @@ public sealed class SosenNativeBridge : IDisposable
         }
     }
 
+    internal bool LoadCatalogModel(SosenModelEntry expectedEntry)
+    {
+        ArgumentNullException.ThrowIfNull(expectedEntry);
+
+        lock (s_nativeLock)
+        {
+            EnsureInitialized();
+
+            int count = _backend.GuidsV3Size();
+            if (expectedEntry.Index >= 0 &&
+                expectedEntry.Index < count &&
+                MatchesCatalogEntry(expectedEntry.Index, expectedEntry))
+            {
+                return LoadCatalogModelCore(expectedEntry.Index, expectedEntry.ModelName);
+            }
+
+            // OpenModelFileW prepends opened .ssl files into GuidsV3 and shifts DB indices forward.
+            for (int i = Math.Max(0, expectedEntry.Index + 1); i < count; i++)
+            {
+                if (MatchesCatalogEntry(i, expectedEntry))
+                {
+                    return LoadCatalogModelCore(i, expectedEntry.ModelName);
+                }
+            }
+
+            for (int i = 0; i < Math.Min(expectedEntry.Index, count); i++)
+            {
+                if (MatchesCatalogEntry(i, expectedEntry))
+                {
+                    return LoadCatalogModelCore(i, expectedEntry.ModelName);
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private bool MatchesCatalogEntry(int index, SosenModelEntry expected)
+    {
+        string candidateName = ReadAnsiString(_backend.GuidsV3GetMdlName(index));
+        if (!string.Equals(candidateName, expected.ModelName, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!_backend.GuidsV3GetTbId(index, out uint tb0, out _, out uint tb2, out uint tb3) ||
+            tb0 != expected.TbId0 ||
+            tb2 != expected.TbId2 ||
+            tb3 != expected.TbId3)
+        {
+            return false;
+        }
+
+        string candidateFile = ReadAnsiString(_backend.GuidsV3GetFileName(index));
+        return string.Equals(candidateFile, expected.FileName, StringComparison.OrdinalIgnoreCase);
+    }
+
     public bool SelectModel(string modelName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
@@ -244,26 +301,40 @@ public sealed class SosenNativeBridge : IDisposable
             EnsureInitialized();
 
             int count = _backend.GuidsV3Size();
-            int? trimmedMatchIndex = null;
-            string? trimmedMatchName = null;
+            List<(int Index, string Name)>? trimmedMatches = null;
 
             for (int i = 0; i < count; i++)
             {
                 string candidate = ReadAnsiString(_backend.GuidsV3GetMdlName(i));
                 if (string.Equals(candidate, modelName, StringComparison.OrdinalIgnoreCase))
                 {
-                    return LoadCatalogModelCore(i, candidate);
+                    if (LoadCatalogModelCore(i, candidate))
+                    {
+                        return true;
+                    }
+
+                    continue;
                 }
 
-                if (trimmedMatchIndex is null &&
-                    string.Equals(candidate.Trim(), trimmedTarget, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(candidate.Trim(), trimmedTarget, StringComparison.OrdinalIgnoreCase))
                 {
-                    trimmedMatchIndex = i;
-                    trimmedMatchName = candidate;
+                    trimmedMatches ??= new List<(int, string)>(1);
+                    trimmedMatches.Add((i, candidate));
                 }
             }
 
-            return trimmedMatchIndex.HasValue && LoadCatalogModelCore(trimmedMatchIndex.Value, trimmedMatchName);
+            if (trimmedMatches is not null)
+            {
+                foreach (var (index, name) in trimmedMatches)
+                {
+                    if (LoadCatalogModelCore(index, name))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
     }
 

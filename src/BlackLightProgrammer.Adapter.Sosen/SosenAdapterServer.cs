@@ -1,0 +1,1151 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Threading.Channels;
+using BlackLightProgrammer.Adapter.Sosen.Mapping;
+using BlackLightProgrammer.Adapter.Sosen.Native;
+using BlackLightProgrammer.Core.Models;
+using BlackLightProgrammer.Core.Rpc;
+
+namespace BlackLightProgrammer.Adapter.Sosen;
+
+internal sealed class SosenAdapterServer : IAsyncDisposable
+{
+    private sealed record CaptureWorkItem(CaptureFrameEntry? Entry, TaskCompletionSource? FlushAck);
+
+    private sealed class PendingNativeOperation
+    {
+        public PendingNativeOperation(string name, HashSet<int> successEvents, HashSet<int> failureEvents)
+        {
+            Name = name;
+            SuccessEvents = successEvents;
+            FailureEvents = failureEvents;
+        }
+
+        public string Name { get; }
+        public HashSet<int> SuccessEvents { get; }
+        public HashSet<int> FailureEvents { get; }
+        public TaskCompletionSource<SosenCallbackEvent> Completion { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class CatalogCache
+    {
+        public required IReadOnlyList<SosenCatalogEntry> Entries { get; init; }
+        public required IReadOnlyList<DriverModelSummary> Summaries { get; init; }
+        public required Dictionary<string, SosenCatalogEntry> ByModelId { get; init; }
+        public required Dictionary<string, List<SosenCatalogEntry>> ByNativeModelName { get; init; }
+    }
+
+    private static readonly TimeSpan NativeOperationTimeout = TimeSpan.FromSeconds(20);
+
+    private static readonly AdapterCapabilities Capabilities = new(
+        BrandId: SosenSchemaMapper.BrandId,
+        DisplayName: "Sosen Programmer",
+        Transports: [TransportKind.SerialCom, TransportKind.FeigNfc, TransportKind.DaliBus],
+        SupportsDriverReadWrite: true,
+        SupportsProgrammerMemory: true,
+        SupportsReadbackVerify: true,
+        SupportsVendorFileImport: true,
+        SupportsVendorFileExport: true,
+        SupportsRawCapture: true,
+        VendorFileExtensions: [".ssl", ".mdl"]);
+
+    private readonly JsonRpcLineChannel _channel;
+    private readonly SosenNativeBridge _bridge;
+    private readonly string _callerBaseDirectory;
+    private readonly SemaphoreSlim _initGate = new(1, 1);
+    private readonly Dictionary<string, DriverSchema> _adHocSchemas = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, ParameterValue>> _dryRunDriverMemory = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, ParameterValue>> _dryRunProgrammerMemory = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Channel<CaptureWorkItem> _captureChannel = Channel.CreateUnbounded<CaptureWorkItem>(
+        new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+    private readonly CancellationTokenSource _shutdownCts = new();
+    private readonly Task _capturePumpTask;
+    private readonly object _callbackWaiterLock = new();
+
+    private CatalogCache? _catalog;
+    private PendingNativeOperation? _pendingNativeOp;
+    private bool _isConnected;
+    private string? _connectedPortId;
+    private TransportKind _connectedTransport = TransportKind.SerialCom;
+    private bool _connectedDryRun;
+    private bool _disposed;
+
+    public SosenAdapterServer(JsonRpcLineChannel channel)
+        : this(channel, new SosenNativeBridge())
+    {
+    }
+
+    internal SosenAdapterServer(JsonRpcLineChannel channel, SosenNativeBridge bridge)
+    {
+        _channel = channel ?? throw new ArgumentNullException(nameof(channel));
+        _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
+        _callerBaseDirectory = Environment.CurrentDirectory;
+
+        _bridge.RawFrameCaptured += OnBridgeRawFrameCaptured;
+        _bridge.CallbackReceived += OnBridgeCallbackReceived;
+
+        _capturePumpTask = Task.Run(PumpCaptureFramesAsync);
+    }
+
+    public async Task RunAsync(CancellationToken ct = default)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            using JsonDocument? doc = await _channel.ReadNextMessageAsync(onStrayStdoutLine: null, ct).ConfigureAwait(false);
+            if (doc is null)
+            {
+                break;
+            }
+
+            JsonRpcRequest? request;
+            try
+            {
+                request = doc.RootElement.Deserialize<JsonRpcRequest>(JsonRpcSerializer.Options);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[Adapter.Sosen] Failed to parse JSON-RPC request: {ex.Message}");
+                continue;
+            }
+
+            if (request is null || string.IsNullOrWhiteSpace(request.Id) || string.IsNullOrWhiteSpace(request.Method))
+            {
+                continue;
+            }
+
+            JsonRpcResponse response;
+            try
+            {
+                response = await HandleRequestAsync(request, ct).ConfigureAwait(false);
+            }
+            catch (ArgumentException ex)
+            {
+                response = JsonRpcResponse.Failure(request.Id, -32602, ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                response = JsonRpcResponse.Failure(request.Id, -32001, ex.Message);
+            }
+            catch (FileNotFoundException ex)
+            {
+                response = JsonRpcResponse.Failure(request.Id, -32002, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                response = JsonRpcResponse.Failure(request.Id, -32603, ex.Message);
+            }
+
+            await _channel.WriteMessageAsync(response, ct).ConfigureAwait(false);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
+        _bridge.RawFrameCaptured -= OnBridgeRawFrameCaptured;
+        _bridge.CallbackReceived -= OnBridgeCallbackReceived;
+
+        lock (_callbackWaiterLock)
+        {
+            _pendingNativeOp?.Completion.TrySetCanceled();
+            _pendingNativeOp = null;
+        }
+
+        if (_isConnected && !_connectedDryRun && _bridge.IsInitialized)
+        {
+            try
+            {
+                _bridge.Disconnect();
+            }
+            catch
+            {
+                // Best-effort hardware disconnect during shutdown.
+            }
+        }
+
+        _captureChannel.Writer.TryComplete();
+        try
+        {
+            await Task.WhenAny(_capturePumpTask, Task.Delay(500)).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Ignore capture pump teardown exceptions.
+        }
+
+        _shutdownCts.Cancel();
+        _shutdownCts.Dispose();
+        _initGate.Dispose();
+        _bridge.Dispose();
+    }
+
+    private async Task<JsonRpcResponse> HandleRequestAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        switch (request.Method)
+        {
+            case "adapter.getCapabilities":
+                return JsonRpcResponse.Success(request.Id, Capabilities);
+
+            case "adapter.listPorts":
+                return await HandleListPortsAsync(request.Id, ct).ConfigureAwait(false);
+
+            case "adapter.listModels":
+            {
+                CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+                return JsonRpcResponse.Success(request.Id, catalog.Summaries);
+            }
+
+            case "adapter.getModelSchema":
+                return await HandleGetModelSchemaAsync(request, ct).ConfigureAwait(false);
+
+            case "adapter.connect":
+                return await HandleConnectAsync(request, ct).ConfigureAwait(false);
+
+            case "adapter.disconnect":
+                return await HandleDisconnectAsync(request.Id, ct).ConfigureAwait(false);
+
+            case "adapter.readDriver":
+                return await HandleReadDriverAsync(request, ct).ConfigureAwait(false);
+
+            case "adapter.writeDriver":
+                return await HandleWriteDriverAsync(request, ct).ConfigureAwait(false);
+
+            case "adapter.readProgrammer":
+                return await HandleReadProgrammerAsync(request, ct).ConfigureAwait(false);
+
+            case "adapter.writeProgrammer":
+                return await HandleWriteProgrammerAsync(request, ct).ConfigureAwait(false);
+
+            case "adapter.importVendorFile":
+                return await HandleImportVendorFileAsync(request, ct).ConfigureAwait(false);
+
+            case "adapter.exportVendorFile":
+                return await HandleExportVendorFileAsync(request, ct).ConfigureAwait(false);
+
+            default:
+                return JsonRpcResponse.Failure(request.Id, -32601, $"Unknown JSON-RPC method '{request.Method}'.");
+        }
+    }
+
+    private async Task<JsonRpcResponse> HandleListPortsAsync(string requestId, CancellationToken ct)
+    {
+        await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        IReadOnlyList<SosenPortEntry> nativePorts = await Task.Run(() => _bridge.EnumeratePorts(), ct).ConfigureAwait(false);
+        if (nativePorts.Count == 0)
+        {
+            return JsonRpcResponse.Success(requestId, Array.Empty<DevicePortInfo>());
+        }
+
+        var result = new List<DevicePortInfo>(nativePorts.Count);
+        foreach (SosenPortEntry port in nativePorts)
+        {
+            result.Add(ToDevicePortInfo(port));
+        }
+
+        return JsonRpcResponse.Success(requestId, result);
+    }
+
+    private async Task<JsonRpcResponse> HandleGetModelSchemaAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        string modelId = RequireStringParam(request.Params, "modelId");
+        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+
+        if (TryResolveCatalogEntry(catalog, modelId, out SosenCatalogEntry? entry) && entry is not null)
+        {
+            DriverSchema schema = await Task.Run(
+                () => SosenSchemaMapper.BuildSchemaForModel(_bridge, entry),
+                ct).ConfigureAwait(false);
+            return JsonRpcResponse.Success(request.Id, schema);
+        }
+
+        if (_adHocSchemas.TryGetValue(modelId, out DriverSchema? adHocSchema))
+        {
+            return JsonRpcResponse.Success(request.Id, adHocSchema);
+        }
+
+        throw new ArgumentException($"Unknown Sosen driver model '{modelId}'.", nameof(modelId));
+    }
+
+    private async Task<JsonRpcResponse> HandleConnectAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        string portId = RequireStringParam(request.Params, "portId");
+        var transportKind = GetEnumParam(request.Params, "transportKind", TransportKind.SerialCom);
+        bool dryRun = GetBoolParam(request.Params, "dryRun", defaultValue: false);
+
+        if (dryRun)
+        {
+            _isConnected = true;
+            _connectedPortId = portId;
+            _connectedTransport = transportKind;
+            _connectedDryRun = true;
+
+            await EmitCaptureAndFlushAsync(
+                CaptureDirection.Info,
+                $"Connected to {portId} ({transportKind}, dryRun=True)",
+                hexPayload: null,
+                ct).ConfigureAwait(false);
+
+            return JsonRpcResponse.Success(request.Id, new { connected = true });
+        }
+
+        await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        IReadOnlyList<SosenPortEntry> nativePorts = await Task.Run(() => _bridge.EnumeratePorts(), ct).ConfigureAwait(false);
+        SosenPortEntry matched = MatchPort(nativePorts, portId)
+            ?? throw new InvalidOperationException(
+                $"Sosen hardware port '{portId}' was not found by Programmer3.dll. Connect the programmer or enable Dry-Run.");
+
+        await Task.Run(() => _bridge.SelectPort(matched.Index), ct).ConfigureAwait(false);
+
+        await ExecuteNativeOperationAsync(
+            operationName: "Connect",
+            successEvents: [8004, 8018],
+            failureEvents: [8001, 8005, 8019],
+            invokeNative: () => _bridge.Connect(),
+            ct: ct).ConfigureAwait(false);
+
+        _isConnected = true;
+        _connectedPortId = portId;
+        _connectedTransport = transportKind;
+        _connectedDryRun = false;
+
+        await EmitCaptureAndFlushAsync(
+            CaptureDirection.Info,
+            $"Connected to {portId} ({transportKind}, Sosen PortClass={matched.PortClass})",
+            hexPayload: null,
+            ct).ConfigureAwait(false);
+
+        return JsonRpcResponse.Success(request.Id, new { connected = true });
+    }
+
+    private async Task<JsonRpcResponse> HandleDisconnectAsync(string requestId, CancellationToken ct)
+    {
+        string previousPort = _connectedPortId ?? "none";
+        bool wasLiveConnected = _isConnected && !_connectedDryRun;
+
+        _isConnected = false;
+        _connectedPortId = null;
+        _connectedDryRun = false;
+
+        if (wasLiveConnected && _bridge.IsInitialized)
+        {
+            await Task.Run(() => _bridge.Disconnect(), ct).ConfigureAwait(false);
+        }
+
+        await EmitCaptureAndFlushAsync(
+            CaptureDirection.Info,
+            $"Disconnected from {previousPort}",
+            hexPayload: null,
+            ct).ConfigureAwait(false);
+
+        return JsonRpcResponse.Success(requestId, new { disconnected = true });
+    }
+
+    private async Task<JsonRpcResponse> HandleReadDriverAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        EnsureConnected(allowDryRun: false);
+        string modelId = RequireStringParam(request.Params, "modelId");
+        TargetAddress? target = GetOptionalParam<TargetAddress>(request.Params, "target");
+        int channel = ResolveChannel(target);
+
+        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        SosenCatalogEntry entry = RequireCatalogEntry(catalog, modelId);
+
+        if (_connectedDryRun)
+        {
+            DriverSchema drySchema = await Task.Run(
+                () => SosenSchemaMapper.BuildSchemaForModel(_bridge, entry, channel),
+                ct).ConfigureAwait(false);
+
+            string memKey = $"{entry.ModelId}::{channel}";
+            if (_dryRunDriverMemory.TryGetValue(memKey, out Dictionary<string, ParameterValue>? dryValues))
+            {
+                await Task.Run(
+                    () => SosenSchemaMapper.ApplySnapshotToActiveModel(_bridge, drySchema, dryValues, channel),
+                    ct).ConfigureAwait(false);
+            }
+
+            DriverSnapshot drySnapshot = await Task.Run(
+                () => SosenSchemaMapper.ReadCurrentSnapshot(_bridge, drySchema, isFromLiveRead: true, reportedHardwareModelId: entry.ModelId, channel),
+                ct).ConfigureAwait(false);
+
+            int dryMa = ExtractCurrentMa(drySnapshot.Values);
+            await EmitSimulatedProtocolExchangeAsync(
+                txSummary: $"DRY_RUN_READ_DRIVER model={entry.ModelId} target={FormatTarget(target)}",
+                txHex: BuildSimulatedFrameHex(0x03, entry.ModelId, dryMa),
+                rxSummary: $"DRY_RUN_READ_DRIVER_OK model={entry.ModelId} current={dryMa}mA",
+                rxHex: BuildSimulatedFrameHex(0x83, entry.ModelId, dryMa),
+                ct).ConfigureAwait(false);
+
+            return JsonRpcResponse.Success(request.Id, drySnapshot);
+        }
+
+        DriverSchema schema = await Task.Run(
+            () => SosenSchemaMapper.BuildSchemaForModel(_bridge, entry, channel),
+            ct).ConfigureAwait(false);
+
+        await ExecuteNativeOperationAsync(
+            operationName: "ReadLedDriver",
+            successEvents: [8013, 8024],
+            failureEvents: [8014, 8025],
+            invokeNative: () => _bridge.ReadLedDriver(),
+            ct: ct).ConfigureAwait(false);
+
+        string reportedHwModel = ResolveReportedHardwareModel(entry);
+        DriverSnapshot snapshot = await Task.Run(
+            () => SosenSchemaMapper.ReadCurrentSnapshot(_bridge, schema, isFromLiveRead: true, reportedHardwareModelId: reportedHwModel, channel),
+            ct).ConfigureAwait(false);
+
+        await FlushCapturesAsync(ct).ConfigureAwait(false);
+        return JsonRpcResponse.Success(request.Id, snapshot);
+    }
+
+    private async Task<JsonRpcResponse> HandleWriteDriverAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        DriverSnapshot snapshot = RequireParam<DriverSnapshot>(request.Params, "snapshot");
+        TargetAddress? target = GetOptionalParam<TargetAddress>(request.Params, "target");
+        bool dryRunParam = GetBoolParam(request.Params, "dryRun", defaultValue: _connectedDryRun);
+        bool effectiveDryRun = dryRunParam || _connectedDryRun;
+        EnsureConnected(allowDryRun: effectiveDryRun);
+
+        int channel = ResolveChannel(target);
+        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        SosenCatalogEntry entry = RequireCatalogEntry(catalog, snapshot.ModelId);
+
+        DriverSchema schema = await Task.Run(() =>
+        {
+            DriverSchema built = SosenSchemaMapper.BuildSchemaForModel(_bridge, entry, channel);
+            SosenSchemaMapper.ApplySnapshotToActiveModel(_bridge, built, snapshot.Values, channel);
+            return built;
+        }, ct).ConfigureAwait(false);
+
+        int currentMa = ExtractCurrentMa(snapshot.Values);
+
+        if (effectiveDryRun)
+        {
+            string memKey = $"{entry.ModelId}::{channel}";
+            _dryRunDriverMemory[memKey] = new Dictionary<string, ParameterValue>(snapshot.Values, StringComparer.Ordinal);
+
+            await EmitSimulatedProtocolExchangeAsync(
+                txSummary: $"DRY_RUN_WRITE_DRIVER model={schema.ModelId} current={currentMa}mA",
+                txHex: BuildSimulatedFrameHex(0x10, schema.ModelId, currentMa),
+                rxSummary: $"DRY_RUN_WRITE_DRIVER_ACK model={schema.ModelId}",
+                rxHex: BuildSimulatedFrameHex(0x90, schema.ModelId, currentMa),
+                ct).ConfigureAwait(false);
+
+            return JsonRpcResponse.Success(request.Id, new { ok = true });
+        }
+
+        await ExecuteNativeOperationAsync(
+            operationName: "WriteLedDriver",
+            successEvents: [8016, 8026],
+            failureEvents: [8017, 8027],
+            invokeNative: () => _bridge.WriteLedDriver(),
+            ct: ct).ConfigureAwait(false);
+
+        await FlushCapturesAsync(ct).ConfigureAwait(false);
+        return JsonRpcResponse.Success(request.Id, new { ok = true });
+    }
+
+    private async Task<JsonRpcResponse> HandleReadProgrammerAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        EnsureConnected(allowDryRun: false);
+        string modelId = RequireStringParam(request.Params, "modelId");
+
+        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        SosenCatalogEntry entry = RequireCatalogEntry(catalog, modelId);
+
+        if (_connectedDryRun)
+        {
+            DriverSchema drySchema = await Task.Run(
+                () => SosenSchemaMapper.BuildSchemaForModel(_bridge, entry),
+                ct).ConfigureAwait(false);
+
+            if (_dryRunProgrammerMemory.TryGetValue(entry.ModelId, out Dictionary<string, ParameterValue>? dryValues))
+            {
+                await Task.Run(
+                    () => SosenSchemaMapper.ApplySnapshotToActiveModel(_bridge, drySchema, dryValues),
+                    ct).ConfigureAwait(false);
+            }
+
+            DriverSnapshot drySnapshot = await Task.Run(
+                () => SosenSchemaMapper.ReadCurrentSnapshot(_bridge, drySchema, isFromLiveRead: true, reportedHardwareModelId: entry.ModelId),
+                ct).ConfigureAwait(false);
+
+            int dryMa = ExtractCurrentMa(drySnapshot.Values);
+            await EmitSimulatedProtocolExchangeAsync(
+                txSummary: $"DRY_RUN_READ_PROGRAMMER model={entry.ModelId}",
+                txHex: BuildSimulatedFrameHex(0x04, entry.ModelId, dryMa),
+                rxSummary: $"DRY_RUN_READ_PROGRAMMER_OK model={entry.ModelId} current={dryMa}mA",
+                rxHex: BuildSimulatedFrameHex(0x84, entry.ModelId, dryMa),
+                ct).ConfigureAwait(false);
+
+            return JsonRpcResponse.Success(request.Id, drySnapshot);
+        }
+
+        DriverSchema schema = await Task.Run(
+            () => SosenSchemaMapper.BuildSchemaForModel(_bridge, entry),
+            ct).ConfigureAwait(false);
+
+        await ExecuteNativeOperationAsync(
+            operationName: "ReadProgrammer",
+            successEvents: [8007, 8020],
+            failureEvents: [8008, 8021],
+            invokeNative: () => _bridge.ReadProgrammer(),
+            ct: ct).ConfigureAwait(false);
+
+        string reportedHwModel = ResolveReportedHardwareModel(entry);
+        DriverSnapshot snapshot = await Task.Run(
+            () => SosenSchemaMapper.ReadCurrentSnapshot(_bridge, schema, isFromLiveRead: true, reportedHardwareModelId: reportedHwModel),
+            ct).ConfigureAwait(false);
+
+        await FlushCapturesAsync(ct).ConfigureAwait(false);
+        return JsonRpcResponse.Success(request.Id, snapshot);
+    }
+
+    private async Task<JsonRpcResponse> HandleWriteProgrammerAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        DriverSnapshot snapshot = RequireParam<DriverSnapshot>(request.Params, "snapshot");
+        bool dryRunParam = GetBoolParam(request.Params, "dryRun", defaultValue: _connectedDryRun);
+        bool effectiveDryRun = dryRunParam || _connectedDryRun;
+        EnsureConnected(allowDryRun: effectiveDryRun);
+
+        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        SosenCatalogEntry entry = RequireCatalogEntry(catalog, snapshot.ModelId);
+
+        DriverSchema schema = await Task.Run(() =>
+        {
+            DriverSchema built = SosenSchemaMapper.BuildSchemaForModel(_bridge, entry);
+            SosenSchemaMapper.ApplySnapshotToActiveModel(_bridge, built, snapshot.Values);
+            return built;
+        }, ct).ConfigureAwait(false);
+
+        int currentMa = ExtractCurrentMa(snapshot.Values);
+
+        if (effectiveDryRun)
+        {
+            _dryRunProgrammerMemory[entry.ModelId] = new Dictionary<string, ParameterValue>(snapshot.Values, StringComparer.Ordinal);
+
+            await EmitSimulatedProtocolExchangeAsync(
+                txSummary: $"DRY_RUN_WRITE_PROGRAMMER model={schema.ModelId} current={currentMa}mA",
+                txHex: BuildSimulatedFrameHex(0x14, schema.ModelId, currentMa),
+                rxSummary: $"DRY_RUN_WRITE_PROGRAMMER_ACK model={schema.ModelId}",
+                rxHex: BuildSimulatedFrameHex(0x94, schema.ModelId, currentMa),
+                ct).ConfigureAwait(false);
+
+            return JsonRpcResponse.Success(request.Id, new { ok = true });
+        }
+
+        await ExecuteNativeOperationAsync(
+            operationName: "WriteProgrammer",
+            successEvents: [8010, 8022],
+            failureEvents: [8011, 8023],
+            invokeNative: () => _bridge.WriteProgrammer(),
+            ct: ct).ConfigureAwait(false);
+
+        await FlushCapturesAsync(ct).ConfigureAwait(false);
+        return JsonRpcResponse.Success(request.Id, new { ok = true });
+    }
+
+    private async Task<JsonRpcResponse> HandleImportVendorFileAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        string path = RequireStringParam(request.Params, "path");
+        string fullPath = ResolveCallerPath(path);
+        if (!File.Exists(fullPath))
+        {
+            throw new FileNotFoundException($"Sosen vendor model file not found: '{fullPath}'.", fullPath);
+        }
+
+        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+
+        var (schema, snapshot) = await Task.Run(() =>
+        {
+            int openResult = _bridge.OpenModelFile(fullPath);
+            if (openResult <= 0)
+            {
+                throw new InvalidOperationException(
+                    $"Failed to open Sosen model file '{fullPath}' (Programmer3.dll returned {openResult}).");
+            }
+
+            string rawName = _bridge.GetParameterString(0, 1).Trim();
+            string rawDesc = _bridge.GetParameterString(0, 2).Trim();
+            var (_, tbId) = _bridge.GetModelBufferWithTbId();
+
+            SosenCatalogEntry? matched = MatchActiveModelToCatalog(catalog, rawName, rawDesc, tbId);
+            string resolvedId = matched?.ModelId ?? (!string.IsNullOrWhiteSpace(rawName) ? rawName : Path.GetFileNameWithoutExtension(fullPath));
+
+            DriverSchema builtSchema = SosenSchemaMapper.BuildSchemaForCurrentModel(_bridge, resolvedId, matched);
+            if (matched is null)
+            {
+                _adHocSchemas[builtSchema.ModelId] = builtSchema;
+            }
+
+            DriverSnapshot builtSnapshot = SosenSchemaMapper.ReadCurrentSnapshot(
+                _bridge,
+                builtSchema,
+                isFromLiveRead: false,
+                reportedHardwareModelId: resolvedId);
+
+            return (builtSchema, builtSnapshot);
+        }, ct).ConfigureAwait(false);
+
+        await EmitCaptureAndFlushAsync(
+            CaptureDirection.Info,
+            $"Imported Sosen model file '{fullPath}' ({schema.ModelId})",
+            hexPayload: null,
+            ct).ConfigureAwait(false);
+
+        return JsonRpcResponse.Success(
+            request.Id,
+            new VendorFileData(SosenSchemaMapper.BrandId, schema.ModelId, fullPath, snapshot));
+    }
+
+    private async Task<JsonRpcResponse> HandleExportVendorFileAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        string path = RequireStringParam(request.Params, "path");
+        DriverSnapshot snapshot = RequireParam<DriverSnapshot>(request.Params, "snapshot");
+        string fullPath = ResolveCallerPath(path);
+
+        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        SosenCatalogEntry entry = RequireCatalogEntry(catalog, snapshot.ModelId);
+
+        await Task.Run(() =>
+        {
+            DriverSchema schema = SosenSchemaMapper.BuildSchemaForModel(_bridge, entry);
+            SosenSchemaMapper.ApplySnapshotToActiveModel(_bridge, schema, snapshot.Values);
+            if (!_bridge.SaveModelFile(fullPath))
+            {
+                throw new InvalidOperationException($"Programmer3.dll failed to export Sosen model file '{fullPath}'.");
+            }
+        }, ct).ConfigureAwait(false);
+
+        await EmitCaptureAndFlushAsync(
+            CaptureDirection.Info,
+            $"Exported Sosen model file '{fullPath}' ({entry.ModelId})",
+            hexPayload: null,
+            ct).ConfigureAwait(false);
+
+        return JsonRpcResponse.Success(request.Id, new { ok = true, path = fullPath });
+    }
+
+    private async Task<CatalogCache> EnsureInitializedAndCatalogLoadedAsync(CancellationToken ct)
+    {
+        CatalogCache? cached = Volatile.Read(ref _catalog);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        await _initGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_catalog is not null)
+            {
+                return _catalog;
+            }
+
+            _catalog = await Task.Run(() =>
+            {
+                string payloadRoot = SosenPayloadLocator.ResolveDefaultPayloadRoot();
+                SosenInitResult init = _bridge.Initialize(payloadRoot);
+                if (!init.Success)
+                {
+                    throw new InvalidOperationException(init.ErrorMessage ?? "Sosen native initialization failed.");
+                }
+
+                IReadOnlyList<SosenModelEntry> rawModels = _bridge.ListCatalogModels();
+                IReadOnlyList<SosenCatalogEntry> entries = SosenSchemaMapper.BuildCatalog(rawModels);
+
+                var byModelId = new Dictionary<string, SosenCatalogEntry>(entries.Count, StringComparer.OrdinalIgnoreCase);
+                var byNativeName = new Dictionary<string, List<SosenCatalogEntry>>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (SosenCatalogEntry item in entries)
+                {
+                    byModelId[item.ModelId] = item;
+
+                    string nativeName = item.NativeEntry.ModelName.Trim();
+                    if (!byNativeName.TryGetValue(nativeName, out List<SosenCatalogEntry>? list))
+                    {
+                        list = new List<SosenCatalogEntry>(1);
+                        byNativeName[nativeName] = list;
+                    }
+
+                    list.Add(item);
+                }
+
+                return new CatalogCache
+                {
+                    Entries = entries,
+                    Summaries = entries.Select(e => e.Summary).ToArray(),
+                    ByModelId = byModelId,
+                    ByNativeModelName = byNativeName
+                };
+            }, ct).ConfigureAwait(false);
+
+            return _catalog;
+        }
+        finally
+        {
+            _initGate.Release();
+        }
+    }
+
+    private async Task ExecuteNativeOperationAsync(
+        string operationName,
+        int[] successEvents,
+        int[] failureEvents,
+        Action invokeNative,
+        CancellationToken ct)
+    {
+        var pending = new PendingNativeOperation(
+            operationName,
+            new HashSet<int>(successEvents),
+            new HashSet<int>(failureEvents));
+
+        lock (_callbackWaiterLock)
+        {
+            if (_pendingNativeOp is not null)
+            {
+                throw new InvalidOperationException($"Another Sosen hardware operation ('{_pendingNativeOp.Name}') is already in progress.");
+            }
+
+            _pendingNativeOp = pending;
+        }
+
+        try
+        {
+            await Task.Run(invokeNative, ct).ConfigureAwait(false);
+            await pending.Completion.Task.WaitAsync(NativeOperationTimeout, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            throw new InvalidOperationException(
+                $"Sosen {operationName} timed out after {NativeOperationTimeout.TotalSeconds:0}s waiting for Programmer3.dll Callback1 completion.");
+        }
+        finally
+        {
+            lock (_callbackWaiterLock)
+            {
+                if (ReferenceEquals(_pendingNativeOp, pending))
+                {
+                    _pendingNativeOp = null;
+                }
+            }
+        }
+    }
+
+    private void OnBridgeRawFrameCaptured(object? sender, CaptureFrameEntry entry)
+    {
+        _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
+    }
+
+    private void OnBridgeCallbackReceived(object? sender, SosenCallbackEvent evt)
+    {
+        int eventCode = unchecked((int)evt.EventOrCommand);
+        int param1Code = unchecked((int)evt.Param1);
+
+        bool hasKnownError = evt.Param1 != 0 && SosenErrorCodes.IsKnownErrorCode(param1Code);
+        bool isFailure = SosenErrorCodes.IsFailureEvent(eventCode) || hasKnownError;
+
+        if (isFailure || eventCode is >= 8000 and <= 8999)
+        {
+            string summary = evt.Param1ErrorDescription is not null
+                ? $"Sosen Callback1: {evt.EventDescription} [{evt.Param1ErrorDescription}] (p2={evt.Param2})"
+                : $"Sosen Callback1: {evt.EventDescription} (p1={evt.Param1}, p2={evt.Param2})";
+
+            var entry = new CaptureFrameEntry(
+                TimestampUtc: DateTimeOffset.UtcNow,
+                BrandId: SosenSchemaMapper.BrandId,
+                Direction: isFailure ? CaptureDirection.Error : CaptureDirection.Info,
+                Transport: _connectedTransport.ToString(),
+                Summary: summary,
+                HexPayload: null);
+
+            _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
+        }
+
+        PendingNativeOperation? pending;
+        lock (_callbackWaiterLock)
+        {
+            pending = _pendingNativeOp;
+        }
+
+        if (pending is null)
+        {
+            return;
+        }
+
+        if (pending.FailureEvents.Contains(eventCode) || isFailure)
+        {
+            string detail = evt.Param1ErrorDescription is not null
+                ? $"{evt.EventDescription}: {evt.Param1ErrorDescription}"
+                : evt.EventDescription;
+            pending.Completion.TrySetException(
+                new InvalidOperationException($"Sosen {pending.Name} failed ({detail})."));
+        }
+        else if (pending.SuccessEvents.Contains(eventCode))
+        {
+            pending.Completion.TrySetResult(evt);
+        }
+    }
+
+    private async Task PumpCaptureFramesAsync()
+    {
+        try
+        {
+            await foreach (CaptureWorkItem item in _captureChannel.Reader.ReadAllAsync(_shutdownCts.Token).ConfigureAwait(false))
+            {
+                if (item.Entry is not null)
+                {
+                    await _channel.WriteMessageAsync(
+                        JsonRpcNotification.Create("capture.frame", item.Entry),
+                        _shutdownCts.Token).ConfigureAwait(false);
+                }
+
+                item.FlushAck?.TrySetResult();
+            }
+        }
+        catch (OperationCanceledException) when (_shutdownCts.IsCancellationRequested)
+        {
+            // Expected during server disposal.
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Adapter.Sosen] Capture pump stopped: {ex.Message}");
+        }
+    }
+
+    private async Task EmitSimulatedProtocolExchangeAsync(
+        string txSummary,
+        string txHex,
+        string rxSummary,
+        string rxHex,
+        CancellationToken ct)
+    {
+        EnqueueCapture(CaptureDirection.Tx, txSummary, txHex);
+        EnqueueCapture(CaptureDirection.Rx, rxSummary, rxHex);
+        await FlushCapturesAsync(ct).ConfigureAwait(false);
+    }
+
+    private Task EmitCaptureAndFlushAsync(
+        CaptureDirection direction,
+        string summary,
+        string? hexPayload,
+        CancellationToken ct)
+    {
+        EnqueueCapture(direction, summary, hexPayload);
+        return FlushCapturesAsync(ct);
+    }
+
+    private void EnqueueCapture(CaptureDirection direction, string summary, string? hexPayload)
+    {
+        var entry = new CaptureFrameEntry(
+            TimestampUtc: DateTimeOffset.UtcNow,
+            BrandId: SosenSchemaMapper.BrandId,
+            Direction: direction,
+            Transport: _connectedTransport.ToString(),
+            Summary: summary,
+            HexPayload: hexPayload);
+
+        _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
+    }
+
+    private Task FlushCapturesAsync(CancellationToken ct)
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_captureChannel.Writer.TryWrite(new CaptureWorkItem(Entry: null, FlushAck: tcs)))
+        {
+            return Task.CompletedTask;
+        }
+
+        return tcs.Task.WaitAsync(ct);
+    }
+
+    private void EnsureConnected(bool allowDryRun)
+    {
+        if (!_isConnected && !allowDryRun)
+        {
+            throw new InvalidOperationException("Sosen adapter is not connected to a port. Call adapter.connect first.");
+        }
+    }
+
+    private static SosenCatalogEntry RequireCatalogEntry(CatalogCache catalog, string modelId)
+    {
+        if (TryResolveCatalogEntry(catalog, modelId, out SosenCatalogEntry? entry) && entry is not null)
+        {
+            return entry;
+        }
+
+        throw new ArgumentException($"Unknown Sosen driver model '{modelId}'.", nameof(modelId));
+    }
+
+    private static bool TryResolveCatalogEntry(
+        CatalogCache catalog,
+        string modelId,
+        out SosenCatalogEntry? entry)
+    {
+        string trimmed = modelId.Trim();
+        if (catalog.ByModelId.TryGetValue(trimmed, out entry))
+        {
+            return true;
+        }
+
+        if (catalog.ByNativeModelName.TryGetValue(trimmed, out List<SosenCatalogEntry>? matches) && matches.Count > 0)
+        {
+            entry = matches[0];
+            return true;
+        }
+
+        entry = null;
+        return false;
+    }
+
+    private static SosenCatalogEntry? MatchActiveModelToCatalog(
+        CatalogCache catalog,
+        string rawName,
+        string rawDesc,
+        uint tbId)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return null;
+        }
+
+        if (!catalog.ByNativeModelName.TryGetValue(rawName.Trim(), out List<SosenCatalogEntry>? candidates) ||
+            candidates.Count == 0)
+        {
+            return null;
+        }
+
+        if (candidates.Count == 1)
+        {
+            return candidates[0];
+        }
+
+        string trimmedDesc = rawDesc.Trim();
+        return candidates.FirstOrDefault(c =>
+                   c.NativeEntry.TbId0 == tbId &&
+                   string.Equals(c.NativeEntry.Description.Trim(), trimmedDesc, StringComparison.OrdinalIgnoreCase))
+               ?? candidates.FirstOrDefault(c =>
+                   string.Equals(c.NativeEntry.Description.Trim(), trimmedDesc, StringComparison.OrdinalIgnoreCase))
+               ?? candidates.FirstOrDefault(c => c.NativeEntry.TbId0 == tbId)
+               ?? candidates[0];
+    }
+
+    private string ResolveReportedHardwareModel(SosenCatalogEntry expectedEntry)
+    {
+        string rawName = _bridge.GetParameterString(0, 1).Trim();
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return expectedEntry.ModelId;
+        }
+
+        if (string.Equals(rawName, expectedEntry.NativeEntry.ModelName.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return expectedEntry.ModelId;
+        }
+
+        return rawName;
+    }
+
+    private static DevicePortInfo ToDevicePortInfo(SosenPortEntry port)
+    {
+        string rawName = port.Name.Trim();
+        string portId = port.PortClass switch
+        {
+            (int)SosenPortClass.FeigNfc => string.IsNullOrWhiteSpace(rawName) ? $"SOSEN-FEIG-{port.Index}" : rawName,
+            (int)SosenPortClass.UsbHid => string.IsNullOrWhiteSpace(rawName) ? $"SOSEN-HID-{port.Index}" : rawName,
+            _ => string.IsNullOrWhiteSpace(rawName) ? $"SOSEN-COM-{port.Index}" : rawName
+        };
+
+        string displayName = port.PortClass switch
+        {
+            (int)SosenPortClass.FeigNfc => rawName.Contains("FEIG", StringComparison.OrdinalIgnoreCase)
+                ? rawName
+                : $"FEIG NFC ({portId})",
+            (int)SosenPortClass.UsbHid => $"Sosen USB HID ({portId})",
+            _ => $"{portId} (Sosen Serial)"
+        };
+
+        string? vidPid = port.PortClass switch
+        {
+            (int)SosenPortClass.FeigNfc => "VID_0AB1",
+            (int)SosenPortClass.UsbHid => "VID_5359&PID_0051",
+            _ => null
+        };
+
+        return new DevicePortInfo(
+            PortId: portId,
+            DisplayName: displayName,
+            Kind: port.Transport,
+            VidPid: vidPid,
+            HardwareDescription: $"Sosen {(SosenPortClass)port.PortClass} ({port.Transport})",
+            SuggestedBrandId: SosenSchemaMapper.BrandId);
+    }
+
+    private static SosenPortEntry? MatchPort(IReadOnlyList<SosenPortEntry> ports, string requestedPortId)
+    {
+        string trimmed = requestedPortId.Trim();
+        foreach (SosenPortEntry port in ports)
+        {
+            DevicePortInfo mapped = ToDevicePortInfo(port);
+            if (string.Equals(mapped.PortId, trimmed, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(port.Name.Trim(), trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                return port;
+            }
+        }
+
+        foreach (SosenPortEntry port in ports)
+        {
+            if (!string.IsNullOrWhiteSpace(port.Name) &&
+                port.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                return port;
+            }
+        }
+
+        return null;
+    }
+
+    private static int ResolveChannel(TargetAddress? target)
+    {
+        int channel = target?.ChannelIndex ?? 0;
+        if (channel < 0 || channel >= 4)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(target),
+                channel,
+                "Sosen target channelIndex must be between 0 and 3.");
+        }
+
+        return channel;
+    }
+
+    private static int ExtractCurrentMa(IReadOnlyDictionary<string, ParameterValue> values)
+    {
+        if (values.TryGetValue("output_current_ma", out ParameterValue? val) && val.NumberValue is double ma)
+        {
+            return (int)Math.Clamp(Math.Round(ma), 0, ushort.MaxValue);
+        }
+
+        return 0;
+    }
+
+    private static string BuildSimulatedFrameHex(byte opcode, string modelId, int currentMa)
+    {
+        byte modelTag = 0;
+        foreach (char ch in modelId)
+        {
+            modelTag ^= (byte)ch;
+        }
+
+        byte hi = (byte)((currentMa >> 8) & 0xFF);
+        byte lo = (byte)(currentMa & 0xFF);
+        byte checksum = (byte)(0xAA ^ 0x55 ^ opcode ^ modelTag ^ hi ^ lo);
+
+        return $"AA 55 {opcode:X2} {modelTag:X2} {hi:X2} {lo:X2} {checksum:X2}";
+    }
+
+    private static string FormatTarget(TargetAddress? target)
+    {
+        if (target is null)
+        {
+            return "default";
+        }
+
+        string shortAddr = string.IsNullOrWhiteSpace(target.DaliShortAddress) ? "none" : target.DaliShortAddress.Trim();
+        string channel = target.ChannelIndex?.ToString(CultureInfo.InvariantCulture) ?? "0";
+        return $"{shortAddr}:{channel}";
+    }
+
+    private string ResolveCallerPath(string path) =>
+        Path.IsPathFullyQualified(path)
+            ? Path.GetFullPath(path)
+            : Path.GetFullPath(path, _callerBaseDirectory);
+
+    private static string RequireStringParam(JsonElement? @params, string propertyName)
+    {
+        if (@params is not JsonElement root ||
+            root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty(propertyName, out JsonElement prop) ||
+            prop.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(prop.GetString()))
+        {
+            throw new ArgumentException($"Missing required string parameter '{propertyName}'.", propertyName);
+        }
+
+        return prop.GetString()!;
+    }
+
+    private static T RequireParam<T>(JsonElement? @params, string propertyName)
+    {
+        if (@params is not JsonElement root ||
+            root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty(propertyName, out JsonElement prop) ||
+            prop.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            throw new ArgumentException($"Missing required parameter '{propertyName}'.", propertyName);
+        }
+
+        T? value = prop.Deserialize<T>(JsonRpcSerializer.Options);
+        if (value is null)
+        {
+            throw new ArgumentException($"Parameter '{propertyName}' could not be deserialized.", propertyName);
+        }
+
+        return value;
+    }
+
+    private static T? GetOptionalParam<T>(JsonElement? @params, string propertyName)
+    {
+        if (@params is not JsonElement root ||
+            root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty(propertyName, out JsonElement prop) ||
+            prop.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return default;
+        }
+
+        return prop.Deserialize<T>(JsonRpcSerializer.Options);
+    }
+
+    private static bool GetBoolParam(JsonElement? @params, string propertyName, bool defaultValue)
+    {
+        if (@params is not JsonElement root ||
+            root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty(propertyName, out JsonElement prop) ||
+            prop.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return defaultValue;
+        }
+
+        return prop.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => defaultValue
+        };
+    }
+
+    private static TEnum GetEnumParam<TEnum>(JsonElement? @params, string propertyName, TEnum defaultValue)
+        where TEnum : struct, Enum
+    {
+        if (@params is not JsonElement root ||
+            root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty(propertyName, out JsonElement prop) ||
+            prop.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return defaultValue;
+        }
+
+        return prop.Deserialize<TEnum>(JsonRpcSerializer.Options);
+    }
+}
