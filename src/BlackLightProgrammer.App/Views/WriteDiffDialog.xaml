@@ -8,6 +8,7 @@
         MinWidth="620"
         MinHeight="440"
         WindowStartupLocation="CenterOwner"
+        Icon="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-icon.ico"
         ShowInTaskbar="False"
         Background="#F4F6F8">
     <Window.Resources>
