@@ -372,3 +372,157 @@ internal static class SosenNativeMethods
     [return: MarshalAs(UnmanagedType.I1)]
     internal static extern bool TransV2ToV11([In] byte[] srcV2ModelBuf22310, [Out] byte[] outV11Buf38972);
 }
+
+internal interface ISosenNativeBackend
+{
+    void ConfigureNativeLibraryRoot(string normalizedRoot);
+    void ResetDllSearchDirectory();
+    void InitW(string dbaseDir, string configDir, string libraryDir);
+    IntPtr SdkVersion();
+    void SetAdmin(int adminLevel);
+    void SetCallback1(SosenCallback1Delegate? callback);
+    void SetCaptureCallback(SosenCaptureCallbackDelegate? callback);
+
+    void SetPortTypeIndex(int portTypeIndex);
+    int GetPortTypeIndex();
+    void EnumPorts();
+    int GetPortsCount();
+    IntPtr GetPortName(int index);
+    int SelectPort(int index);
+    int GetSelectPortClass();
+    int GetSelectPortIndex();
+    void SetCommSpeedIndex(int speedIndex);
+    int GetCommSpeedIndex();
+    void Connect();
+    void Disconnect();
+
+    int GuidsV3Size();
+    IntPtr GuidsV3GetMdlName(int index);
+    IntPtr GuidsV3GetMdlDescribe(int index);
+    IntPtr GuidsV3GetFileName(int index);
+    int GuidsV3GetPowerNamed(int index);
+    IntPtr GuidsV3GetVersion(int index);
+    bool GuidsV3GetRepeat(int index);
+    bool GuidsV3IsFileTypeValid(int index);
+    bool GuidsV3GetTbId(int guidIndex, out uint outArg1, out uint outArg2, out uint outArg3, out uint outArg4);
+    bool GuidsV3GetModelByTbId(uint val0, uint val1, uint val2, uint val3, byte[] outCatalogBuf22318);
+    void SetModel(byte[] modelBuf22310);
+    void GetModel(byte[] outModelBuf22310, out uint outTbId);
+    void GetModel2(byte[] outModelBuf22310);
+    bool IsModelValid();
+    int OpenModelFileW(string filePath);
+    bool SaveModelFile(string filePath);
+    IntPtr PrepareSaveModelFileName();
+
+    void ReadLedDriver();
+    void WriteLedDriver();
+    void ReadProgrammer();
+    void WriteProgrammer();
+    void DeleteLedDriver();
+    void Control();
+    void ControlCommand(int commandCode);
+    int GetChannelParameter(int channel, int paramId);
+    IntPtr GetChannelParameterStr(int channel, int paramId);
+    uint GetChannelParameterU32(int channel, int paramId);
+    bool SetChannelParameter(int channel, int paramId, int milliValue);
+    bool IsParameterValid();
+    void ReadTemperature();
+    void ClearTemperature();
+    bool PickValidNtcResistance(out double outResistance);
+    bool PickValidNtcTemperature(out double outTemperature);
+    bool PickValidOtpResistance(out double outResistance);
+    bool PickValidOtpResistanceByChannel(int channel, out double outResistance);
+    bool PickValidOtpTemperature(out double outTemperature);
+    bool PickValidOtpTemperatureByChannel(int channel, out double outTemperature);
+    void NicksV3GetNick(byte[] outBuffer521);
+    IntPtr NicksV3PickTemperature(byte[] outBuf149);
+
+    bool TransD3ToV2(byte[] srcD3Buf9225, byte[] outV2ModelBuf22310);
+    bool TransD4ToV2(byte[] srcD4Buf12244, byte[] outV2ModelBuf22310);
+    bool TransV11ToV2(byte[] srcV11Buf38972, byte[] outV2ModelBuf22310);
+    bool TransV2ToD3(byte[] srcV2ModelBuf22310, byte[] outD3Buf9225);
+    bool TransV2ToD4(byte[] srcV2ModelBuf22310, byte[] outD4Buf12244);
+    bool TransV2ToV11(byte[] srcV2ModelBuf22310, byte[] outV11Buf38972);
+}
+
+internal sealed class SosenNativeBackend : ISosenNativeBackend
+{
+    public static readonly SosenNativeBackend Instance = new();
+
+    private SosenNativeBackend()
+    {
+    }
+
+    public void ConfigureNativeLibraryRoot(string normalizedRoot) => SosenNativeMethods.ConfigureNativeLibraryRoot(normalizedRoot);
+    public void ResetDllSearchDirectory() => SosenNativeMethods.ResetDllSearchDirectory();
+    public void InitW(string dbaseDir, string configDir, string libraryDir) => SosenNativeMethods.InitW(dbaseDir, configDir, libraryDir);
+    public IntPtr SdkVersion() => SosenNativeMethods.SdkVersion();
+    public void SetAdmin(int adminLevel) => SosenNativeMethods.SetAdmin(adminLevel);
+    public void SetCallback1(SosenCallback1Delegate? callback) => SosenNativeMethods.SetCallback1(callback);
+    public void SetCaptureCallback(SosenCaptureCallbackDelegate? callback) => SosenNativeMethods.SetCaptureCallback(callback);
+
+    public void SetPortTypeIndex(int portTypeIndex) => SosenNativeMethods.SetPortTypeIndex(portTypeIndex);
+    public int GetPortTypeIndex() => SosenNativeMethods.GetPortTypeIndex();
+    public void EnumPorts() => SosenNativeMethods.EnumPorts();
+    public int GetPortsCount() => SosenNativeMethods.GetPortsCount();
+    public IntPtr GetPortName(int index) => SosenNativeMethods.GetPortName(index);
+    public int SelectPort(int index) => SosenNativeMethods.SelectPort(index);
+    public int GetSelectPortClass() => SosenNativeMethods.GetSelectPortClass();
+    public int GetSelectPortIndex() => SosenNativeMethods.GetSelectPortIndex();
+    public void SetCommSpeedIndex(int speedIndex) => SosenNativeMethods.SetCommSpeedIndex(speedIndex);
+    public int GetCommSpeedIndex() => SosenNativeMethods.GetCommSpeedIndex();
+    public void Connect() => SosenNativeMethods.Connect();
+    public void Disconnect() => SosenNativeMethods.Disconnect();
+
+    public int GuidsV3Size() => SosenNativeMethods.GuidsV3Size();
+    public IntPtr GuidsV3GetMdlName(int index) => SosenNativeMethods.GuidsV3GetMdlName(index);
+    public IntPtr GuidsV3GetMdlDescribe(int index) => SosenNativeMethods.GuidsV3GetMdlDescribe(index);
+    public IntPtr GuidsV3GetFileName(int index) => SosenNativeMethods.GuidsV3GetFileName(index);
+    public int GuidsV3GetPowerNamed(int index) => SosenNativeMethods.GuidsV3GetPowerNamed(index);
+    public IntPtr GuidsV3GetVersion(int index) => SosenNativeMethods.GuidsV3GetVersion(index);
+    public bool GuidsV3GetRepeat(int index) => SosenNativeMethods.GuidsV3GetRepeat(index);
+    public bool GuidsV3IsFileTypeValid(int index) => SosenNativeMethods.GuidsV3IsFileTypeValid(index);
+    public bool GuidsV3GetTbId(int guidIndex, out uint outArg1, out uint outArg2, out uint outArg3, out uint outArg4) =>
+        SosenNativeMethods.GuidsV3GetTbId(guidIndex, out outArg1, out outArg2, out outArg3, out outArg4);
+    public bool GuidsV3GetModelByTbId(uint val0, uint val1, uint val2, uint val3, byte[] outCatalogBuf22318) =>
+        SosenNativeMethods.GuidsV3GetModelByTbId(val0, val1, val2, val3, outCatalogBuf22318);
+    public void SetModel(byte[] modelBuf22310) => SosenNativeMethods.SetModel(modelBuf22310);
+    public void GetModel(byte[] outModelBuf22310, out uint outTbId) => SosenNativeMethods.GetModel(outModelBuf22310, out outTbId);
+    public void GetModel2(byte[] outModelBuf22310) => SosenNativeMethods.GetModel2(outModelBuf22310);
+    public bool IsModelValid() => SosenNativeMethods.IsModelValid();
+    public int OpenModelFileW(string filePath) => SosenNativeMethods.OpenModelFileW(filePath);
+    public bool SaveModelFile(string filePath) => SosenNativeMethods.SaveModelFile(filePath);
+    public IntPtr PrepareSaveModelFileName() => SosenNativeMethods.PrepareSaveModelFileName();
+
+    public void ReadLedDriver() => SosenNativeMethods.ReadLedDriver();
+    public void WriteLedDriver() => SosenNativeMethods.WriteLedDriver();
+    public void ReadProgrammer() => SosenNativeMethods.ReadProgrammer();
+    public void WriteProgrammer() => SosenNativeMethods.WriteProgrammer();
+    public void DeleteLedDriver() => SosenNativeMethods.DeleteLedDriver();
+    public void Control() => SosenNativeMethods.Control();
+    public void ControlCommand(int commandCode) => SosenNativeMethods.ControlCommand(commandCode);
+    public int GetChannelParameter(int channel, int paramId) => SosenNativeMethods.GetChannelParameter(channel, paramId);
+    public IntPtr GetChannelParameterStr(int channel, int paramId) => SosenNativeMethods.GetChannelParameterStr(channel, paramId);
+    public uint GetChannelParameterU32(int channel, int paramId) => SosenNativeMethods.GetChannelParameterU32(channel, paramId);
+    public bool SetChannelParameter(int channel, int paramId, int milliValue) => SosenNativeMethods.SetChannelParameter(channel, paramId, milliValue);
+    public bool IsParameterValid() => SosenNativeMethods.IsParameterValid();
+    public void ReadTemperature() => SosenNativeMethods.ReadTemperature();
+    public void ClearTemperature() => SosenNativeMethods.ClearTemperature();
+    public bool PickValidNtcResistance(out double outResistance) => SosenNativeMethods.PickValidNtcResistance(out outResistance);
+    public bool PickValidNtcTemperature(out double outTemperature) => SosenNativeMethods.PickValidNtcTemperature(out outTemperature);
+    public bool PickValidOtpResistance(out double outResistance) => SosenNativeMethods.PickValidOtpResistance(out outResistance);
+    public bool PickValidOtpResistanceByChannel(int channel, out double outResistance) =>
+        SosenNativeMethods.PickValidOtpResistanceByChannel(channel, out outResistance);
+    public bool PickValidOtpTemperature(out double outTemperature) => SosenNativeMethods.PickValidOtpTemperature(out outTemperature);
+    public bool PickValidOtpTemperatureByChannel(int channel, out double outTemperature) =>
+        SosenNativeMethods.PickValidOtpTemperatureByChannel(channel, out outTemperature);
+    public void NicksV3GetNick(byte[] outBuffer521) => SosenNativeMethods.NicksV3GetNick(outBuffer521);
+    public IntPtr NicksV3PickTemperature(byte[] outBuf149) => SosenNativeMethods.NicksV3PickTemperature(outBuf149);
+
+    public bool TransD3ToV2(byte[] srcD3Buf9225, byte[] outV2ModelBuf22310) => SosenNativeMethods.TransD3ToV2(srcD3Buf9225, outV2ModelBuf22310);
+    public bool TransD4ToV2(byte[] srcD4Buf12244, byte[] outV2ModelBuf22310) => SosenNativeMethods.TransD4ToV2(srcD4Buf12244, outV2ModelBuf22310);
+    public bool TransV11ToV2(byte[] srcV11Buf38972, byte[] outV2ModelBuf22310) => SosenNativeMethods.TransV11ToV2(srcV11Buf38972, outV2ModelBuf22310);
+    public bool TransV2ToD3(byte[] srcV2ModelBuf22310, byte[] outD3Buf9225) => SosenNativeMethods.TransV2ToD3(srcV2ModelBuf22310, outD3Buf9225);
+    public bool TransV2ToD4(byte[] srcV2ModelBuf22310, byte[] outD4Buf12244) => SosenNativeMethods.TransV2ToD4(srcV2ModelBuf22310, outD4Buf12244);
+    public bool TransV2ToV11(byte[] srcV2ModelBuf22310, byte[] outV11Buf38972) => SosenNativeMethods.TransV2ToV11(srcV2ModelBuf22310, outV11Buf38972);
+}

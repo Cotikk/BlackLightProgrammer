@@ -15,4 +15,8 @@
     <ProjectReference Include="..\BlackLightProgrammer.Core\BlackLightProgrammer.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="BlackLightProgrammer.Adapter.Sosen.Tests" />
+  </ItemGroup>
+
 </Project>

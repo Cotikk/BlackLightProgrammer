@@ -7,6 +7,7 @@ using Xunit.Abstractions;
 
 namespace BlackLightProgrammer.Adapter.Sosen.Tests.Native;
 
+[Collection("SosenNative")]
 public sealed class SosenNativeBridgeTests(ITestOutputHelper output)
 {
     [Fact]
@@ -151,9 +152,9 @@ public sealed class SosenNativeBridgeTests(ITestOutputHelper output)
         int channelsMilli = bridge.GetParameterInt(0, 3);
         Assert.True(channelsMilli >= 1000, $"Expected Channels >= 1000 milli-units, got {channelsMilli}.");
 
-        // Load a DALI-capable VD4 model (Protocol 212 / 0xD4) and verify DALI fields + parameter round-trip.
+        // Load a DALI-capable VD4 model (Protocol 212 / 0xD4) via SelectModel and verify DALI fields + parameter round-trip.
         SosenModelEntry daliModel = models.First(m => m.IsFileTypeValid && m.FileName.Equals("DBase_VD4.db", StringComparison.OrdinalIgnoreCase));
-        Assert.True(bridge.LoadCatalogModel(daliModel.Index));
+        Assert.True(bridge.SelectModel(daliModel.ModelName));
         Assert.True(bridge.IsModelValid());
         var (daliModelBuf, modelTbId) = bridge.GetModelBufferWithTbId();
         Assert.Equal(22310, daliModelBuf.Length);

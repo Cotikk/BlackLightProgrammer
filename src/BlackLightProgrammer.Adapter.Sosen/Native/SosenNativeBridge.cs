@@ -44,12 +44,25 @@ public sealed record SosenCallbackEvent(
 /// </summary>
 public sealed class SosenNativeBridge : IDisposable
 {
-    private readonly object _nativeLock = new();
+    private static readonly object s_nativeLock = new();
+    private static SosenNativeBridge? s_activeOwner;
+    private static string? s_savedCurrentDirectory;
+
+    private readonly ISosenNativeBackend _backend;
     private SosenCallback1Delegate? _callback1Delegate;
     private SosenCaptureCallbackDelegate? _captureCallbackDelegate;
-    private string? _previousCurrentDirectory;
     private volatile string _activeTransport = "Unknown";
     private bool _disposed;
+
+    public SosenNativeBridge()
+        : this(SosenNativeBackend.Instance)
+    {
+    }
+
+    internal SosenNativeBridge(ISosenNativeBackend backend)
+    {
+        _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+    }
 
     public event EventHandler<CaptureFrameEntry>? RawFrameCaptured;
     public event EventHandler<SosenCallbackEvent>? CallbackReceived;
@@ -61,75 +74,115 @@ public sealed class SosenNativeBridge : IDisposable
 
     public SosenInitResult Initialize(string payloadRoot)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
-        PayloadValidationResult validation = SosenPayloadLocator.Validate(payloadRoot);
-        if (!validation.IsValid)
-        {
-            return new SosenInitResult(
-                Success: false,
-                PayloadRoot: validation.NormalizedRoot,
-                SdkVersion: string.Empty,
-                MissingFiles: validation.MissingFiles,
-                ErrorMessage: SosenPayloadLocator.FormatValidationError(validation));
-        }
-
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
-            _previousCurrentDirectory ??= Environment.CurrentDirectory;
+            if (s_activeOwner is not null && !ReferenceEquals(s_activeOwner, this))
+            {
+                throw new InvalidOperationException(
+                    "Another SosenNativeBridge instance already owns the process-global Programmer3.dll runtime. Dispose it before initializing a new instance.");
+            }
 
-            SosenNativeMethods.ConfigureNativeLibraryRoot(validation.NormalizedRoot);
-            Environment.CurrentDirectory = validation.NormalizedRoot;
+            string effectivePayloadInput = string.IsNullOrWhiteSpace(payloadRoot)
+                ? payloadRoot
+                : ResolveCallerPathCore(payloadRoot);
 
-            var (dbaseDir, configDir, libraryDir) = SosenPayloadLocator.GetInitDirectories(validation.NormalizedRoot);
-            SosenNativeMethods.InitW(dbaseDir, configDir, libraryDir);
+            PayloadValidationResult validation = SosenPayloadLocator.Validate(effectivePayloadInput);
+            if (!validation.IsValid)
+            {
+                return new SosenInitResult(
+                    Success: false,
+                    PayloadRoot: validation.NormalizedRoot,
+                    SdkVersion: string.Empty,
+                    MissingFiles: validation.MissingFiles,
+                    ErrorMessage: SosenPayloadLocator.FormatValidationError(validation));
+            }
 
-            // Pin delegates in instance fields for the lifetime of the bridge so the GC never collects thunks.
-            _callback1Delegate = OnNativeCallback1;
-            _captureCallbackDelegate = OnNativeCaptureCallback;
-            SosenNativeMethods.SetCallback1(_callback1Delegate);
-            SosenNativeMethods.SetCaptureCallback(_captureCallbackDelegate);
+            bool takingOwnership = !ReferenceEquals(s_activeOwner, this);
+            string priorCwd = takingOwnership
+                ? Environment.CurrentDirectory
+                : (s_savedCurrentDirectory ?? Environment.CurrentDirectory);
+            string? previousPayloadRoot = ActivePayloadRoot;
 
-            ActivePayloadRoot = validation.NormalizedRoot;
-            IsInitialized = true;
+            if (takingOwnership)
+            {
+                s_savedCurrentDirectory = priorCwd;
+                s_activeOwner = this;
+            }
 
-            string sdkVersion = ReadAnsiString(SosenNativeMethods.SdkVersion());
-            return new SosenInitResult(
-                Success: true,
-                PayloadRoot: validation.NormalizedRoot,
-                SdkVersion: sdkVersion,
-                MissingFiles: Array.Empty<string>(),
-                ErrorMessage: null);
+            bool callbacksRegistered = false;
+            try
+            {
+                _backend.ConfigureNativeLibraryRoot(validation.NormalizedRoot);
+                Environment.CurrentDirectory = validation.NormalizedRoot;
+
+                var (dbaseDir, configDir, libraryDir) = SosenPayloadLocator.GetInitDirectories(validation.NormalizedRoot);
+                _backend.InitW(dbaseDir, configDir, libraryDir);
+
+                // Pin delegates in instance fields for the lifetime of the bridge so the GC never collects thunks.
+                _callback1Delegate = OnNativeCallback1;
+                _captureCallbackDelegate = OnNativeCaptureCallback;
+                _backend.SetCallback1(_callback1Delegate);
+                _backend.SetCaptureCallback(_captureCallbackDelegate);
+                callbacksRegistered = true;
+
+                ActivePayloadRoot = validation.NormalizedRoot;
+                IsInitialized = true;
+
+                string sdkVersion = ReadAnsiString(_backend.SdkVersion());
+                return new SosenInitResult(
+                    Success: true,
+                    PayloadRoot: validation.NormalizedRoot,
+                    SdkVersion: sdkVersion,
+                    MissingFiles: Array.Empty<string>(),
+                    ErrorMessage: null);
+            }
+            catch
+            {
+                if (takingOwnership)
+                {
+                    RollbackActiveSession(priorCwd, callbacksRegistered);
+                }
+                else if (IsInitialized && !string.IsNullOrEmpty(previousPayloadRoot))
+                {
+                    _backend.ConfigureNativeLibraryRoot(previousPayloadRoot);
+                    if (Directory.Exists(previousPayloadRoot))
+                    {
+                        Environment.CurrentDirectory = previousPayloadRoot;
+                    }
+                }
+
+                throw;
+            }
         }
     }
 
     public string GetSdkVersion()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return ReadAnsiString(SosenNativeMethods.SdkVersion());
+            return ReadAnsiString(_backend.SdkVersion());
         }
     }
 
     public void SetAdmin(int adminLevel)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.SetAdmin(adminLevel);
+            _backend.SetAdmin(adminLevel);
         }
     }
 
     public IReadOnlyList<SosenModelEntry> ListCatalogModels()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
 
-            int count = SosenNativeMethods.GuidsV3Size();
+            int count = _backend.GuidsV3Size();
             if (count <= 0)
             {
                 return Array.Empty<SosenModelEntry>();
@@ -138,16 +191,16 @@ public sealed class SosenNativeBridge : IDisposable
             var models = new List<SosenModelEntry>(count);
             for (int i = 0; i < count; i++)
             {
-                string modelName = ReadAnsiString(SosenNativeMethods.GuidsV3GetMdlName(i));
-                string description = ReadAnsiString(SosenNativeMethods.GuidsV3GetMdlDescribe(i));
-                string fileName = ReadAnsiString(SosenNativeMethods.GuidsV3GetFileName(i));
-                int powerNamed = SosenNativeMethods.GuidsV3GetPowerNamed(i);
-                string version = ReadAnsiString(SosenNativeMethods.GuidsV3GetVersion(i));
-                bool isRepeat = SosenNativeMethods.GuidsV3GetRepeat(i);
-                bool isFileTypeValid = SosenNativeMethods.GuidsV3IsFileTypeValid(i);
+                string modelName = ReadAnsiString(_backend.GuidsV3GetMdlName(i));
+                string description = ReadAnsiString(_backend.GuidsV3GetMdlDescribe(i));
+                string fileName = ReadAnsiString(_backend.GuidsV3GetFileName(i));
+                int powerNamed = _backend.GuidsV3GetPowerNamed(i);
+                string version = ReadAnsiString(_backend.GuidsV3GetVersion(i));
+                bool isRepeat = _backend.GuidsV3GetRepeat(i);
+                bool isFileTypeValid = _backend.GuidsV3IsFileTypeValid(i);
 
                 // GuidsV3GetTbId unconditionally writes all 4 out pointers; never pass null.
-                bool hasTbId = SosenNativeMethods.GuidsV3GetTbId(i, out uint tb0, out uint tb1, out uint tb2, out uint tb3);
+                bool hasTbId = _backend.GuidsV3GetTbId(i, out uint tb0, out uint tb1, out uint tb2, out uint tb3);
                 if (!hasTbId)
                 {
                     tb0 = tb1 = tb2 = tb3 = 0;
@@ -174,88 +227,78 @@ public sealed class SosenNativeBridge : IDisposable
 
     public bool LoadCatalogModel(int index)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-
-            int count = SosenNativeMethods.GuidsV3Size();
-            if (index < 0 || index >= count)
-            {
-                return false;
-            }
-
-            if (!SosenNativeMethods.GuidsV3GetTbId(index, out uint v0, out uint v1, out uint v2, out uint v3))
-            {
-                return false;
-            }
-
-            byte[] catalogBuffer = new byte[SosenNativeMethods.CatalogModelBufferSize];
-            if (!SosenNativeMethods.GuidsV3GetModelByTbId(v0, v1, v2, v3, catalogBuffer))
-            {
-                return false;
-            }
-
-            byte[] modelBuffer = new byte[SosenNativeMethods.ActiveModelBufferSize];
-            Buffer.BlockCopy(
-                catalogBuffer,
-                SosenNativeMethods.CatalogModelPayloadOffset,
-                modelBuffer,
-                0,
-                SosenNativeMethods.ActiveModelBufferSize);
-
-            SosenNativeMethods.SetModel(modelBuffer);
-
-            SelectedCatalogIndex = index;
-            SelectedModelName = ReadAnsiString(SosenNativeMethods.GuidsV3GetMdlName(index));
-            return SosenNativeMethods.IsModelValid();
+            return LoadCatalogModelCore(index);
         }
     }
 
     public bool SelectModel(string modelName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
+        string trimmedTarget = modelName.Trim();
 
-        IReadOnlyList<SosenModelEntry> models = ListCatalogModels();
-        SosenModelEntry? match = models.FirstOrDefault(m =>
-            string.Equals(m.ModelName, modelName, StringComparison.OrdinalIgnoreCase))
-            ?? models.FirstOrDefault(m =>
-                string.Equals(m.ModelName.Trim(), modelName.Trim(), StringComparison.OrdinalIgnoreCase));
+        lock (s_nativeLock)
+        {
+            EnsureInitialized();
 
-        return match is not null && LoadCatalogModel(match.Index);
+            int count = _backend.GuidsV3Size();
+            int? trimmedMatchIndex = null;
+            string? trimmedMatchName = null;
+
+            for (int i = 0; i < count; i++)
+            {
+                string candidate = ReadAnsiString(_backend.GuidsV3GetMdlName(i));
+                if (string.Equals(candidate, modelName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return LoadCatalogModelCore(i, candidate);
+                }
+
+                if (trimmedMatchIndex is null &&
+                    string.Equals(candidate.Trim(), trimmedTarget, StringComparison.OrdinalIgnoreCase))
+                {
+                    trimmedMatchIndex = i;
+                    trimmedMatchName = candidate;
+                }
+            }
+
+            return trimmedMatchIndex.HasValue && LoadCatalogModelCore(trimmedMatchIndex.Value, trimmedMatchName);
+        }
     }
 
     public IReadOnlyList<SosenPortEntry> EnumeratePorts(int? portTypeIndex = null)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
 
             if (portTypeIndex.HasValue)
             {
-                SosenNativeMethods.SetPortTypeIndex(portTypeIndex.Value);
+                _backend.SetPortTypeIndex(portTypeIndex.Value);
             }
 
-            SosenNativeMethods.EnumPorts();
-            int count = SosenNativeMethods.GetPortsCount();
+            _backend.EnumPorts();
+            int count = _backend.GetPortsCount();
             if (count <= 0)
             {
                 return Array.Empty<SosenPortEntry>();
             }
 
-            int previousSelection = SosenNativeMethods.GetSelectPortIndex();
+            int previousSelection = _backend.GetSelectPortIndex();
             var ports = new List<SosenPortEntry>(count);
 
             for (int i = 0; i < count; i++)
             {
-                string portName = ReadUnicodeString(SosenNativeMethods.GetPortName(i));
-                int portClass = SosenNativeMethods.SelectPort(i);
+                string portName = ReadUnicodeString(_backend.GetPortName(i));
+                int portClass = _backend.SelectPort(i);
                 TransportKind transport = MapPortClassToTransport(portClass);
                 ports.Add(new SosenPortEntry(i, portName, portClass, transport));
             }
 
             if (previousSelection >= 0 && previousSelection < count)
             {
-                int restoredClass = SosenNativeMethods.SelectPort(previousSelection);
+                int restoredClass = _backend.SelectPort(previousSelection);
                 _activeTransport = MapPortClassToTransport(restoredClass).ToString();
             }
 
@@ -265,10 +308,10 @@ public sealed class SosenNativeBridge : IDisposable
 
     public int SelectPort(int index)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            int portClass = SosenNativeMethods.SelectPort(index);
+            int portClass = _backend.SelectPort(index);
             _activeTransport = MapPortClassToTransport(portClass).ToString();
             return portClass;
         }
@@ -276,130 +319,130 @@ public sealed class SosenNativeBridge : IDisposable
 
     public int GetSelectPortClass()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.GetSelectPortClass();
+            return _backend.GetSelectPortClass();
         }
     }
 
     public int GetSelectPortIndex()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.GetSelectPortIndex();
+            return _backend.GetSelectPortIndex();
         }
     }
 
     public void SetPortTypeIndex(int portTypeIndex)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.SetPortTypeIndex(portTypeIndex);
+            _backend.SetPortTypeIndex(portTypeIndex);
         }
     }
 
     public int GetPortTypeIndex()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.GetPortTypeIndex();
+            return _backend.GetPortTypeIndex();
         }
     }
 
     public void SetCommSpeedIndex(int speedIndex)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.SetCommSpeedIndex(speedIndex);
+            _backend.SetCommSpeedIndex(speedIndex);
         }
     }
 
     public int GetCommSpeedIndex()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.GetCommSpeedIndex();
+            return _backend.GetCommSpeedIndex();
         }
     }
 
     public void Connect()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.Connect();
+            _backend.Connect();
         }
     }
 
     public void Disconnect()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.Disconnect();
+            _backend.Disconnect();
         }
     }
 
     public int GetParameterInt(int channel, int paramId)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.GetChannelParameter(channel, paramId);
+            return _backend.GetChannelParameter(channel, paramId);
         }
     }
 
     public bool SetParameterInt(int channel, int paramId, int milliValue)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.SetChannelParameter(channel, paramId, milliValue);
+            return _backend.SetChannelParameter(channel, paramId, milliValue);
         }
     }
 
     public string GetParameterString(int channel, int paramId)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return ReadAnsiString(SosenNativeMethods.GetChannelParameterStr(channel, paramId));
+            return ReadAnsiString(_backend.GetChannelParameterStr(channel, paramId));
         }
     }
 
     public uint GetParameterU32(int channel, int paramId)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.GetChannelParameterU32(channel, paramId);
+            return _backend.GetChannelParameterU32(channel, paramId);
         }
     }
 
     public byte[] GetModelBuffer()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
             byte[] buffer = new byte[SosenNativeMethods.ActiveModelBufferSize];
-            SosenNativeMethods.GetModel2(buffer);
+            _backend.GetModel2(buffer);
             return buffer;
         }
     }
 
     public (byte[] ModelBuffer, uint TbId) GetModelBufferWithTbId()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
             byte[] buffer = new byte[SosenNativeMethods.ActiveModelBufferSize];
-            SosenNativeMethods.GetModel(buffer, out uint tbId);
+            _backend.GetModel(buffer, out uint tbId);
             return (buffer, tbId);
         }
     }
@@ -414,106 +457,106 @@ public sealed class SosenNativeBridge : IDisposable
                 nameof(modelBuffer));
         }
 
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.SetModel(modelBuffer);
+            _backend.SetModel(modelBuffer);
             SelectedCatalogIndex = null;
-            SelectedModelName = ReadAnsiString(SosenNativeMethods.GetChannelParameterStr(0, 1));
+            SelectedModelName = ReadAnsiString(_backend.GetChannelParameterStr(0, 1));
         }
     }
 
     public bool IsModelValid()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.IsModelValid();
+            return _backend.IsModelValid();
         }
     }
 
     public bool IsParameterValid()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.IsParameterValid();
+            return _backend.IsParameterValid();
         }
     }
 
     public byte[] GetNickBuffer()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
             byte[] buffer = new byte[SosenNativeMethods.NickBufferSize];
-            SosenNativeMethods.NicksV3GetNick(buffer);
+            _backend.NicksV3GetNick(buffer);
             return buffer;
         }
     }
 
     public byte[] PickTemperatureBuffer()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
             byte[] buffer = new byte[SosenNativeMethods.PickTemperatureBufferSize];
-            SosenNativeMethods.NicksV3PickTemperature(buffer);
+            _backend.NicksV3PickTemperature(buffer);
             return buffer;
         }
     }
 
     public bool TryPickValidNtcTemperature(out double temperature)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.PickValidNtcTemperature(out temperature);
+            return _backend.PickValidNtcTemperature(out temperature);
         }
     }
 
     public bool TryPickValidNtcResistance(out double resistance)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.PickValidNtcResistance(out resistance);
+            return _backend.PickValidNtcResistance(out resistance);
         }
     }
 
     public bool TryPickValidOtpTemperature(out double temperature)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.PickValidOtpTemperature(out temperature);
+            return _backend.PickValidOtpTemperature(out temperature);
         }
     }
 
     public bool TryPickValidOtpResistance(out double resistance)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.PickValidOtpResistance(out resistance);
+            return _backend.PickValidOtpResistance(out resistance);
         }
     }
 
     public bool TryPickValidOtpTemperatureByChannel(int channel, out double temperature)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.PickValidOtpTemperatureByChannel(channel, out temperature);
+            return _backend.PickValidOtpTemperatureByChannel(channel, out temperature);
         }
     }
 
     public bool TryPickValidOtpResistanceByChannel(int channel, out double resistance)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return SosenNativeMethods.PickValidOtpResistanceByChannel(channel, out resistance);
+            return _backend.PickValidOtpResistanceByChannel(channel, out resistance);
         }
     }
 
@@ -521,14 +564,15 @@ public sealed class SosenNativeBridge : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            int result = SosenNativeMethods.OpenModelFileW(Path.GetFullPath(path));
+            string fullPath = ResolveCallerPathCore(path);
+            int result = _backend.OpenModelFileW(fullPath);
             if (result > 0)
             {
                 SelectedCatalogIndex = null;
-                SelectedModelName = ReadAnsiString(SosenNativeMethods.GetChannelParameterStr(0, 1));
+                SelectedModelName = ReadAnsiString(_backend.GetChannelParameterStr(0, 1));
             }
 
             return result;
@@ -539,22 +583,22 @@ public sealed class SosenNativeBridge : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
-        string fullPath = Path.GetFullPath(path);
-        string? targetDir = Path.GetDirectoryName(fullPath);
-        if (!string.IsNullOrEmpty(targetDir))
-        {
-            Directory.CreateDirectory(targetDir);
-        }
-
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
+
+            string fullPath = ResolveCallerPathCore(path);
+            string? targetDir = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(targetDir))
+            {
+                Directory.CreateDirectory(targetDir);
+            }
 
             // SaveModelFile natively uses ANSI (LPStr); route non-ASCII paths through an ASCII staging file
             // so Unicode / non-ACP user paths (e.g. Turkish or CJK folders) never suffer '?' mangling.
             if (IsAsciiPath(fullPath))
             {
-                return SosenNativeMethods.SaveModelFile(fullPath);
+                return _backend.SaveModelFile(fullPath);
             }
 
             string tempDir = ResolveAsciiTempDirectory();
@@ -569,7 +613,7 @@ public sealed class SosenNativeBridge : IDisposable
             string tempAsciiPath = Path.Combine(tempDir, $"blp_sosen_{Guid.NewGuid():N}{ext}");
             try
             {
-                if (!SosenNativeMethods.SaveModelFile(tempAsciiPath) || !File.Exists(tempAsciiPath))
+                if (!_backend.SaveModelFile(tempAsciiPath) || !File.Exists(tempAsciiPath))
                 {
                     return false;
                 }
@@ -596,91 +640,91 @@ public sealed class SosenNativeBridge : IDisposable
 
     public string PrepareSaveModelFileName()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            return ReadAnsiString(SosenNativeMethods.PrepareSaveModelFileName());
+            return ReadAnsiString(_backend.PrepareSaveModelFileName());
         }
     }
 
     public void ReadLedDriver()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.ReadLedDriver();
+            _backend.ReadLedDriver();
         }
     }
 
     public void WriteLedDriver()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.WriteLedDriver();
+            _backend.WriteLedDriver();
         }
     }
 
     public void ReadProgrammer()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.ReadProgrammer();
+            _backend.ReadProgrammer();
         }
     }
 
     public void WriteProgrammer()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.WriteProgrammer();
+            _backend.WriteProgrammer();
         }
     }
 
     public void DeleteLedDriver()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.DeleteLedDriver();
+            _backend.DeleteLedDriver();
         }
     }
 
     public void Control()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.Control();
+            _backend.Control();
         }
     }
 
     public void ControlCommand(int commandCode)
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.ControlCommand(commandCode);
+            _backend.ControlCommand(commandCode);
         }
     }
 
     public void ReadTemperature()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.ReadTemperature();
+            _backend.ReadTemperature();
         }
     }
 
     public void ClearTemperature()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
-            SosenNativeMethods.ClearTemperature();
+            _backend.ClearTemperature();
         }
     }
 
@@ -690,7 +734,7 @@ public sealed class SosenNativeBridge : IDisposable
             SosenNativeMethods.TranslatorD3BufferSize,
             SosenNativeMethods.ActiveModelBufferSize,
             nameof(d3Buffer),
-            SosenNativeMethods.TransD3ToV2,
+            _backend.TransD3ToV2,
             out v2Buffer);
 
     public bool TryTranslateV2ToD3(byte[] v2Buffer, out byte[] d3Buffer) =>
@@ -699,7 +743,7 @@ public sealed class SosenNativeBridge : IDisposable
             SosenNativeMethods.ActiveModelBufferSize,
             SosenNativeMethods.TranslatorD3BufferSize,
             nameof(v2Buffer),
-            SosenNativeMethods.TransV2ToD3,
+            _backend.TransV2ToD3,
             out d3Buffer);
 
     public bool TryTranslateD4ToV2(byte[] d4Buffer, out byte[] v2Buffer) =>
@@ -708,7 +752,7 @@ public sealed class SosenNativeBridge : IDisposable
             SosenNativeMethods.TranslatorD4BufferSize,
             SosenNativeMethods.ActiveModelBufferSize,
             nameof(d4Buffer),
-            SosenNativeMethods.TransD4ToV2,
+            _backend.TransD4ToV2,
             out v2Buffer);
 
     public bool TryTranslateV2ToD4(byte[] v2Buffer, out byte[] d4Buffer) =>
@@ -717,7 +761,7 @@ public sealed class SosenNativeBridge : IDisposable
             SosenNativeMethods.ActiveModelBufferSize,
             SosenNativeMethods.TranslatorD4BufferSize,
             nameof(v2Buffer),
-            SosenNativeMethods.TransV2ToD4,
+            _backend.TransV2ToD4,
             out d4Buffer);
 
     public bool TryTranslateV11ToV2(byte[] v11Buffer, out byte[] v2Buffer) =>
@@ -726,7 +770,7 @@ public sealed class SosenNativeBridge : IDisposable
             SosenNativeMethods.TranslatorV11BufferSize,
             SosenNativeMethods.ActiveModelBufferSize,
             nameof(v11Buffer),
-            SosenNativeMethods.TransV11ToV2,
+            _backend.TransV11ToV2,
             out v2Buffer);
 
     public bool TryTranslateV2ToV11(byte[] v2Buffer, out byte[] v11Buffer) =>
@@ -735,7 +779,7 @@ public sealed class SosenNativeBridge : IDisposable
             SosenNativeMethods.ActiveModelBufferSize,
             SosenNativeMethods.TranslatorV11BufferSize,
             nameof(v2Buffer),
-            SosenNativeMethods.TransV2ToV11,
+            _backend.TransV2ToV11,
             out v11Buffer);
 
     public static CaptureFrameEntry MarshalCapturePacket(IntPtr packetPtr, string transport)
@@ -788,7 +832,7 @@ public sealed class SosenNativeBridge : IDisposable
 
     public void Dispose()
     {
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             if (_disposed)
             {
@@ -797,32 +841,104 @@ public sealed class SosenNativeBridge : IDisposable
 
             _disposed = true;
 
-            if (IsInitialized)
+            if (ReferenceEquals(s_activeOwner, this))
             {
-                try
-                {
-                    SosenNativeMethods.SetCallback1(null);
-                    SosenNativeMethods.SetCaptureCallback(null);
-                }
-                catch
-                {
-                    // Best-effort native callback teardown.
-                }
-
+                RollbackActiveSession(s_savedCurrentDirectory, clearCallbacks: IsInitialized);
+            }
+            else
+            {
+                _callback1Delegate = null;
+                _captureCallbackDelegate = null;
                 IsInitialized = false;
+                ActivePayloadRoot = null;
+                SelectedCatalogIndex = null;
+                SelectedModelName = null;
             }
-
-            _callback1Delegate = null;
-            _captureCallbackDelegate = null;
-
-            if (!string.IsNullOrEmpty(_previousCurrentDirectory) && Directory.Exists(_previousCurrentDirectory))
-            {
-                Environment.CurrentDirectory = _previousCurrentDirectory;
-            }
-
-            _previousCurrentDirectory = null;
-            SosenNativeMethods.ResetDllSearchDirectory();
         }
+    }
+
+    private bool LoadCatalogModelCore(int index, string? preloadedModelName = null)
+    {
+        int count = _backend.GuidsV3Size();
+        if (index < 0 || index >= count)
+        {
+            return false;
+        }
+
+        if (!_backend.GuidsV3GetTbId(index, out uint v0, out uint v1, out uint v2, out uint v3))
+        {
+            return false;
+        }
+
+        byte[] catalogBuffer = new byte[SosenNativeMethods.CatalogModelBufferSize];
+        if (!_backend.GuidsV3GetModelByTbId(v0, v1, v2, v3, catalogBuffer))
+        {
+            return false;
+        }
+
+        byte[] modelBuffer = new byte[SosenNativeMethods.ActiveModelBufferSize];
+        Buffer.BlockCopy(
+            catalogBuffer,
+            SosenNativeMethods.CatalogModelPayloadOffset,
+            modelBuffer,
+            0,
+            SosenNativeMethods.ActiveModelBufferSize);
+
+        _backend.SetModel(modelBuffer);
+
+        SelectedCatalogIndex = index;
+        SelectedModelName = preloadedModelName ?? ReadAnsiString(_backend.GuidsV3GetMdlName(index));
+        return _backend.IsModelValid();
+    }
+
+    private void RollbackActiveSession(string? priorCwd, bool clearCallbacks)
+    {
+        if (clearCallbacks)
+        {
+            try
+            {
+                _backend.SetCallback1(null);
+                _backend.SetCaptureCallback(null);
+            }
+            catch
+            {
+                // Best-effort native callback teardown.
+            }
+        }
+
+        _callback1Delegate = null;
+        _captureCallbackDelegate = null;
+        IsInitialized = false;
+        ActivePayloadRoot = null;
+        SelectedCatalogIndex = null;
+        SelectedModelName = null;
+
+        if (ReferenceEquals(s_activeOwner, this))
+        {
+            s_activeOwner = null;
+            s_savedCurrentDirectory = null;
+
+            if (!string.IsNullOrEmpty(priorCwd) && Directory.Exists(priorCwd))
+            {
+                Environment.CurrentDirectory = priorCwd;
+            }
+
+            _backend.ResetDllSearchDirectory();
+        }
+    }
+
+    private static string ResolveCallerPathCore(string path)
+    {
+        if (Path.IsPathFullyQualified(path))
+        {
+            return Path.GetFullPath(path);
+        }
+
+        string baseDir = !string.IsNullOrEmpty(s_savedCurrentDirectory)
+            ? s_savedCurrentDirectory
+            : Environment.CurrentDirectory;
+
+        return Path.GetFullPath(path, baseDir);
     }
 
     private bool TryTranslate(
@@ -841,7 +957,7 @@ public sealed class SosenNativeBridge : IDisposable
                 paramName);
         }
 
-        lock (_nativeLock)
+        lock (s_nativeLock)
         {
             EnsureInitialized();
             output = new byte[targetSize];
