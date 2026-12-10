@@ -145,6 +145,199 @@ public sealed class SosenAdapterServerTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Connect_WhileLiveConnected_DisconnectsPriorLivePort_IncludingSwitchToDryRun()
+    {
+        string payloadRoot = CreateMinimalStagedLayout();
+        string? prevEnv = Environment.GetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable);
+        Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, payloadRoot);
+
+        try
+        {
+            using var backend = new SimulatedHardwareBackend();
+            using var bridge = new SosenNativeBridge(backend);
+
+            var c2s = new InMemoryLinePipe();
+            var s2c = new InMemoryLinePipe();
+            var serverChannel = new JsonRpcLineChannel(c2s.Reader, s2c.Writer);
+            var clientChannel = new JsonRpcLineChannel(s2c.Reader, c2s.Writer);
+
+            await using var server = new SosenAdapterServer(serverChannel, bridge);
+            using var runCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            Task serverTask = server.RunAsync(runCts.Token);
+
+            async Task<JsonRpcResponse> CallAsync(string id, string method, object? @params = null)
+            {
+                await clientChannel.WriteMessageAsync(JsonRpcRequest.Create(id, method, @params), runCts.Token);
+                while (true)
+                {
+                    using JsonDocument? doc = await clientChannel.ReadNextMessageAsync(null, runCts.Token);
+                    Assert.NotNull(doc);
+                    if (doc.RootElement.TryGetProperty("id", out JsonElement idEl) &&
+                        idEl.ValueKind == JsonValueKind.String)
+                    {
+                        JsonRpcResponse? resp = doc.RootElement.Deserialize<JsonRpcResponse>(JsonRpcSerializer.Options);
+                        Assert.NotNull(resp);
+                        if (resp.Result is JsonElement rEl)
+                        {
+                            resp = resp with { Result = rEl.Clone() };
+                        }
+
+                        if (resp.Error?.Data is JsonElement dEl)
+                        {
+                            resp = resp with { Error = resp.Error with { Data = dEl.Clone() } };
+                        }
+
+                        return resp;
+                    }
+                }
+            }
+
+            // Live connect -> live connect (different port): must disconnect prior live port first.
+            Assert.Null((await CallAsync("1", "adapter.connect", new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc, dryRun = false })).Error);
+            Assert.Equal(0, backend.DisconnectCalls);
+
+            Assert.Null((await CallAsync("2", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false })).Error);
+            Assert.Equal(1, backend.DisconnectCalls);
+            Assert.Equal(0, backend.SelectedPortIndex);
+
+            // Live connect -> dryRun connect: must ALSO disconnect active live port instead of leaking it.
+            Assert.Null((await CallAsync("3", "adapter.connect", new { portId = "DRYRUN-1", transportKind = TransportKind.SerialCom, dryRun = true })).Error);
+            Assert.Equal(2, backend.DisconnectCalls);
+
+            // Disconnect from dryRun must not call native Disconnect again.
+            Assert.Null((await CallAsync("4", "adapter.disconnect")).Error);
+            Assert.Equal(2, backend.DisconnectCalls);
+
+            c2s.Complete();
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+            s2c.Complete();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, prevEnv);
+        }
+    }
+
+    [Fact]
+    public async Task ImportedAdHocVendorFile_SupportsSchemaReadWriteProgrammerAndExportEndToEnd()
+    {
+        string payloadRoot = CreateMinimalStagedLayout();
+        string adHocImportPath = Path.Combine(_tempRoot, "custom_adhoc_model.ssl");
+        string adHocExportPath = Path.Combine(_tempRoot, "exported_adhoc_model.ssl");
+        File.WriteAllText(adHocImportPath, "AD-HOC-SSL-PLACEHOLDER");
+
+        string? prevEnv = Environment.GetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable);
+        Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, payloadRoot);
+
+        try
+        {
+            using var backend = new SimulatedHardwareBackend();
+            using var bridge = new SosenNativeBridge(backend);
+
+            var c2s = new InMemoryLinePipe();
+            var s2c = new InMemoryLinePipe();
+            var serverChannel = new JsonRpcLineChannel(c2s.Reader, s2c.Writer);
+            var clientChannel = new JsonRpcLineChannel(s2c.Reader, c2s.Writer);
+
+            await using var server = new SosenAdapterServer(serverChannel, bridge);
+            using var runCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            Task serverTask = server.RunAsync(runCts.Token);
+
+            async Task<JsonRpcResponse> CallAsync(string id, string method, object? @params = null)
+            {
+                await clientChannel.WriteMessageAsync(JsonRpcRequest.Create(id, method, @params), runCts.Token);
+                while (true)
+                {
+                    using JsonDocument? doc = await clientChannel.ReadNextMessageAsync(null, runCts.Token);
+                    Assert.NotNull(doc);
+                    if (doc.RootElement.TryGetProperty("id", out JsonElement idEl) &&
+                        idEl.ValueKind == JsonValueKind.String)
+                    {
+                        JsonRpcResponse? resp = doc.RootElement.Deserialize<JsonRpcResponse>(JsonRpcSerializer.Options);
+                        Assert.NotNull(resp);
+                        if (resp.Result is JsonElement rEl)
+                        {
+                            resp = resp with { Result = rEl.Clone() };
+                        }
+
+                        if (resp.Error?.Data is JsonElement dEl)
+                        {
+                            resp = resp with { Error = resp.Error with { Data = dEl.Clone() } };
+                        }
+
+                        return resp;
+                    }
+                }
+            }
+
+            // 1. Import external model not in catalog -> stored in _adHocModels.
+            JsonRpcResponse importResp = await CallAsync("1", "adapter.importVendorFile", new { path = adHocImportPath });
+            Assert.Null(importResp.Error);
+            VendorFileData imported = importResp.Result!.Value.Deserialize<VendorFileData>(JsonRpcSerializer.Options)!;
+            Assert.Equal("SS-AD-HOC-EXT", imported.ModelId);
+            Assert.Equal(600, imported.Snapshot.Values["output_current_ma"].NumberValue);
+
+            // 2. Switch active native state away to a catalog model so subsequent ad-hoc calls must restore its buffer.
+            JsonRpcResponse catalogSchemaResp = await CallAsync("2", "adapter.getModelSchema", new { modelId = "SS-FAKE-DALI" });
+            Assert.Null(catalogSchemaResp.Error);
+
+            // 3. getModelSchema on ad-hoc model succeeds after switching away.
+            JsonRpcResponse adHocSchemaResp = await CallAsync("3", "adapter.getModelSchema", new { modelId = "SS-AD-HOC-EXT" });
+            Assert.Null(adHocSchemaResp.Error);
+            DriverSchema adHocSchema = adHocSchemaResp.Result!.Value.Deserialize<DriverSchema>(JsonRpcSerializer.Options)!;
+            Assert.Equal("SS-AD-HOC-EXT", adHocSchema.ModelId);
+
+            // 4. Dry-run writeDriver + readDriver + writeProgrammer + readProgrammer + exportVendorFile on ad-hoc model.
+            Assert.Null((await CallAsync("4", "adapter.connect", new { portId = "DRYRUN-COM1", transportKind = TransportKind.SerialCom, dryRun = true })).Error);
+
+            var editedValues = adHocSchema.Parameters.ToDictionary(p => p.Key, p => p.DefaultValue, StringComparer.Ordinal);
+            editedValues["output_current_ma"] = ParameterValue.FromNumber(650);
+            var proposedDriver = new DriverSnapshot("sosen", "SS-AD-HOC-EXT", null, editedValues, false);
+
+            Assert.Null((await CallAsync("5", "adapter.writeDriver", new { snapshot = proposedDriver, dryRun = true })).Error);
+            JsonRpcResponse readDrvResp = await CallAsync("6", "adapter.readDriver", new { modelId = "SS-AD-HOC-EXT" });
+            Assert.Null(readDrvResp.Error);
+            DriverSnapshot readDrv = readDrvResp.Result!.Value.Deserialize<DriverSnapshot>(JsonRpcSerializer.Options)!;
+            Assert.Equal(650, readDrv.Values["output_current_ma"].NumberValue);
+
+            var progValues = new Dictionary<string, ParameterValue>(editedValues, StringComparer.Ordinal)
+            {
+                ["output_current_ma"] = ParameterValue.FromNumber(700)
+            };
+            var proposedProg = new DriverSnapshot("sosen", "SS-AD-HOC-EXT", null, progValues, false);
+            Assert.Null((await CallAsync("7", "adapter.writeProgrammer", new { snapshot = proposedProg, dryRun = true })).Error);
+
+            JsonRpcResponse readProgResp = await CallAsync("8", "adapter.readProgrammer", new { modelId = "SS-AD-HOC-EXT" });
+            Assert.Null(readProgResp.Error);
+            DriverSnapshot readProg = readProgResp.Result!.Value.Deserialize<DriverSnapshot>(JsonRpcSerializer.Options)!;
+            Assert.Equal(700, readProg.Values["output_current_ma"].NumberValue);
+
+            JsonRpcResponse exportResp = await CallAsync("9", "adapter.exportVendorFile", new { path = adHocExportPath, snapshot = proposedProg });
+            Assert.Null(exportResp.Error);
+            Assert.Equal(adHocExportPath, backend.LastSavedPath);
+            Assert.Equal("SS-AD-HOC-EXT", backend.LastSavedModelName);
+            Assert.True(File.Exists(adHocExportPath));
+
+            // 5. Live connect + readDriver on ad-hoc model succeeds after clearing dry-run state.
+            Assert.Null((await CallAsync("10", "adapter.connect", new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc, dryRun = false })).Error);
+            JsonRpcResponse liveReadResp = await CallAsync("11", "adapter.readDriver", new { modelId = "SS-AD-HOC-EXT" });
+            Assert.Null(liveReadResp.Error);
+            DriverSnapshot liveRead = liveReadResp.Result!.Value.Deserialize<DriverSnapshot>(JsonRpcSerializer.Options)!;
+            Assert.Equal("SS-AD-HOC-EXT", liveRead.ReportedHardwareModelId);
+            Assert.True(liveRead.IsFromLiveRead);
+
+            Assert.Null((await CallAsync("12", "adapter.disconnect")).Error);
+            c2s.Complete();
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+            s2c.Complete();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, prevEnv);
+        }
+    }
+
     private string CreateMinimalStagedLayout()
     {
         string root = Path.Combine(_tempRoot, "staged");
@@ -293,10 +486,13 @@ public sealed class SosenAdapterServerTests : IDisposable
         private readonly List<IntPtr> _uniAllocs = [];
         private SosenCallback1Delegate? _cb1;
         private SosenCaptureCallbackDelegate? _capCb;
+        private byte _activeModelSlot;
 
         public int SelectedPortIndex { get; private set; } = -1;
         public int DisconnectCalls { get; private set; }
         public bool FailNextReadWithError { get; set; }
+        public string? LastSavedPath { get; private set; }
+        public string? LastSavedModelName { get; private set; }
 
         public void ConfigureNativeLibraryRoot(string normalizedRoot) { }
         public void ResetDllSearchDirectory() { }
@@ -364,13 +560,62 @@ public sealed class SosenAdapterServerTests : IDisposable
             return true;
         }
 
-        public bool GuidsV3GetModelByTbId(uint val0, uint val1, uint val2, uint val3, byte[] outCatalogBuf22318) => true;
-        public void SetModel(byte[] modelBuf22310) { }
-        public void GetModel(byte[] outModelBuf22310, out uint outTbId) => outTbId = 20001;
-        public void GetModel2(byte[] outModelBuf22310) { }
+        public bool GuidsV3GetModelByTbId(uint val0, uint val1, uint val2, uint val3, byte[] outCatalogBuf22318)
+        {
+            Array.Clear(outCatalogBuf22318);
+            outCatalogBuf22318[8] = 0;
+            return true;
+        }
+
+        public void SetModel(byte[] modelBuf22310)
+        {
+            _activeModelSlot = modelBuf22310.Length > 0 ? modelBuf22310[0] : (byte)0;
+            if (_activeModelSlot == 0 && _params[16] == 600)
+            {
+                _params[16] = 750;
+            }
+            else if (_activeModelSlot == 1 && _params[16] == 750)
+            {
+                _params[16] = 600;
+            }
+        }
+
+        public void GetModel(byte[] outModelBuf22310, out uint outTbId)
+        {
+            Array.Clear(outModelBuf22310);
+            if (outModelBuf22310.Length > 0)
+            {
+                outModelBuf22310[0] = _activeModelSlot;
+            }
+
+            outTbId = _activeModelSlot == 1 ? 202u : 20001u;
+        }
+
+        public void GetModel2(byte[] outModelBuf22310) => GetModel(outModelBuf22310, out _);
         public bool IsModelValid() => true;
-        public int OpenModelFileW(string filePath) => 1;
-        public bool SaveModelFile(string filePath) => true;
+
+        public int OpenModelFileW(string filePath)
+        {
+            if (filePath.Contains("adhoc", StringComparison.OrdinalIgnoreCase))
+            {
+                _activeModelSlot = 1;
+                _params[16] = 600;
+            }
+            else
+            {
+                _activeModelSlot = 0;
+            }
+
+            return 1;
+        }
+
+        public bool SaveModelFile(string filePath)
+        {
+            LastSavedPath = filePath;
+            LastSavedModelName = _activeModelSlot == 1 ? "SS-AD-HOC-EXT" : "SS-FAKE-DALI";
+            File.WriteAllText(filePath, LastSavedModelName);
+            return true;
+        }
         public IntPtr PrepareSaveModelFileName() => AllocAnsi("SS-FAKE-DALI");
 
         public void ReadLedDriver()
@@ -402,7 +647,8 @@ public sealed class SosenAdapterServerTests : IDisposable
         public void Control() { }
         public void ControlCommand(int commandCode) { }
         public int GetChannelParameter(int channel, int paramId) => _params.GetValueOrDefault(paramId, 0);
-        public IntPtr GetChannelParameterStr(int channel, int paramId) => AllocAnsi(paramId == 1 ? "SS-FAKE-DALI" : string.Empty);
+        public IntPtr GetChannelParameterStr(int channel, int paramId) =>
+            AllocAnsi(paramId == 1 ? (_activeModelSlot == 1 ? "SS-AD-HOC-EXT" : "SS-FAKE-DALI") : string.Empty);
         public uint GetChannelParameterU32(int channel, int paramId) => paramId == 1012 ? 0x12345678u : 0u;
 
         public bool SetChannelParameter(int channel, int paramId, int milliValue)

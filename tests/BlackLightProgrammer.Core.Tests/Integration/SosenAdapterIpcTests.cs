@@ -144,15 +144,21 @@ public sealed class SosenAdapterIpcTests
             DriverSchema schema = await host.GetModelSchemaAsync("SS-15GA-E62D(DE)");
             Assert.Equal("sosen", schema.BrandId);
             Assert.Equal("SS-15GA-E62D(DE)", schema.ModelId);
+            Assert.DoesNotContain(TransportKind.DaliBus, schema.SupportedTransports);
             Assert.Contains(schema.Parameters, p => p.Key == "output_current_ma" && p.Group == "Output");
             Assert.Contains(schema.Parameters, p => p.Group == "Dimming");
             Assert.Contains(schema.Parameters, p => p.Group == "Timer Dimming");
+            Assert.Contains(schema.Parameters, p => p.Key == "timer_stage_1_cct_k");
             Assert.Contains(schema.Parameters, p => p.Group == "Thermal Protection");
             Assert.Contains(schema.Parameters, p => p.Group == "CLO");
+            Assert.DoesNotContain(schema.Parameters, p => p.Group == "DALI");
 
             DriverSchema daliSchema = await host.GetModelSchemaAsync("SS-680NP-M500M");
             Assert.Contains(TransportKind.DaliBus, daliSchema.SupportedTransports);
             Assert.Contains(daliSchema.Parameters, p => p.Group == "DALI" && p.Key == "dali_short_address");
+            Assert.Contains(daliSchema.Parameters, p => p.Group == "DALI" && p.Key == "dali_min_level_increasing");
+            Assert.Contains(daliSchema.Parameters, p => p.Group == "DALI" && p.Key == "dali_min_level_decreasing");
+            Assert.Contains(daliSchema.Parameters, p => p.Group == "DALI" && p.Key == "dali_output_response_time_level");
 
             // Connect in Dry-Run mode (must touch zero hardware ports).
             await leaseManager.AcquireAsync(
@@ -190,6 +196,27 @@ public sealed class SosenAdapterIpcTests
 
             Assert.True(safetyDryRun.Succeeded, safetyDryRun.ErrorMessage);
             Assert.True(safetyDryRun.WasDryRun);
+
+            // Also verify DALI model defaults + modified 824 register & 1005 level pass WriteSafetyCoordinator end-to-end across IPC.
+            var daliValues = daliSchema.Parameters.ToDictionary(p => p.Key, p => p.DefaultValue, StringComparer.Ordinal);
+            daliValues["dali_extended_flag_824"] = ParameterValue.FromNumber(42);
+            daliValues["dali_min_level_increasing"] = ParameterValue.FromNumber(10);
+            var proposedDali = new DriverSnapshot(
+                BrandId: "sosen",
+                ModelId: daliSchema.ModelId,
+                ReportedHardwareModelId: null,
+                Values: daliValues,
+                IsFromLiveRead: false);
+
+            WriteExecutionResult daliSafetyDryRun = await coordinator.ExecuteWriteAsync(
+                client: host,
+                schema: daliSchema,
+                proposed: proposedDali,
+                liveReadBaseline: null,
+                dryRun: true,
+                forceModelMismatchOverride: false);
+            Assert.True(daliSafetyDryRun.Succeeded, daliSafetyDryRun.ErrorMessage);
+            Assert.True(daliSafetyDryRun.WasDryRun);
 
             while (capturedFrames.TryDequeue(out _))
             {

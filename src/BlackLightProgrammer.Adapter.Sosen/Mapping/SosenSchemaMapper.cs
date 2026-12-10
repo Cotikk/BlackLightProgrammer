@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using BlackLightProgrammer.Adapter.Sosen.Native;
 using BlackLightProgrammer.Core.Models;
 
@@ -15,23 +16,26 @@ public sealed record SosenCatalogEntry(
 /// Maps Sosen <c>Programmer3.dll</c> catalog entries, channel parameters (<c>1..1012</c>),
 /// and thermal/nick state into brand-agnostic <see cref="DriverSchema"/> and <see cref="DriverSnapshot"/> contracts.
 /// </summary>
-public static class SosenSchemaMapper
+public static partial class SosenSchemaMapper
 {
     public const string BrandId = "sosen";
 
     private const int DaliEnableOffset = 0x42f;
-    private const uint ProtocolD3 = 211;
     private const uint ProtocolD4 = 212;
     private const int MaxCloPoints = 16;
     private const int MaxTimerStages = 8;
 
     private static readonly string[] DaliDimCurveOptions = ["Logarithmic (0)", "Linear (1)"];
 
+    [GeneratedRegex(@"(?<![A-Za-z0-9])D4(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DaliD4TokenRegex();
+
     private enum SosenFieldCodec
     {
         MilliDouble,
         RawInt,
-        Boolean
+        Boolean,
+        MaskedByteMilli
     }
 
     private sealed record ScalarParamBinding(
@@ -42,7 +46,20 @@ public static class SosenSchemaMapper
     private static readonly IReadOnlyList<ScalarParamBinding> StandardBindings = CreateStandardBindings();
     private static readonly IReadOnlyList<ScalarParamBinding> DaliBindings = CreateDaliBindings();
 
-    public static IReadOnlyList<SosenCatalogEntry> BuildCatalog(IReadOnlyList<SosenModelEntry> nativeModels)
+    public static IReadOnlyList<SosenCatalogEntry> BuildCatalog(IReadOnlyList<SosenModelEntry> nativeModels) =>
+        BuildCatalogCore(bridge: null, nativeModels);
+
+    public static IReadOnlyList<SosenCatalogEntry> BuildCatalog(
+        SosenNativeBridge bridge,
+        IReadOnlyList<SosenModelEntry> nativeModels)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        return BuildCatalogCore(bridge, nativeModels);
+    }
+
+    private static IReadOnlyList<SosenCatalogEntry> BuildCatalogCore(
+        SosenNativeBridge? bridge,
+        IReadOnlyList<SosenModelEntry> nativeModels)
     {
         ArgumentNullException.ThrowIfNull(nativeModels);
         if (nativeModels.Count == 0)
@@ -109,7 +126,7 @@ public static class SosenSchemaMapper
         {
             string modelId = modelIdByIndex[entry.Index];
             string series = ExtractSeriesName(entry.FileName);
-            IReadOnlyList<TransportKind> transports = DetermineCatalogTransports(entry);
+            IReadOnlyList<TransportKind> transports = DetermineCatalogTransports(bridge, entry);
 
             string displayModelName = string.IsNullOrWhiteSpace(entry.Description)
                 ? entry.ModelName.Trim()
@@ -175,14 +192,14 @@ public static class SosenSchemaMapper
                 ? $"{rawModelName} {rawDescription}"
                 : (!string.IsNullOrWhiteSpace(rawModelName) ? rawModelName : modelId));
 
-        bool supportsDali = IsDaliActiveModel(modelBuffer, tbId, rawModelName, bridge, catalogEntry, channel);
+        bool supportsDali = IsDaliActiveModel(modelBuffer, rawModelName, rawDescription, bridge, channel);
         IReadOnlyList<TransportKind> transports = BuildTransports(supportsDali);
 
-        var parameters = new List<ParameterDescriptor>(64);
+        var parameters = new List<ParameterDescriptor>(72);
 
         AddOutputParameters(bridge, channel, parameters);
         AddDimmingParameters(bridge, channel, parameters);
-        AddTimerParameters(bridge, channel, parameters);
+        AddTimerParameters(bridge, channel, tbId, supportsDali, parameters);
         AddThermalParameters(bridge, channel, parameters);
         AddSsaAndElaParameters(bridge, channel, parameters);
         AddCloParameters(bridge, channel, parameters);
@@ -242,7 +259,7 @@ public static class SosenSchemaMapper
 
         if (descriptorByKey.TryGetValue("dali_dim_curve", out ParameterDescriptor? daliCurveDesc))
         {
-            int rawCurve = bridge.GetParameterInt(channel, 1010) / 1000;
+            int rawCurve = (int)Math.Round(ReadMilli(bridge, channel, 1010));
             values["dali_dim_curve"] = ParameterValue.FromEnum(FormatDaliDimCurveOption(rawCurve, daliCurveDesc.EnumOptions));
         }
 
@@ -281,7 +298,7 @@ public static class SosenSchemaMapper
 
         if (descriptorByKey.ContainsKey("dali_dmid"))
         {
-            int dmid = bridge.GetParameterInt(channel, 1011) / 1000;
+            int dmid = (int)Math.Round(ReadMilli(bridge, channel, 1011));
             values["dali_dmid"] = ParameterValue.FromReadOnly(dmid.ToString(CultureInfo.InvariantCulture));
         }
 
@@ -360,18 +377,29 @@ public static class SosenSchemaMapper
                 continue;
             }
 
-            if (string.Equals(key, "clo_curve", StringComparison.Ordinal) &&
-                value.CurvePoints is { Count: > 0 } cloPoints)
+            if (string.Equals(key, "clo_curve", StringComparison.Ordinal))
             {
-                int count = Math.Min(cloPoints.Count, MaxCloPoints);
-                for (int i = 0; i < count; i++)
+                IReadOnlyList<CurvePoint>? cloPoints = value.CurvePoints;
+                if (cloPoints is null || cloPoints.Count == 0)
+                {
+                    throw new ArgumentException("CLO curve must contain at least one point.", key);
+                }
+
+                if (cloPoints.Count > MaxCloPoints)
+                {
+                    throw new ArgumentException(
+                        $"CLO curve supports at most {MaxCloPoints} points, got {cloPoints.Count}.",
+                        key);
+                }
+
+                for (int i = 0; i < cloPoints.Count; i++)
                 {
                     CurvePoint pt = cloPoints[i];
                     WriteChecked(bridge, channel, 503 + i, ToMilli(pt.X), $"{key}[{i}].X");
                     WriteChecked(bridge, channel, 519 + i, ToMilli(pt.Y), $"{key}[{i}].Y");
                 }
 
-                for (int i = count; i < MaxCloPoints; i++)
+                for (int i = cloPoints.Count; i < MaxCloPoints; i++)
                 {
                     WriteChecked(bridge, channel, 503 + i, 0, $"{key}[{i}].X");
                     WriteChecked(bridge, channel, 519 + i, 0, $"{key}[{i}].Y");
@@ -384,21 +412,35 @@ public static class SosenSchemaMapper
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        return entry.TbId0 is ProtocolD3 or ProtocolD4 ||
-               string.Equals(entry.Version, "211", StringComparison.Ordinal) ||
-               string.Equals(entry.Version, "212", StringComparison.Ordinal) ||
-               entry.FileName.Equals("DBase_N1.db", StringComparison.OrdinalIgnoreCase) ||
-               entry.FileName.Equals("DBase_VD4.db", StringComparison.OrdinalIgnoreCase) ||
-               entry.FileName.Equals("DBase_V12D3.db", StringComparison.OrdinalIgnoreCase) ||
-               entry.FileName.Equals("DBase_LT.db", StringComparison.OrdinalIgnoreCase) ||
-               entry.FileName.Contains("DALI", StringComparison.OrdinalIgnoreCase) ||
-               entry.ModelName.Contains("DALI", StringComparison.OrdinalIgnoreCase) ||
-               entry.ModelName.Contains("DT8", StringComparison.OrdinalIgnoreCase) ||
-               entry.ModelName.Contains("D4I", StringComparison.OrdinalIgnoreCase);
+        return entry.FileName.Contains("DALI", StringComparison.OrdinalIgnoreCase) ||
+               HasExplicitDaliMarker(entry.ModelName) ||
+               HasExplicitDaliMarker(entry.Description);
     }
 
-    private static IReadOnlyList<TransportKind> DetermineCatalogTransports(SosenModelEntry entry) =>
-        BuildTransports(IsDaliCatalogEntry(entry));
+    private static IReadOnlyList<TransportKind> DetermineCatalogTransports(SosenNativeBridge? bridge, SosenModelEntry entry)
+    {
+        if (IsDaliCatalogEntry(entry))
+        {
+            return BuildTransports(supportsDali: true);
+        }
+
+        // Only probe DBase_N1.db entries (12 entries) when a live bridge is supplied so catalog DALI flags
+        // come from actual active model data (Model[0x42f]/1003/1011) without misclassifying non-DALI models.
+        if (bridge is not null &&
+            entry.FileName.Equals("DBase_N1.db", StringComparison.OrdinalIgnoreCase) &&
+            bridge.LoadCatalogModel(entry))
+        {
+            var (modelBuffer, _) = bridge.GetModelBufferWithTbId();
+            string rawName = bridge.GetParameterString(0, 1).Trim();
+            string rawDesc = bridge.GetParameterString(0, 2).Trim();
+            if (IsDaliActiveModel(modelBuffer, rawName, rawDesc, bridge, channel: 0))
+            {
+                return BuildTransports(supportsDali: true);
+            }
+        }
+
+        return BuildTransports(supportsDali: false);
+    }
 
     private static IReadOnlyList<TransportKind> BuildTransports(bool supportsDali) =>
         supportsDali
@@ -407,10 +449,9 @@ public static class SosenSchemaMapper
 
     private static bool IsDaliActiveModel(
         byte[] modelBuffer,
-        uint tbId,
         string rawModelName,
+        string rawDescription,
         SosenNativeBridge bridge,
-        SosenCatalogEntry? catalogEntry,
         int channel)
     {
         if (modelBuffer.Length > DaliEnableOffset && modelBuffer[DaliEnableOffset] != 0)
@@ -418,25 +459,26 @@ public static class SosenSchemaMapper
             return true;
         }
 
-        if (tbId is ProtocolD3 or ProtocolD4)
+        if (bridge.GetParameterInt(channel, 1003) > 0 ||
+            bridge.GetParameterInt(channel, 1011) > 0)
         {
             return true;
         }
 
-        if (catalogEntry is not null && catalogEntry.Summary.SupportedTransports.Contains(TransportKind.DaliBus))
+        return HasExplicitDaliMarker(rawModelName) || HasExplicitDaliMarker(rawDescription);
+    }
+
+    private static bool HasExplicitDaliMarker(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
         {
-            return true;
+            return false;
         }
 
-        if (rawModelName.Contains("DALI", StringComparison.OrdinalIgnoreCase) ||
-            rawModelName.Contains("DT8", StringComparison.OrdinalIgnoreCase) ||
-            rawModelName.Contains("D4I", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return bridge.GetParameterInt(channel, 1003) > 0 ||
-               bridge.GetParameterInt(channel, 1011) > 0;
+        return text.Contains("DALI", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("DT8", StringComparison.OrdinalIgnoreCase) ||
+               text.Contains("D4I", StringComparison.OrdinalIgnoreCase) ||
+               DaliD4TokenRegex().IsMatch(text);
     }
 
     private static void AddOutputParameters(
@@ -459,7 +501,7 @@ public static class SosenSchemaMapper
 
         parameters.AddRange(
         [
-            NumericParam("output_current_ma", "Output Current", "Output", "mA", safeIMin, safeIMax, step: 1, readOnly: false, currentMa),
+            NumericParam("output_current_ma", "Output Current", "Output", "mA", safeIMin, safeIMax, step: IntegerStepIfExact(currentMa, safeIMin), readOnly: false, currentMa),
             NumericParam("output_current_min_ma", "Min Output Current", "Output", "mA", null, null, step: null, readOnly: true, currentMinMa),
             NumericParam("output_current_max_ma", "Max Output Current", "Output", "mA", null, null, step: null, readOnly: true, currentMaxMa),
             NumericParam("output_voltage_v", "Output Voltage", "Output", "V", safeVMin, safeVMax, step: null, readOnly: false, voltageV),
@@ -478,7 +520,8 @@ public static class SosenSchemaMapper
         bool dimEnable = bridge.GetParameterInt(channel, 101) != 0;
         bool digitalDim = bridge.GetParameterInt(channel, 102) != 0;
         bool constCurrent = bridge.GetParameterInt(channel, 107) != 0;
-        double modeVal = Math.Round(ReadMilli(bridge, channel, 108));
+
+        double modeVal = ReadMilli(bridge, channel, 108);
         var (modeMin, modeMax) = SafeBounds(modeVal, 0, 100, fallbackSpan: 100);
 
         double startLevel = ReadMilli(bridge, channel, 109);
@@ -503,7 +546,7 @@ public static class SosenSchemaMapper
             BoolParam("dimming_enable", "Enable 3-in-1 / Analog Dimming", "Dimming", dimEnable),
             BoolParam("digital_dimming_enable", "Enable Digital Dimming", "Dimming", digitalDim),
             BoolParam("const_current_output", "Constant Current Output", "Dimming", constCurrent),
-            NumericParam("voltage_resistance_mode", "Voltage / Resistance Mode", "Dimming", null, modeMin, modeMax, step: 1, readOnly: false, modeVal),
+            NumericParam("voltage_resistance_mode", "Voltage / Resistance Mode", "Dimming", null, modeMin, modeMax, step: IntegerStepIfExact(modeVal, modeMin), readOnly: false, modeVal),
             NumericParam("dimming_start_level_pct", "Dimming Start Level", "Dimming", "%", slMin, slMax, step: null, readOnly: false, startLevel),
             NumericParam("dimming_end_level_pct", "Dimming End Level", "Dimming", "%", elMin, elMax, step: null, readOnly: false, endLevel),
             NumericParam("dimming_start_voltage_v", "Dimming Start Voltage", "Dimming", "V", svMin, svMax, step: null, readOnly: false, startV),
@@ -527,29 +570,35 @@ public static class SosenSchemaMapper
     private static void AddTimerParameters(
         SosenNativeBridge bridge,
         int channel,
+        uint tbId,
+        bool supportsDali,
         List<ParameterDescriptor> parameters)
     {
         bool timerEnable = bridge.GetParameterInt(channel, 201) != 0;
-        double timerMode = Math.Round(ReadMilli(bridge, channel, 202));
+        double timerMode = ReadMilli(bridge, channel, 202);
         var (tmMin, tmMax) = SafeBounds(timerMode, 0, 20, fallbackSpan: 20);
 
-        double timerExMode = Math.Round(ReadMilli(bridge, channel, 203));
+        double timerExMode = ReadMilli(bridge, channel, 203);
         var (txMin, txMax) = SafeBounds(timerExMode, 0, 20, fallbackSpan: 20);
 
-        double midnightOffset = Math.Round(ReadMilli(bridge, channel, 204));
+        double midnightOffset = ReadMilli(bridge, channel, 204);
         var (moMin, moMax) = SafeBounds(midnightOffset, -720, 720, fallbackSpan: 720);
 
-        double segCount = Math.Round(ReadMilli(bridge, channel, 208));
+        double segCount = ReadMilli(bridge, channel, 208);
         var (scMin, scMax) = SafeBounds(segCount, 0, MaxTimerStages, fallbackSpan: MaxTimerStages);
 
         parameters.AddRange(
         [
             BoolParam("timer_enable", "Enable Timer Dimming", "Timer Dimming", timerEnable),
-            NumericParam("timer_mode", "Timer Mode Index", "Timer Dimming", null, tmMin, tmMax, step: 1, readOnly: false, timerMode),
-            NumericParam("timer_exmode", "Timer Extended Mode", "Timer Dimming", null, txMin, txMax, step: 1, readOnly: false, timerExMode),
-            NumericParam("timer_midnight_offset_min", "Midnight Shift", "Timer Dimming", "min", moMin, moMax, step: 1, readOnly: false, midnightOffset),
-            NumericParam("timer_segment_count", "Active Segments", "Timer Dimming", null, scMin, scMax, step: 1, readOnly: false, segCount)
+            NumericParam("timer_mode", "Timer Mode Index", "Timer Dimming", null, tmMin, tmMax, step: IntegerStepIfExact(timerMode, tmMin), readOnly: false, timerMode),
+            NumericParam("timer_exmode", "Timer Extended Mode", "Timer Dimming", null, txMin, txMax, step: IntegerStepIfExact(timerExMode, txMin), readOnly: false, timerExMode),
+            NumericParam("timer_midnight_offset_min", "Midnight Shift", "Timer Dimming", "min", moMin, moMax, step: IntegerStepIfExact(midnightOffset, moMin), readOnly: false, midnightOffset),
+            NumericParam("timer_segment_count", "Active Segments", "Timer Dimming", null, scMin, scMax, step: IntegerStepIfExact(segCount, scMin), readOnly: false, segCount)
         ]);
+
+        bool includeDt8Cct = supportsDali ||
+                             tbId == ProtocolD4 ||
+                             HasNonZeroParameterRange(bridge, channel, 233, MaxTimerStages);
 
         for (int i = 0; i < MaxTimerStages; i++)
         {
@@ -580,6 +629,22 @@ public static class SosenSchemaMapper
                 step: null,
                 readOnly: false,
                 hours));
+
+            if (includeDt8Cct)
+            {
+                double cct = ReadMilli(bridge, channel, 233 + i);
+                var (cctMin, cctMax) = SafeBounds(cct, 0, 20000, fallbackSpan: 20000);
+                parameters.Add(NumericParam(
+                    $"timer_stage_{stageNum}_cct_k",
+                    $"Stage {stageNum} DT8 CCT",
+                    "Timer Dimming",
+                    "K",
+                    cctMin,
+                    cctMax,
+                    step: null,
+                    readOnly: false,
+                    cct));
+            }
         }
 
         IReadOnlyList<CurvePoint> schedulePoints = BuildTimerCurvePoints(bridge, channel);
@@ -603,10 +668,14 @@ public static class SosenSchemaMapper
         List<ParameterDescriptor> parameters)
     {
         bool thermalEnable = bridge.GetParameterInt(channel, 701) != 0;
-        double mode = Math.Round(ReadMilli(bridge, channel, 702));
-        double logic = Math.Round(ReadMilli(bridge, channel, 703));
-        double restore = Math.Round(ReadMilli(bridge, channel, 704));
-        double sensor = Math.Round(ReadMilli(bridge, channel, 705));
+        double mode = ReadMilli(bridge, channel, 702);
+        var (mMin, mMax) = SafeBounds(mode, 0, 20, fallbackSpan: 20);
+        double logic = ReadMilli(bridge, channel, 703);
+        var (lMin, lMax) = SafeBounds(logic, 0, 20, fallbackSpan: 20);
+        double restore = ReadMilli(bridge, channel, 704);
+        var (rMin, rMax) = SafeBounds(restore, 0, 20, fallbackSpan: 20);
+        double sensor = ReadMilli(bridge, channel, 705);
+        var (sMin, sMax) = SafeBounds(sensor, 0, 20, fallbackSpan: 20);
 
         double rawTempMax = ReadMilli(bridge, channel, 722);
         double rawTempMin = ReadMilli(bridge, channel, 723);
@@ -635,10 +704,10 @@ public static class SosenSchemaMapper
         parameters.AddRange(
         [
             BoolParam("thermal_enable", "Enable Thermal Protection (NTC/OTP)", "Thermal Protection", thermalEnable),
-            NumericParam("thermal_mode", "Thermal Protection Mode", "Thermal Protection", null, 0, Math.Max(20, mode), step: 1, readOnly: false, mode),
-            NumericParam("thermal_logic", "Thermal Running Logic", "Thermal Protection", null, 0, Math.Max(20, logic), step: 1, readOnly: false, logic),
-            NumericParam("thermal_restore", "Thermal Restore Mode", "Thermal Protection", null, 0, Math.Max(20, restore), step: 1, readOnly: false, restore),
-            NumericParam("thermal_sensor", "Thermal Sensor Type", "Thermal Protection", null, 0, Math.Max(20, sensor), step: 1, readOnly: false, sensor),
+            NumericParam("thermal_mode", "Thermal Protection Mode", "Thermal Protection", null, mMin, mMax, step: IntegerStepIfExact(mode, mMin), readOnly: false, mode),
+            NumericParam("thermal_logic", "Thermal Running Logic", "Thermal Protection", null, lMin, lMax, step: IntegerStepIfExact(logic, lMin), readOnly: false, logic),
+            NumericParam("thermal_restore", "Thermal Restore Mode", "Thermal Protection", null, rMin, rMax, step: IntegerStepIfExact(restore, rMin), readOnly: false, restore),
+            NumericParam("thermal_sensor", "Thermal Sensor Type", "Thermal Protection", null, sMin, sMax, step: IntegerStepIfExact(sensor, sMin), readOnly: false, sensor),
             NumericParam("thermal_fade_start_c", "Derate Start Temp", "Thermal Protection", "°C", fsMin, fsMax, step: null, readOnly: false, fadeStart),
             NumericParam("thermal_fade_mid_c", "Derate Mid Temp", "Thermal Protection", "°C", fmMin, fmMax, step: null, readOnly: false, fadeMid),
             NumericParam("thermal_fade_end_c", "Derate End Temp", "Thermal Protection", "°C", feMin, feMax, step: null, readOnly: false, fadeEnd),
@@ -663,7 +732,7 @@ public static class SosenSchemaMapper
         bool elaEnable = bridge.GetParameterInt(channel, 401) != 0;
         double elaLife = ReadMilli(bridge, channel, 403);
         var (lifeMin, lifeMax) = SafeBounds(elaLife, 0, 500, fallbackSpan: 500);
-        double elaBlinks = Math.Round(ReadMilli(bridge, channel, 404));
+        double elaBlinks = ReadMilli(bridge, channel, 404);
         var (blMin, blMax) = SafeBounds(elaBlinks, 0, 100, fallbackSpan: 100);
         double elaLow = ReadMilli(bridge, channel, 405);
         var (lowMin, lowMax) = SafeBounds(elaLow, 0, 100, fallbackSpan: 100);
@@ -678,7 +747,7 @@ public static class SosenSchemaMapper
             BoolParam("ssa_reenter_dimoff", "Re-enter SSA After Dim-Off", "SSA & ELA", ssaReenter),
             BoolParam("ela_enable", "Enable End-of-Life Alarm (ELA)", "SSA & ELA", elaEnable),
             NumericParam("ela_life_max_kh", "ELA Lifetime Threshold", "SSA & ELA", "kh", lifeMin, lifeMax, step: null, readOnly: false, elaLife),
-            NumericParam("ela_blink_times", "ELA Blink Count", "SSA & ELA", null, blMin, blMax, step: 1, readOnly: false, elaBlinks),
+            NumericParam("ela_blink_times", "ELA Blink Count", "SSA & ELA", null, blMin, blMax, step: IntegerStepIfExact(elaBlinks, blMin), readOnly: false, elaBlinks),
             NumericParam("ela_blink_low_level_pct", "ELA Blink Low Level", "SSA & ELA", "%", lowMin, lowMax, step: null, readOnly: false, elaLow),
             NumericParam("ela_blink_high_increment_pct", "ELA Blink High Increment", "SSA & ELA", "%", hiMin, hiMax, step: null, readOnly: false, elaHighInc),
             BoolParam("ela_shutdown_after_alarm", "Shutdown After ELA Triggered", "SSA & ELA", elaShutdown)
@@ -691,7 +760,7 @@ public static class SosenSchemaMapper
         List<ParameterDescriptor> parameters)
     {
         bool cloEnable = bridge.GetParameterInt(channel, 501) != 0;
-        double mileageScale = Math.Round(ReadMilli(bridge, channel, 535));
+        double mileageScale = ReadMilli(bridge, channel, 535);
         var (msMin, msMax) = SafeBounds(mileageScale, 0, 100, fallbackSpan: 100);
         IReadOnlyList<CurvePoint> cloPoints = BuildCloCurvePoints(bridge, channel);
         double maxY = Math.Max(120, cloPoints.Max(p => p.Y));
@@ -699,7 +768,7 @@ public static class SosenSchemaMapper
         parameters.AddRange(
         [
             BoolParam("clo_enable", "Enable Constant Lumen Output (CLO)", "CLO", cloEnable),
-            NumericParam("clo_mileage_scale", "CLO Elapsed Time Scale", "CLO", null, msMin, msMax, step: 1, readOnly: false, mileageScale),
+            NumericParam("clo_mileage_scale", "CLO Elapsed Time Scale", "CLO", null, msMin, msMax, step: IntegerStepIfExact(mileageScale, msMin), readOnly: false, mileageScale),
             new ParameterDescriptor(
                 Key: "clo_curve",
                 Label: "CLO Compensation Curve (kH -> %)",
@@ -720,19 +789,32 @@ public static class SosenSchemaMapper
         int channel,
         List<ParameterDescriptor> parameters)
     {
-        double startup = Math.Round(ReadMilli(bridge, channel, 1001));
-        double failure = Math.Round(ReadMilli(bridge, channel, 1002));
-        double maxLvl = Math.Round(ReadMilli(bridge, channel, 1003));
-        double minLvl = Math.Round(ReadMilli(bridge, channel, 1004));
-        double addrMode = Math.Round(ReadMilli(bridge, channel, 1008));
-        double shortAddr = Math.Round(ReadMilli(bridge, channel, 1009));
-        int rawDimCurve = bridge.GetParameterInt(channel, 1010) / 1000;
-        int dmid = bridge.GetParameterInt(channel, 1011) / 1000;
+        double startup = ReadMilli(bridge, channel, 1001);
+        double failure = ReadMilli(bridge, channel, 1002);
+        double maxLvl = ReadMilli(bridge, channel, 1003);
+        double minLvl = ReadMilli(bridge, channel, 1004);
+        double minLvlInc = ReadMilli(bridge, channel, 1005);
+        double minLvlDec = ReadMilli(bridge, channel, 1006);
+        double responseTimeLvl = ReadMilli(bridge, channel, 1007);
+        double addrMode = ReadMilli(bridge, channel, 1008);
+        double shortAddr = ReadMilli(bridge, channel, 1009);
+        int rawDimCurve = (int)Math.Round(ReadMilli(bridge, channel, 1010));
+        int dmid = (int)Math.Round(ReadMilli(bridge, channel, 1011));
         uint ddid = bridge.GetParameterU32(channel, 1012);
 
-        double ext824 = Math.Round(ReadMilli(bridge, channel, 824));
-        double ext825 = Math.Round(ReadMilli(bridge, channel, 825));
+        double ext824 = ReadLowByteMilli(bridge, channel, 824);
+        double ext825 = ReadLowByteMilli(bridge, channel, 825);
         bool ext826 = bridge.GetParameterInt(channel, 826) != 0;
+
+        var (stMin, stMax) = SafeBounds(startup, 0, 255, fallbackSpan: 255);
+        var (flMin, flMax) = SafeBounds(failure, 0, 255, fallbackSpan: 255);
+        var (mxMin, mxMax) = SafeBounds(maxLvl, 0, 255, fallbackSpan: 255);
+        var (mnMin, mnMax) = SafeBounds(minLvl, 0, 255, fallbackSpan: 255);
+        var (miMin, miMax) = SafeBounds(minLvlInc, 0, 255, fallbackSpan: 255);
+        var (mdMin, mdMax) = SafeBounds(minLvlDec, 0, 255, fallbackSpan: 255);
+        var (rtMin, rtMax) = SafeBounds(responseTimeLvl, 0, 255, fallbackSpan: 255);
+        var (amMin, amMax) = SafeBounds(addrMode, 0, 255, fallbackSpan: 255);
+        var (saMin, saMax) = SafeBounds(shortAddr, 0, 255, fallbackSpan: 255);
 
         var dimCurveOptions = new List<string>(DaliDimCurveOptions);
         string selectedDimCurve = FormatDaliDimCurveOption(rawDimCurve, dimCurveOptions);
@@ -741,17 +823,17 @@ public static class SosenSchemaMapper
             dimCurveOptions.Add(selectedDimCurve);
         }
 
-        var (e824Min, e824Max) = SafeBounds(ext824, 0, 65535, fallbackSpan: 65535);
-        var (e825Min, e825Max) = SafeBounds(ext825, 0, 65535, fallbackSpan: 65535);
-
         parameters.AddRange(
         [
-            NumericParam("dali_startup_level", "Power-On Level", "DALI", null, 0, Math.Max(255, startup), step: 1, readOnly: false, startup),
-            NumericParam("dali_failure_level", "System Failure Level", "DALI", null, 0, Math.Max(255, failure), step: 1, readOnly: false, failure),
-            NumericParam("dali_max_level", "Maximum Level", "DALI", null, 0, Math.Max(255, maxLvl), step: 1, readOnly: false, maxLvl),
-            NumericParam("dali_min_level", "Minimum Level", "DALI", null, 0, Math.Max(255, minLvl), step: 1, readOnly: false, minLvl),
-            NumericParam("dali_address_mode", "Address Mode", "DALI", null, 0, Math.Max(255, addrMode), step: 1, readOnly: false, addrMode),
-            NumericParam("dali_short_address", "Short Address (255 = Mask)", "DALI", "addr", 0, Math.Max(255, shortAddr), step: 1, readOnly: false, shortAddr),
+            NumericParam("dali_startup_level", "Power-On Level", "DALI", null, stMin, stMax, step: IntegerStepIfExact(startup, stMin), readOnly: false, startup),
+            NumericParam("dali_failure_level", "System Failure Level", "DALI", null, flMin, flMax, step: IntegerStepIfExact(failure, flMin), readOnly: false, failure),
+            NumericParam("dali_max_level", "Maximum Level", "DALI", null, mxMin, mxMax, step: IntegerStepIfExact(maxLvl, mxMin), readOnly: false, maxLvl),
+            NumericParam("dali_min_level", "Minimum Level", "DALI", null, mnMin, mnMax, step: IntegerStepIfExact(minLvl, mnMin), readOnly: false, minLvl),
+            NumericParam("dali_min_level_increasing", "Minimum Level Increasing", "DALI", null, miMin, miMax, step: IntegerStepIfExact(minLvlInc, miMin), readOnly: false, minLvlInc),
+            NumericParam("dali_min_level_decreasing", "Minimum Level Decreasing", "DALI", null, mdMin, mdMax, step: IntegerStepIfExact(minLvlDec, mdMin), readOnly: false, minLvlDec),
+            NumericParam("dali_output_response_time_level", "Output Response Time Level", "DALI", null, rtMin, rtMax, step: IntegerStepIfExact(responseTimeLvl, rtMin), readOnly: false, responseTimeLvl),
+            NumericParam("dali_address_mode", "Address Mode", "DALI", null, amMin, amMax, step: IntegerStepIfExact(addrMode, amMin), readOnly: false, addrMode),
+            NumericParam("dali_short_address", "Short Address (255 = Mask)", "DALI", "addr", saMin, saMax, step: IntegerStepIfExact(shortAddr, saMin), readOnly: false, shortAddr),
             new ParameterDescriptor(
                 Key: "dali_dim_curve",
                 Label: "DALI Dimming Curve",
@@ -766,8 +848,8 @@ public static class SosenSchemaMapper
                 DefaultValue: ParameterValue.FromEnum(selectedDimCurve)),
             ReadOnlyParam("dali_dmid", "DALI Manufacturer ID (DMID)", "DALI", dmid.ToString(CultureInfo.InvariantCulture)),
             ReadOnlyParam("dali_ddid", "DALI Device ID (DDID)", "DALI", $"0x{ddid:X8}"),
-            NumericParam("dali_extended_flag_824", "DALI Extended Param 824", "DALI", null, e824Min, e824Max, step: 1, readOnly: false, ext824),
-            NumericParam("dali_extended_flag_825", "DALI Extended Param 825", "DALI", null, e825Min, e825Max, step: 1, readOnly: false, ext825),
+            NumericParam("dali_extended_flag_824", "DALI Extended Param 824", "DALI", null, 0, 255, step: 1, readOnly: false, ext824),
+            NumericParam("dali_extended_flag_825", "DALI Extended Param 825", "DALI", null, 0, 255, step: 1, readOnly: false, ext825),
             BoolParam("dali_extended_flag_826", "DALI Extended Flag 826", "DALI", ext826)
         ]);
     }
@@ -861,7 +943,7 @@ public static class SosenSchemaMapper
 
         if (lastNonZero < 0)
         {
-            return [new CurvePoint(0, 100)];
+            return [new CurvePoint(0, 0)];
         }
 
         // Enforce non-decreasing X so WriteSafetyCoordinator curve validation never rejects vendor defaults.
@@ -958,6 +1040,8 @@ public static class SosenSchemaMapper
             SosenFieldCodec.Boolean => ParameterValue.FromBool(raw != 0),
             SosenFieldCodec.RawInt => ParameterValue.FromNumber(raw),
             SosenFieldCodec.MilliDouble => ParameterValue.FromNumber(raw / 1000.0),
+            // 824..825 SET ORs 0x0C00 into the internal word while GET exposes the low byte (0..255).
+            SosenFieldCodec.MaskedByteMilli => ParameterValue.FromNumber(((int)Math.Round(raw / 1000.0)) & 0xFF),
             _ => throw new ArgumentOutOfRangeException(nameof(binding))
         };
     }
@@ -973,6 +1057,7 @@ public static class SosenSchemaMapper
             SosenFieldCodec.Boolean => (value.BoolValue ?? false) ? 1000 : 0,
             SosenFieldCodec.RawInt => (int)Math.Round(RequireFiniteNumber(value, binding.Key)),
             SosenFieldCodec.MilliDouble => ToMilli(RequireFiniteNumber(value, binding.Key)),
+            SosenFieldCodec.MaskedByteMilli => (((int)Math.Round(RequireFiniteNumber(value, binding.Key))) & 0xFF) * 1000,
             _ => throw new ArgumentOutOfRangeException(nameof(binding))
         };
 
@@ -1009,11 +1094,33 @@ public static class SosenSchemaMapper
     private static double ReadMilli(SosenNativeBridge bridge, int channel, int paramId) =>
         bridge.GetParameterInt(channel, paramId) / 1000.0;
 
+    private static double ReadLowByteMilli(SosenNativeBridge bridge, int channel, int paramId) =>
+        ((int)Math.Round(ReadMilli(bridge, channel, paramId))) & 0xFF;
+
     private static double ReadNormalizedChannelCount(SosenNativeBridge bridge)
     {
         int raw = bridge.GetParameterInt(0, 3);
         return raw <= 0 ? 1 : Math.Max(1, Math.Round(raw / 1000.0));
     }
+
+    private static bool HasNonZeroParameterRange(SosenNativeBridge bridge, int channel, int startParamId, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (bridge.GetParameterInt(channel, startParamId + i) != 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static double? IntegerStepIfExact(double value, double min) =>
+        IsIntegral(value) && IsIntegral(min) ? 1.0 : null;
+
+    private static bool IsIntegral(double value) =>
+        double.IsFinite(value) && Math.Abs(value - Math.Round(value)) < 1e-9;
 
     private static (double Min, double Max) SafeBounds(
         double defaultValue,
@@ -1026,14 +1133,11 @@ public static class SosenSchemaMapper
             (min, max) = (max, min);
         }
 
-        if (Math.Abs(max - min) < 1e-9)
+        // Only expand degenerate 0..0 limits (seen on legacy ver=10 models); preserve fixed non-zero bounds (e.g. 700..700).
+        if (Math.Abs(min) < 1e-9 && Math.Abs(max) < 1e-9)
         {
-            min = Math.Min(min, defaultValue);
-            max = Math.Max(max, defaultValue);
-            if (Math.Abs(max - min) < 1e-9)
-            {
-                max = min + fallbackSpan;
-            }
+            min = Math.Min(0, defaultValue);
+            max = Math.Max(fallbackSpan, defaultValue);
         }
 
         if (defaultValue < min)
@@ -1251,6 +1355,7 @@ public static class SosenSchemaMapper
             int stageNum = i + 1;
             bindings.Add(new($"timer_stage_{stageNum}_level_pct", 209 + i, SosenFieldCodec.MilliDouble));
             bindings.Add(new($"timer_stage_{stageNum}_hours", 217 + i, SosenFieldCodec.MilliDouble));
+            bindings.Add(new($"timer_stage_{stageNum}_cct_k", 233 + i, SosenFieldCodec.MilliDouble));
         }
 
         return bindings;
@@ -1262,10 +1367,13 @@ public static class SosenSchemaMapper
         new("dali_failure_level", 1002, SosenFieldCodec.MilliDouble),
         new("dali_max_level", 1003, SosenFieldCodec.MilliDouble),
         new("dali_min_level", 1004, SosenFieldCodec.MilliDouble),
+        new("dali_min_level_increasing", 1005, SosenFieldCodec.MilliDouble),
+        new("dali_min_level_decreasing", 1006, SosenFieldCodec.MilliDouble),
+        new("dali_output_response_time_level", 1007, SosenFieldCodec.MilliDouble),
         new("dali_address_mode", 1008, SosenFieldCodec.MilliDouble),
         new("dali_short_address", 1009, SosenFieldCodec.MilliDouble),
-        new("dali_extended_flag_824", 824, SosenFieldCodec.MilliDouble),
-        new("dali_extended_flag_825", 825, SosenFieldCodec.MilliDouble),
+        new("dali_extended_flag_824", 824, SosenFieldCodec.MaskedByteMilli),
+        new("dali_extended_flag_825", 825, SosenFieldCodec.MaskedByteMilli),
         new("dali_extended_flag_826", 826, SosenFieldCodec.Boolean)
     ];
 }
