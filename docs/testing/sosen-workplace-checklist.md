@@ -102,17 +102,17 @@ Bu kontrol listesi, **BlackLightProgrammer** uygulamasının iş yerindeki 64-bi
 
 ---
 
-## 6. Programlayıcı Belleği (`Read Programmer` / `Write Programmer...`) ve `.ssl`/`.mdl` Dosya I/O
+## 6. Programlayıcı Belleği (`Read Programmer` / `Write Programmer...`) ve `.dbo` / `.db` / `.ssl` / `.mdl` Dosya I/O
 
 - [ ] **Programlayıcı belleği okuma/yazma:**
   - Üst çubukta `Prog Memory` yetenek rozetinin göründüğünü doğrulayın.
   - Sosen programlayıcı bağlıyken **`Read Programmer`** düğmesine tıklayın; başlığın `Baseline: Programmer (...)` olarak güncellendiğini ve parametrelerin dolduğunu doğrulayın.
   - Küçük, güvenli bir parametre değişikliği yapıp **`Write Programmer...`** → `Write Diff Dialog` → **`Confirm Write`** ile programlayıcı belleğine yazın ve otomatik readback sonucunu kontrol edin.
-- [ ] **`.ssl` / `.mdl` dışa ve içe aktarma:**
-  - **`Export File...`** düğmesine tıklayıp yapılandırmayı geçici bir `.ssl` (veya `.mdl`) dosyasına kaydedin.
+- [ ] **`.dbo` / `.db` / `.ssl` / `.mdl` dışa ve içe aktarma:**
+  - **`Export File...`** düğmesine tıklayıp yapılandırmayı geçici bir `.dbo` (veya `.db` / `.ssl` / `.mdl`) dosyasına kaydedin.
   - **`Reset Defaults`** ile editör değerlerini fabrika varsayılanına sıfırlayın.
-  - **`Import File...`** ile az önce kaydettiğiniz `.ssl`/`.mdl` dosyasını seçin; başlığın `Baseline: File (...)` olarak değiştiğini ve dışa aktarılan parametrelerin birebir geri yüklendiğini doğrulayın.
-  - Orijinal `SosenProgrammerV2` içinde üretilmiş mevcut bir `.ssl` ve `.mdl` dosyasını da **`Import File...`** ile açarak uyumluluğu doğrulayın.
+  - **`Import File...`** ile az önce kaydettiğiniz `.dbo` dosyasını seçin; başlığın `Baseline: File (...)` olarak değiştiğini ve dışa aktarılan parametrelerin birebir geri yüklendiğini doğrulayın.
+  - Orijinal `SosenProgrammerV2` içinde üretilmiş mevcut bir `.dbo` (veya `.db` / `.ssl` / `.mdl`) dosyasını da **`Import File...`** ile doğrudan *Vendor Files* filtresinden açarak uyumluluğu doğrulayın.
 
 ---
 

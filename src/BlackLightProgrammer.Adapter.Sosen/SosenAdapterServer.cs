@@ -60,7 +60,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         SupportsVendorFileImport: true,
         SupportsVendorFileExport: true,
         SupportsRawCapture: true,
-        VendorFileExtensions: [".ssl", ".mdl"]);
+        VendorFileExtensions: [".dbo", ".db", ".ssl", ".mdl"]);
 
     private readonly JsonRpcLineChannel _channel;
     private readonly SosenNativeBridge _bridge;

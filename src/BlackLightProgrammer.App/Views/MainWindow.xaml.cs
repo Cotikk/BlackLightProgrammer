@@ -1,5 +1,9 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
 using System.Windows;
+using System.Windows.Interop;
 using BlackLightProgrammer.App.Services;
 using BlackLightProgrammer.App.ViewModels;
 using Microsoft.Win32;
@@ -83,9 +87,144 @@ public partial class MainWindow : Window
 
         _viewModel.CopyTextToClipboardHandler = text =>
         {
-            Clipboard.SetText(text);
+            var hwnd = new WindowInteropHelper(this).Handle;
+            SetClipboardTextReliably(text, hwnd);
         };
     }
+
+    internal static void SetClipboardTextReliably(string text, IntPtr ownerHwnd = default)
+    {
+        var safeText = text ?? string.Empty;
+        COMException? lastComException = null;
+
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                Clipboard.SetDataObject(safeText, copy: true);
+                return;
+            }
+            catch (COMException ex)
+            {
+                lastComException = ex;
+                Thread.Sleep(25);
+            }
+        }
+
+        if (TrySetClipboardTextWin32(safeText, ownerHwnd) ||
+            (ownerHwnd != IntPtr.Zero && TrySetClipboardTextWin32(safeText, IntPtr.Zero)))
+        {
+            return;
+        }
+
+        if (lastComException is not null)
+        {
+            throw lastComException;
+        }
+
+        throw new ExternalException("Failed to open Windows clipboard.", unchecked((int)0x800401D0));
+    }
+
+    internal static bool TrySetClipboardTextWin32(string text, IntPtr ownerHwnd)
+    {
+        const uint gmemMoveable = 0x0002;
+        const uint cfUnicodeText = 13;
+
+        var opened = false;
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            if (OpenClipboard(ownerHwnd))
+            {
+                opened = true;
+                break;
+            }
+
+            Thread.Sleep(25);
+        }
+
+        if (!opened)
+        {
+            return false;
+        }
+
+        var hGlobal = IntPtr.Zero;
+        try
+        {
+            if (!EmptyClipboard())
+            {
+                return false;
+            }
+
+            if (text.Length == 0)
+            {
+                return true;
+            }
+
+            var bytes = Encoding.Unicode.GetBytes(text + "\0");
+            hGlobal = GlobalAlloc(gmemMoveable, (UIntPtr)bytes.Length);
+            if (hGlobal == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            var lockedPtr = GlobalLock(hGlobal);
+            if (lockedPtr == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            try
+            {
+                Marshal.Copy(bytes, 0, lockedPtr, bytes.Length);
+            }
+            finally
+            {
+                GlobalUnlock(hGlobal);
+            }
+
+            if (SetClipboardData(cfUnicodeText, hGlobal) == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            // Clipboard owns hGlobal once SetClipboardData succeeds.
+            hGlobal = IntPtr.Zero;
+            return true;
+        }
+        finally
+        {
+            if (hGlobal != IntPtr.Zero)
+            {
+                GlobalFree(hGlobal);
+            }
+
+            CloseClipboard();
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool OpenClipboard(IntPtr hWndNewOwner);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool CloseClipboard();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool EmptyClipboard();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetClipboardData(uint uFormat, IntPtr hMem);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GlobalFree(IntPtr hMem);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GlobalLock(IntPtr hMem);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalUnlock(IntPtr hMem);
 
     private async void OnWindowLoaded(object sender, RoutedEventArgs e)
     {

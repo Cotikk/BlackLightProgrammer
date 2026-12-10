@@ -678,7 +678,7 @@ public sealed class SosenNativeBridge : IDisposable
             string ext = Path.GetExtension(fullPath);
             if (string.IsNullOrEmpty(ext) || !IsAsciiPath(ext))
             {
-                ext = ".ssl";
+                ext = ".dbo";
             }
 
             string tempAsciiPath = Path.Combine(tempDir, $"blp_sosen_{Guid.NewGuid():N}{ext}");

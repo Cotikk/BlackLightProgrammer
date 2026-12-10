@@ -84,6 +84,13 @@ public sealed partial class ParameterItemViewModel : ObservableObject
 
     public bool IsReadOnly => Descriptor.ReadOnly || Descriptor.Kind == ParameterKind.ReadOnly;
 
+    public bool IsNumericOutOfRange =>
+        !HasNumericParseError &&
+        Descriptor.Kind == ParameterKind.Numeric &&
+        double.IsFinite(NumberValue) &&
+        ((Descriptor.Min.HasValue && NumberValue < Descriptor.Min.Value - 1e-9) ||
+         (Descriptor.Max.HasValue && NumberValue > Descriptor.Max.Value + 1e-9));
+
     public IReadOnlyList<string> EnumOptions => Descriptor.EnumOptions ?? Array.Empty<string>();
 
     public bool HasNumericRange =>
@@ -181,12 +188,14 @@ public sealed partial class ParameterItemViewModel : ObservableObject
         }
 
         RefreshModifiedState();
+        OnPropertyChanged(nameof(IsNumericOutOfRange));
     }
 
     public void SetBaseline(ParameterValue baseline)
     {
         _baselineValue = baseline ?? throw new ArgumentNullException(nameof(baseline));
         RefreshModifiedState();
+        OnPropertyChanged(nameof(IsNumericOutOfRange));
     }
 
     public ParameterValue ToParameterValue()
@@ -309,6 +318,7 @@ public sealed partial class ParameterItemViewModel : ObservableObject
             }
         }
 
+        OnPropertyChanged(nameof(IsNumericOutOfRange));
         NotifyValueEdited();
     }
 
@@ -337,6 +347,7 @@ public sealed partial class ParameterItemViewModel : ObservableObject
             HasNumericParseError = true;
         }
 
+        OnPropertyChanged(nameof(IsNumericOutOfRange));
         NotifyValueEdited();
     }
 

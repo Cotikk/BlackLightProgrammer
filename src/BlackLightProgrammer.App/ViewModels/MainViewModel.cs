@@ -594,6 +594,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        var proposedSnapshot = ParameterEditor.BuildProposedSnapshot();
+        var preflight = _writeSafetyCoordinator.BuildPreflight(
+            ParameterEditor.Schema,
+            proposedSnapshot,
+            ParameterEditor.LiveReadBaseline);
+        if (!preflight.IsValid)
+        {
+            StatusText = AppStrings.Format(
+                "Str_StatusExportInvalidValuesFormat",
+                string.Join("; ", preflight.ValidationIssues.Select(i => i.Message)));
+            return;
+        }
+
         var extensions = DeviceBar.ActiveCapabilities?.VendorFileExtensions ?? Array.Empty<string>();
         var suggestedName = ParameterEditor.Schema.ModelId;
         var path = PickExportFilePathHandler?.Invoke(extensions, suggestedName);
@@ -604,8 +617,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         await ExecuteSafeAsync(async () =>
         {
-            var snapshot = ParameterEditor.BuildProposedSnapshot();
-            await _activeHost.ExportVendorFileAsync(path, snapshot);
+            await _activeHost.ExportVendorFileAsync(path, proposedSnapshot);
             StatusText = AppStrings.Format("Str_StatusExportOkFormat", Path.GetFileName(path));
         });
     }

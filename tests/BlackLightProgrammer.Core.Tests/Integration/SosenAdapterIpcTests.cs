@@ -127,6 +127,8 @@ public sealed class SosenAdapterIpcTests
             Assert.True(caps.SupportsVendorFileImport);
             Assert.True(caps.SupportsVendorFileExport);
             Assert.True(caps.SupportsRawCapture);
+            Assert.Equal(".dbo", caps.VendorFileExtensions[0]);
+            Assert.Contains(".db", caps.VendorFileExtensions);
             Assert.Contains(".ssl", caps.VendorFileExtensions);
             Assert.Contains(".mdl", caps.VendorFileExtensions);
 
@@ -235,14 +237,14 @@ public sealed class SosenAdapterIpcTests
             DriverSnapshot dryProgrammerReadback = await host.ReadProgrammerAsync(schema.ModelId);
             Assert.Equal(targetMa, dryProgrammerReadback.Values["output_current_ma"].NumberValue);
 
-            // Vendor file export & import round-trip across x64 <-> x86 IPC.
-            string tempSsl = Path.Combine(Path.GetTempPath(), $"blp-sosen-ipc-{Guid.NewGuid():N}.ssl");
+            // Vendor file export & import round-trip (.dbo) across x64 <-> x86 IPC.
+            string tempDbo = Path.Combine(Path.GetTempPath(), $"blp-sosen-ipc-{Guid.NewGuid():N}.dbo");
             try
             {
-                await host.ExportVendorFileAsync(tempSsl, proposedSnapshot);
-                Assert.True(File.Exists(tempSsl));
+                await host.ExportVendorFileAsync(tempDbo, proposedSnapshot);
+                Assert.True(File.Exists(tempDbo));
 
-                VendorFileData imported = await host.ImportVendorFileAsync(tempSsl);
+                VendorFileData imported = await host.ImportVendorFileAsync(tempDbo);
                 Assert.Equal("sosen", imported.BrandId);
                 Assert.Equal(schema.ModelId, imported.ModelId);
                 Assert.Equal(targetMa, imported.Snapshot.Values["output_current_ma"].NumberValue);
@@ -253,9 +255,9 @@ public sealed class SosenAdapterIpcTests
             }
             finally
             {
-                if (File.Exists(tempSsl))
+                if (File.Exists(tempDbo))
                 {
-                    File.Delete(tempSsl);
+                    File.Delete(tempDbo);
                 }
             }
 

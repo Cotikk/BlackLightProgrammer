@@ -55,6 +55,10 @@
                                         <Setter Property="BorderBrush" Value="#DC2626" />
                                         <Setter Property="Background" Value="#FEF2F2" />
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsNumericOutOfRange}" Value="True">
+                                        <Setter Property="BorderBrush" Value="#DC2626" />
+                                        <Setter Property="Background" Value="#FEF2F2" />
+                                    </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </TextBox.Style>
