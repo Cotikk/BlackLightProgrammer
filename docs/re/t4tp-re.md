@@ -2,7 +2,7 @@
 
 **Tarih:** 2026-12-10  
 **Hedef Dizin (Salt-Okunur):** `T4TP/` (`V4.6.7.331.txt`)  
-**Durum:** İlk statik REA keşfi tamamlandı; uygulama koduna (`src/` / `tests/`) dokunulmadı.  
+**Durum:** Derin REA keşfi tamamlandı (`OnPremise` + `Tuner4TRONIC 4.msi` + `ProgrammingAPI.dll` + `T4TProgrammingAPI.chm` + `onprem-runner.dll`); uygulama koduna (`src/` / `tests/`) dokunulmadı.  
 
 ---
 
@@ -20,6 +20,10 @@ Inventronics Tuner4TRONIC 4 (`T4TP/`) paketi iki net katmandan oluşuyor:
 | `T4TP/ISSetupPrerequisites/OnPremise/ddstoreapi/DDStoreApi.dll` | `60,928` B · `.NET 8.0` `AnyCPU` `IL-only` (`v1.12.0.0`) | `e4513b0bb3e13eeef79491542beb34ee8af24e2463cca3c8b0b2706e24590a96` | `ev_2a6b699fe84fe132733c50828515b8470d1ea6ca02ed57859b819720b20de724`, `ev_570e5639761e758597c969e2683f26a988d3c31c866a6407bfbf087dc8c32711` |
 | `T4TP/ISSetupPrerequisites/OnPremise/data/ddstoredatabase.db` | `344,064` B · Şifresiz SQLite 3 (`UTF-8`) | `03d7d9de078a961f3de7eb69dd00fc1d9154d8be56a9ee38abf4fc8f5e71f8db` | `ev_6b3d3b10adf796321abaf83cae527f65aa900e9e66d7baca4b15253f61442045`, `ev_4e2ed2ca0075f3cfc5433cedee6c0948f9f653dd9730fe451ad3124bbf7ebde2` |
 | `T4TP/T4T Install.exe` | `193,908,968` B · PE32 (`x86`) InstallShield bootstrapper | `e330e8407542097d0ab17126f9d4a865ded9c88b033ee5e6a5cadb3bd4199a9c` | `ev_5fd8fd5178e25d2c16707cb30ee6ee612590d6400c0e614b891aaa35623ee832` |
+| `Tuner4TRONIC 4.msi` *(Stream `#16` içinden çıkarıldı)* | `23,606,272` B · MSI / OLE2 (`d0cf11e0a1b11ae1`) | — *(geçici scratch açımı)* | — |
+| `ProgrammingAPI.dll` *(MSI içinden)* | `46,592` B · `.NET Standard 2.0` `x86` `32-bit-required` `IL-only` (`v4.6.7.331`) | `d083d86dc75256300a5f823fabc8a2864ec4077872a2a81d8582bee63f0a1e1c` | `ev_e84eb31a0f8de3af072388541035632e7d2bb572ca893491a9641824dad36b6f`, `ev_b7b3654ed2faaf3e05eb99c1786bf3b2f16c9967943c5b0283686cb98068aee2`, `ev_f77962e2a0f1f4cada2752ec20a682c5cb34e1d055316b420d791ca9232f9a54`, `ev_69811b8c02bcc5542a56d2589e1656795b5bbfeddd37c05f434e50eb9f267816` |
+| `T4T-cmd.dll` *(MSI içinden)* | `406,016` B · `.NET 8.0` `x86` `32-bit-required` `IL-only` (`v4.6.7.331`) | `b5326fc5e3c9fc5cba96862204256edfddf3878b44a2e9bc5aec00c0ec5dd582` | `ev_4e84bf5b1be15060dec5355344148c800f458b737b934b3809f8b8d2682cebda`, `ev_791088d1425395c8d9264e43de390707203182b5958256079ecc2633f6d7e31b` |
+| `onprem-runner.dll` *(MSI içinden)* | `9,728` B · Managed PE/CLI (`onprem_runner.ServiceRunner`) | — *(MSI staging içinden REA tarandı)* | `ev_c9ccbb82ac5fbe00b448ee9119b17f815186e2011c9a2f865f66cab573c741d8` |
 
 ### OnPremise Sürüm Dosyaları
 - `T4TP/ISSetupPrerequisites/OnPremise/VERSION`:
@@ -69,6 +73,20 @@ Kullanıcı daha önce web portalından mA ayarlayıp `.osrtup` dosyasını indi
      - `FamilyController` (`GenerateFamilyProdFile`, `CheckFamilyProgramming`).
 - `t4tapi` `#US` sabitleri (REA `ev_55b9a734...` / `inspect_analysis_view`): varsayılan iç URL `http://localhost:5006`, yapılandırma anahtarları `VARIANT`, `db_connection_string`, `LuminarieProductionV4.xml`, `ConfigLock not supportet mapping type`.
 
+### 2.5 `onprem-runner.dll` Resmi Yerel Başlatma Komutları (`onprem=True`)
+`Tuner4TRONIC 4.msi` içindeki `onprem-runner.dll` (REA `ev_c9ccbb82...`) incelendiğinde, yerel arka uç servislerinin harici IIS veya veritabanı olmadan doğrudan şu argümanlarla ayağa kaldırıldığı doğrulandı:
+
+| Servis / İkili | Başlatma Argümanı & Port |
+| --- | --- |
+| `t4tapi\t4tapi.dll` | `--server.urls=http://localhost:5001/ onprem=True` |
+| `ddstoreapi\DDStoreApi.dll` | `--server.urls=http://localhost:5002/ onprem=True` |
+| `ledmodulestoreapi\LedModuleStoreApi.dll` | `--urls=http://localhost:5003/ onprem=True` |
+| `ddf2ffconverter\python.exe` | `ddf2ffconverter\ddf2ffconverter\application.py localhost 5005` |
+| `t4ttranslation\T4TTranslationService.dll` | `--urls=http://localhost:5006/ onprem=True` |
+| `t4tfe\t4tfe-local.exe` | *(T4T'nin yerel web ön yüzü — `BlackLightProgrammer.App` kendi WPF arayüzünü kullandığı için başlatılması gerekmiyor)* |
+
+- `Startup.ConfigureServices` & `ProductionFileGeneratorService..ctor` (14 DI bağımlılığı; REA `ev_55b9a734...`, `ev_43df5c4d...`) bulgusu: `onprem=True` parametresi servisleri EF Core `InMemory` + yerel `ddstoredatabase.db` SQLite moduna geçirir; ayrıca harici SQL/PostgreSQL sunucusu gerektirmez.
+
 ---
 
 ## 3. Donanım Programlama & Okuma Motoru (`T4T Install.exe` + `T4T-CMD`)
@@ -82,7 +100,13 @@ Kullanıcı daha önce web portalından mA ayarlayıp `.osrtup` dosyasını indi
   - `[10]` `off=118850075` (`53,634,557` B): `{41F87B71-...}.windowsdesktop-runtime-8.0.12-win-x86.exe` (**`.NET 8 x86` masaüstü runtime** — `T4T-CMD`/`ProgrammingAPI.dll` hedef mimarisi için güçlü gösterge)
   - `[12]` `off=172485601` (`1,100,853` B): `{7B39C626-...}.setup.exe` (FEIG CPR sürücüsü — ayrıca `ISSetupPrerequisites\{7B39C626-...}` altında `feusbio.sys`/`feusbio_x64.sys` açık halde duruyor)
   - **`[16]` `off=173604712` (`20,290,355` B): `Tuner4TRONIC 4.msi`** (asıl programlama ikililerini taşır)
-- **Kurulumsuz Açma Stratejisi:** Bootstrapper binary içinde UTF-16LE `extract_all` desteği doğrulanmıştır; Faz 2'de `T4T Install.exe /extract_all:<temp>` + `msiexec /a "Tuner4TRONIC 4.msi" /qb TARGETDIR=<staging>` ile ana sisteme kurulum yapmadan doğrudan `vendors/t4tp/` altına çıkarılabilir.
+- **Kurulumsuz Açma Stratejisi (UAC / Yönetici Yetkisi Olmadan Doğrulandı):**
+  - Bootstrapper (`T4T Install.exe /extract_all`) UAC manifesti gerektirdiği için doğrudan başlatılamaz.
+  - Bunun yerine `ISSetupStream` akışı doğrudan Python/C# ile çözülüp açılabilir (**doğrulanmış şifre çözme formülü**):
+    - `SEED = [0xEC, 0xCA, 0x79, 0xF8]`
+    - `k[i] = filename_ascii[i] ^ SEED[i % 4]`
+    - Her bayt için `(((b >> 4) | (b << 4)) & 0xFF) ^ k[i % len(k)]`, ardından `zlib.decompress` → `Tuner4TRONIC 4.msi` (`23,606,272` B, `d0cf11e0a1b11ae1`).
+  - Ardından `msiexec /a "Tuner4TRONIC 4.msi" /qn TARGETDIR="<staging>"` komutu **`ExitCode = 0`** ile Windows'a hiçbir kurulum veya kayıt defteri değişikliği yapmadan tüm dosyaları `vendors/t4tp/` altına çıkarır.
 
 ### 3.2 `User_Manual_T4T-CMD_4.pdf` & `ProgrammingAPI.dll` Bulguları
 Kılavuza (05/2024, `T4T-CMD 4.2.1.0` / `ProgrammingAPI.dll 4.2.1.0`) göre kurulu dizinde şu bileşenler yer alır:
@@ -124,16 +148,26 @@ Kılavuza (05/2024, `T4T-CMD 4.2.1.0` / `ProgrammingAPI.dll 4.2.1.0`) göre kuru
 | `3000`–`3001` | `NFCDifferentEcgsInTheBox` / `UnlockPasswordNotMatchingEcgs` | Kutu programlamada farklı modeller veya farklı kilit şifreleri |
 | `4000`–`4002` | `NoUpdatesAvailable` / `UpdateAvailable` / `UpdateCheckError` | Güncelleme denetimi sonuçları |
 
+### 3.4 `Tuner4TRONIC 4.msi` İçeriği & `ProgrammingAPI.dll` Yüzeyi
+- **Tüm donanım ikilileri `x86` (`0x014c`) mimarisindedir:** `T4T-CMD.exe`, `T4Tproduction.exe`, `ProgrammingAPI.dll`, `DaliHw.dll`, `NfcHw.dll`, `OTProgrammerHw.dll`, `OneToTenHWS.dll`, `ProgrammingEngines.dll`, `ReadbackEngines.dll`, `fedm.dll` (+ `fedm-funit.dll`, `fedm-service.dll`), `feusb.dll`, `fecom.dll`, `feble.dll`, `HidSharp.dll` (DALI Magic USB HID).
+- **`.NET 8.0` x86 Runtime Hedefi:** `T4T-cmd.runtimeconfig.json` `net8.0` + `Microsoft.WindowsDesktop.App 8.0.0` kullanır.
+- **`ProgrammingAPI.dll` Doğrudan In-Process API Yüzeyi (`v4.6.7.331`, `.NET Standard 2.0`, `94` metot, `5` event + `T4TProgrammingAPI.chm` `127` TOC başlığı):**
+  - Ana metotlar: `LoadProductionFile`, `GetInterfaceList`, `GetInterfaceBasedOnDeviceId`, `ReadDriverInfo`, `QueryDeviceInfo`, `Program` / `ProgramAsync` / `ProgramBlocking`, `EcgReadback` / `EcgReadbackAsync` / `EcgReadbackBlocking`, `Abort`, `SetCloudEnable(false)`, `ConfigureFamilyProgramming`, `GenerateDaliCommandStreamAsCSV`.
+  - Eventler / veri modelleri: `ParameterStatusEventArgs`, `DeviceInfoReceivedEventArgs`, `DriverInfo`, `ECGInfo`, `LuminaireConfigurationInfo`, `ApplicationConstants.ReturnCode` & `ProgInterfaceType`.
+- **Faz 2 Mimari Karar Önerisi (`BlackLightProgrammer.Adapter.T4TP`):**
+  - **`net8.0`, `win-x86` self-contained izole çocuk süreç** (`Adapter.Sosen` ile aynı JSON-RPC 2.0 mimarisi):
+    - **Donanım katmanı:** Doğrudan `ProgrammingAPI.dll` in-process çağrısı (canlı yüzde ilerleme eventleri, `Abort()`, `SetCloudEnable(false)`, `T4T-CMD` çıkış kodu uyumluluğu).
+    - **Çevrimdışı dosya üretme/düzenleme katmanı:** `vendors/t4tp/onprem/` altında `ddstoredatabase.db` + `data/fea/*.fea` üzerinden anlık katalog/şema yükleme; `.osrtup` üretimi ve `.osrtup` / `.osrtur` içe aktarma için `t4tapi` (`onprem=True`) + `ddstoreapi` + (raw readback için) `ddf2ffconverter`.
+
 ---
 
-## 4. Faz 2 Uygulama Planı Öncesi Açık Kalan Noktalar (Bilinmeyenler)
+## 4. Faz 2 Uygulama Planı Öncesi Durum Özeti
 
-1. **`Tuner4TRONIC 4.msi` İçeriğinin Çıkarılması & REA Analizi:**
-   - Faz 2 başlangıcında `T4T Install.exe /extract_all` + `msiexec /a` ile geçici bir dizine açılıp `ProgrammingAPI.dll` ve `T4T-CMD.exe` üzerinde `inspect_managed_artifact` / `inspect_managed_members` çalıştırılacak.
-   - `Adapter.T4TP` içinde doğrudan `ProgrammingAPI.dll` API çağrısı mı yoksa `T4T-CMD.exe` alt süreci sarmalamanın mı daha kararlı (ve `.NET 8 win-x86` mi `win-x64` mü) olduğu burada netleşecek.
-2. **`T4TProgrammingAPI.chm` Konuları:**
-   - Kılavuz içindeki API referans sayfaları Python/CHM ayrıştırıcı ile çıkarılıp `ProgrammingAPI.dll` metot imzalarıyla eşleştirilecek.
-3. **`t4tapi.dll` + `ddf2ffconverter` Çevrimdışı Çalıştırma Yolu:**
-   - `t4tapi` servislerini yerel Kestrel loopback olmadan doğrudan `ServiceProvider` / in-process çağırmanın mümkün olup olmadığı ve `DDStoreApi` / `ddf2ffconverter` bağımlılıklarının sadece `data/fea/*.fea` + `.xml` + `ProductionFileGeneratorService` ile sadeleştirilip sadeleştirilemeyeceği doğrulanacak.
-4. **Canlı İşyeri Donanımı Doğrulaması:**
-   - Gerçek `.osrtup` üretimi + DALI Magic / FEIG NFC / OT Programmer üzerinden `.osrtur` okuma ve doğrulamalı yazma testleri yapılacak.
+**Tamamlanan / Kesinleşen Maddeler:**
+- `Tuner4TRONIC 4.msi` UAC/kurulumsuz çıkarım formülü ve `msiexec /a` adımı doğrulandı.
+- Tüm donanım DLL'lerinin `win-x86` (`.NET 8`) olduğu, `ProgrammingAPI.dll` ve `T4TProgrammingAPI.chm` yüzeyi doğrulandı.
+- `onprem-runner.dll` üzerinden yerel sıfır-veritabanı servis portları/argümanları (`onprem=True`) doğrulandı.
+
+**Faz 2 Başlangıcına Kalan 2 Kısa Teknik Adım:**
+1. **`t4tapi` Başlatma Modeli Seçimi & Benchmark:** `t4tapi` katmanının `TestServer`/in-process DI ile mi yoksa dinamik loopback portlu `onprem=True` süreçleriyle mi eski HP PC'de daha düşük RAM ve hızlı açılış sağladığının ölçülmesi.
+2. **Canlı İşyeri Donanımı Doğrulaması:** Gerçek `.osrtup` üretimi + DALI Magic / FEIG NFC / OT Programmer üzerinden `.osrtur` okuma ve doğrulamalı yazma testlerinin yapılması.
