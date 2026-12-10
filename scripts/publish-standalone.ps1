@@ -1,0 +1,163 @@
+[CmdletBinding()]
+param(
+    [string]$Configuration = 'Release',
+    [string]$OutputDir
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+
+function Resolve-NormalizedPath {
+    param(
+        [Parameter(Mandatory = $true)][string]$PathValue,
+        [Parameter(Mandatory = $true)][string]$BaseDir
+    )
+
+    if ([System.IO.Path]::IsPathRooted($PathValue)) {
+        return [System.IO.Path]::GetFullPath($PathValue).TrimEnd('\', '/')
+    }
+
+    return [System.IO.Path]::GetFullPath((Join-Path $BaseDir $PathValue)).TrimEnd('\', '/')
+}
+
+function Test-PathOverlap {
+    param(
+        [Parameter(Mandatory = $true)][string]$PathA,
+        [Parameter(Mandatory = $true)][string]$PathB
+    )
+
+    $normA = $PathA.TrimEnd('\', '/')
+    $normB = $PathB.TrimEnd('\', '/')
+
+    if ($normA.Equals($normB, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+    }
+
+    $prefixA = $normA + [System.IO.Path]::DirectorySeparatorChar
+    $prefixB = $normB + [System.IO.Path]::DirectorySeparatorChar
+
+    return $normA.StartsWith($prefixB, [System.StringComparison]::OrdinalIgnoreCase) -or
+           $normB.StartsWith($prefixA, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+$resolvedOutput = if ([string]::IsNullOrWhiteSpace($OutputDir)) {
+    [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'dist\BlackLightProgrammer')).TrimEnd('\', '/')
+} else {
+    Resolve-NormalizedPath -PathValue $OutputDir -BaseDir (Get-Location).Path
+}
+
+$normalizedRepoRoot = $repoRoot.TrimEnd('\', '/')
+if ($resolvedOutput.Equals($normalizedRepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    [Console]::Error.WriteLine("ERROR: OutputDir cannot be the repository root: '$resolvedOutput'")
+    exit 1
+}
+
+$repoPrefix = $normalizedRepoRoot + [System.IO.Path]::DirectorySeparatorChar
+if ($normalizedRepoRoot.StartsWith($resolvedOutput + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+    [Console]::Error.WriteLine("ERROR: OutputDir cannot be an ancestor of the repository root: '$resolvedOutput'")
+    exit 1
+}
+
+$protectedDirs = @(
+    (Join-Path $normalizedRepoRoot 'SosenProgrammerV2_V02.261104'),
+    (Join-Path $normalizedRepoRoot 'T4TP'),
+    (Join-Path $normalizedRepoRoot 'Inventronics-Multi-Programmer-Setup-1-1'),
+    (Join-Path $normalizedRepoRoot 'src'),
+    (Join-Path $normalizedRepoRoot 'tests'),
+    (Join-Path $normalizedRepoRoot 'scripts'),
+    (Join-Path $normalizedRepoRoot '.git')
+)
+
+foreach ($protectedDir in $protectedDirs) {
+    if (Test-PathOverlap -PathA $resolvedOutput -PathB $protectedDir) {
+        [Console]::Error.WriteLine("ERROR: OutputDir '$resolvedOutput' overlaps protected directory '$protectedDir'.")
+        exit 1
+    }
+}
+
+# Ensure .NET x64 and x86 tools/runtimes from user-local install are discoverable if present.
+$localDotnet = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet'
+if ((Test-Path -LiteralPath $localDotnet -PathType Container) -and
+    ($env:PATH -notlike "*$localDotnet*")) {
+    $env:PATH = "$localDotnet;$env:PATH"
+}
+
+$localDotnetX86 = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet-x86'
+if ([string]::IsNullOrWhiteSpace($env:DOTNET_ROOT_X86) -and
+    (Test-Path -LiteralPath $localDotnetX86 -PathType Container)) {
+    $env:DOTNET_ROOT_X86 = $localDotnetX86
+}
+
+if (Test-Path -LiteralPath $resolvedOutput) {
+    Write-Output "Cleaning existing output directory '$resolvedOutput'..."
+    Remove-Item -LiteralPath $resolvedOutput -Recurse -Force
+}
+
+[void][System.IO.Directory]::CreateDirectory($resolvedOutput)
+
+$appProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.App\BlackLightProgrammer.App.csproj'
+$sosenProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.Sosen\BlackLightProgrammer.Adapter.Sosen.csproj'
+$mockProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.Mock\BlackLightProgrammer.Adapter.Mock.csproj'
+
+$sosenOutput = Join-Path $resolvedOutput 'adapters\sosen'
+$mockOutput = Join-Path $resolvedOutput 'adapters\mock'
+$sosenVendorOutput = Join-Path $resolvedOutput 'vendors\sosen'
+
+Write-Output "Publishing BlackLightProgrammer.App ($Configuration, win-x64, self-contained)..."
+dotnet publish $appProject -c $Configuration -r win-x64 --self-contained true -o $resolvedOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.App (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
+Write-Output "Publishing BlackLightProgrammer.Adapter.Sosen ($Configuration, win-x86, self-contained)..."
+dotnet publish $sosenProject -c $Configuration -r win-x86 --self-contained true -o $sosenOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.Sosen (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
+Write-Output "Publishing BlackLightProgrammer.Adapter.Mock ($Configuration, win-x64, self-contained)..."
+dotnet publish $mockProject -c $Configuration -r win-x64 --self-contained true -o $mockOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.Mock (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
+$stageScript = Join-Path $normalizedRepoRoot 'scripts\stage-sosen-vendor.ps1'
+if (-not (Test-Path -LiteralPath $stageScript -PathType Leaf)) {
+    [Console]::Error.WriteLine("ERROR: Vendor staging script not found: '$stageScript'")
+    exit 1
+}
+
+Write-Output "Staging Sosen vendor runtime into '$sosenVendorOutput'..."
+$global:LASTEXITCODE = 0
+& $stageScript -TargetDir $sosenVendorOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: stage-sosen-vendor.ps1 failed (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
+$requiredOutputs = @(
+    'BlackLightProgrammer.App.exe',
+    'coreclr.dll',
+    'adapters\sosen\BlackLightProgrammer.Adapter.Sosen.exe',
+    'adapters\sosen\coreclr.dll',
+    'adapters\mock\BlackLightProgrammer.Adapter.Mock.exe',
+    'adapters\mock\coreclr.dll',
+    'vendors\sosen\Programmer3.dll',
+    'vendors\sosen\Config\CfgFeig.ini',
+    'vendors\sosen\DllExport\DBase\DBase_N1.db'
+)
+
+foreach ($relPath in $requiredOutputs) {
+    $fullPath = Join-Path $resolvedOutput $relPath
+    if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
+        [Console]::Error.WriteLine("ERROR: Post-publish verification failed; missing expected file '$fullPath'.")
+        exit 1
+    }
+}
+
+Write-Output "Standalone publish succeeded: '$resolvedOutput'"

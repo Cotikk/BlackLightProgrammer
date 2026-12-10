@@ -5,6 +5,9 @@ namespace BlackLightProgrammer.App.Services;
 
 public sealed class AdapterRegistry : IAsyncDisposable
 {
+    private static readonly TimeSpan DefaultRpcTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan SosenRpcTimeout = TimeSpan.FromSeconds(90);
+
     private readonly TransportLeaseManager _leaseManager;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly Dictionary<string, AdapterLaunchSpec> _specs = new(StringComparer.OrdinalIgnoreCase);
@@ -18,6 +21,7 @@ public sealed class AdapterRegistry : IAsyncDisposable
 
         if (registerBuiltInAdapters)
         {
+            Register(CreateSosenAdapterSpec());
             Register(CreateMockAdapterSpec());
         }
     }
@@ -91,7 +95,8 @@ public sealed class AdapterRegistry : IAsyncDisposable
             {
                 if (!_hosts.TryGetValue(brandId, out host))
                 {
-                    host = new AdapterProcessHost(spec, _leaseManager);
+                    var timeout = ResolveRpcTimeout(spec.BrandId);
+                    host = new AdapterProcessHost(spec, _leaseManager, timeout);
                     _hosts[brandId] = host;
                 }
             }
@@ -148,6 +153,83 @@ public sealed class AdapterRegistry : IAsyncDisposable
         _lifecycleLock.Dispose();
     }
 
+    public static AdapterLaunchSpec CreateSosenAdapterSpec()
+    {
+        var baseDir = AppContext.BaseDirectory;
+        var vendorRoot = ResolveSosenVendorRoot(baseDir);
+
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["SOSEN_VENDOR_ROOT"] = vendorRoot
+        };
+
+        var x86Root = ResolveX86DotnetRoot();
+        if (!string.IsNullOrWhiteSpace(x86Root))
+        {
+            environment["DOTNET_ROOT_X86"] = x86Root;
+            environment["DOTNET_ROOT(x86)"] = x86Root;
+        }
+
+        // Prefer win-x86 apphost .exe over .dll fallback so 64-bit dotnet.exe is never used for 32-bit Programmer3.dll.
+        var standaloneCandidates = new[]
+        {
+            Path.Combine(baseDir, "adapters", "sosen", "BlackLightProgrammer.Adapter.Sosen.exe"),
+            Path.Combine(baseDir, "BlackLightProgrammer.Adapter.Sosen.exe"),
+            Path.Combine(baseDir, "adapters", "sosen", "BlackLightProgrammer.Adapter.Sosen.dll"),
+            Path.Combine(baseDir, "BlackLightProgrammer.Adapter.Sosen.dll")
+        };
+
+        foreach (var candidate in standaloneCandidates)
+        {
+            if (File.Exists(candidate))
+            {
+                return CreateLaunchSpecForTarget("sosen", candidate, environment);
+            }
+        }
+
+        var isReleaseBuild = baseDir.Contains(
+            $"{Path.DirectorySeparatorChar}Release{Path.DirectorySeparatorChar}",
+            StringComparison.OrdinalIgnoreCase);
+        var configs = isReleaseBuild ? new[] { "Release", "Debug" } : new[] { "Debug", "Release" };
+
+        var devRelativeCandidates = new List<string>(8);
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.Sosen", "bin", config, "net8.0", "win-x86", "BlackLightProgrammer.Adapter.Sosen.exe"));
+        }
+
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.Sosen", "bin", config, "net8.0", "BlackLightProgrammer.Adapter.Sosen.exe"));
+        }
+
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.Sosen", "bin", config, "net8.0", "win-x86", "BlackLightProgrammer.Adapter.Sosen.dll"));
+        }
+
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.Sosen", "bin", config, "net8.0", "BlackLightProgrammer.Adapter.Sosen.dll"));
+        }
+
+        var current = new DirectoryInfo(baseDir);
+        for (var depth = 0; depth < 8 && current is not null; depth++, current = current.Parent)
+        {
+            foreach (var relative in devRelativeCandidates)
+            {
+                var fullPath = Path.Combine(current.FullName, relative);
+                if (File.Exists(fullPath))
+                {
+                    return CreateLaunchSpecForTarget("sosen", fullPath, environment);
+                }
+            }
+        }
+
+        var fallbackExe = Path.Combine(baseDir, "adapters", "sosen", "BlackLightProgrammer.Adapter.Sosen.exe");
+        return CreateLaunchSpecForTarget("sosen", fallbackExe, environment);
+    }
+
     public static AdapterLaunchSpec CreateMockAdapterSpec()
     {
         var baseDir = AppContext.BaseDirectory;
@@ -193,23 +275,65 @@ public sealed class AdapterRegistry : IAsyncDisposable
         return CreateLaunchSpecForTarget("mock", fallbackDll);
     }
 
-    private static AdapterLaunchSpec CreateLaunchSpecForTarget(string brandId, string targetPath)
+    internal static TimeSpan ResolveRpcTimeout(string brandId) =>
+        string.Equals(brandId, "sosen", StringComparison.OrdinalIgnoreCase)
+            ? SosenRpcTimeout
+            : DefaultRpcTimeout;
+
+    private static string ResolveSosenVendorRoot(string baseDir)
+    {
+        var probeRoots = new List<string>(8);
+        var current = new DirectoryInfo(baseDir);
+        for (var depth = 0; depth < 8 && current is not null; depth++, current = current.Parent)
+        {
+            probeRoots.Add(Path.Combine(current.FullName, "vendors", "sosen"));
+        }
+
+        foreach (var candidate in probeRoots)
+        {
+            if (File.Exists(Path.Combine(candidate, "Programmer3.dll")))
+            {
+                return candidate;
+            }
+        }
+
+        foreach (var candidate in probeRoots)
+        {
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return Path.Combine(baseDir, "vendors", "sosen");
+    }
+
+    private static AdapterLaunchSpec CreateLaunchSpecForTarget(
+        string brandId,
+        string targetPath,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var workingDir = Path.GetDirectoryName(targetPath);
         if (targetPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
         {
+            var dotnetExe = string.Equals(brandId, "sosen", StringComparison.OrdinalIgnoreCase)
+                ? ResolveX86DotnetExecutable()
+                : ResolveDotnetExecutable();
+
             return new AdapterLaunchSpec(
                 BrandId: brandId,
-                ExecutablePath: ResolveDotnetExecutable(),
+                ExecutablePath: dotnetExe,
                 Arguments: $"exec \"{targetPath}\"",
-                WorkingDirectory: workingDir);
+                WorkingDirectory: workingDir,
+                Environment: environment);
         }
 
         return new AdapterLaunchSpec(
             BrandId: brandId,
             ExecutablePath: targetPath,
             Arguments: string.Empty,
-            WorkingDirectory: workingDir);
+            WorkingDirectory: workingDir,
+            Environment: environment);
     }
 
     private static string ResolveDotnetExecutable()
@@ -227,5 +351,47 @@ public sealed class AdapterRegistry : IAsyncDisposable
             "dotnet.exe");
 
         return File.Exists(localAppDataDotnet) ? localAppDataDotnet : "dotnet";
+    }
+
+    private static string? ResolveX86DotnetRoot()
+    {
+        var candidates = new[]
+        {
+            Environment.GetEnvironmentVariable("DOTNET_ROOT_X86"),
+            Environment.GetEnvironmentVariable("DOTNET_ROOT(x86)"),
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Microsoft",
+                "dotnet-x86"),
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                "dotnet")
+        };
+
+        foreach (var candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) &&
+                File.Exists(Path.Combine(candidate, "dotnet.exe")))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static string ResolveX86DotnetExecutable()
+    {
+        var x86Root = ResolveX86DotnetRoot();
+        if (!string.IsNullOrWhiteSpace(x86Root))
+        {
+            return Path.Combine(x86Root, "dotnet.exe");
+        }
+
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Microsoft",
+            "dotnet-x86",
+            "dotnet.exe");
     }
 }
