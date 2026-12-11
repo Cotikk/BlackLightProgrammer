@@ -168,6 +168,22 @@ Kılavuza (05/2024, `T4T-CMD 4.2.1.0` / `ProgrammingAPI.dll 4.2.1.0`) göre kuru
 - Tüm donanım DLL'lerinin `win-x86` (`.NET 8`) olduğu, `ProgrammingAPI.dll` ve `T4TProgrammingAPI.chm` yüzeyi doğrulandı.
 - `onprem-runner.dll` üzerinden yerel sıfır-veritabanı servis portları/argümanları (`onprem=True`) doğrulandı.
 
+**2026-12-11 Canlı Doğrulama (gerçek `vendors/samples/t4tp/600mA.osrtup`, `AM52320` / `IT 0-10 150/100-277/1A05 P67 E`, `InterfaceType=inv`):**
+- 3 yerel servis birlikte gerekli: `DDStoreApi` (`5002`, ~63 MB), `t4tapi` (`5001`, ~65 MB), `ddf2ffconverter` (`127.0.0.1 5005`, ~20 MB). `ddf2ffconverter` yoksa import `500` (`localhost:5005` reddedildi) döner.
+- Doğrulanan REST rotaları (`t4tapi`, taban `/t4t/api/v1`):
+  - `POST /projects?name=X` → proje id · `POST /projects/import?projectName=X` (multipart `file`) → proje id
+  - `GET /drivers?projectId=P` → `[{driverId, gtin, basicCode, ...}]`
+  - `POST /drivers/xmlref?projectId=P&xmlRef=am52320.xml` → driverId (sıfırdan proje)
+  - `GET /drivers/{D}/properties?projectId=P` → 53 özellik (`{id, value, valueMeta{default,min,max,off}, info{name,displayName,unit}}`)
+  - `GET /drivers/{D}/opmodes?projectId=P`, `GET /drivers/{D}/opmodes/selected?projectId=P`
+  - `PATCH /drivers/{D}/namedproperties?projectId=P` body `[{"name":"cur.0","value":"650"}]` → `isValid:true`
+  - `GET /projects/{P}/generate` → downloadId · `GET /projects/{P}/productionfile?downloadId=N` → yeni `.osrtup` (ZIP)
+- Sonuç: `600 mA` → `650 mA` düzenlenip yeni `.osrtup` üretildi; `report.rpt` içinde `Current Value="650"` doğrulandı.
+- `ProgrammingAPI.Helper.InterfaceType`: `None=0, DALI=1, OSRSER=2, NFC=4, NFC_Com=5, NFC_Ip/NFC_Bt=6, PRG_MUL2_Dali=7, PRG_MUL2_1to10=8, PRG_MUL2_1to10_Offline=9`. İş yerindeki 2× FTDI (`COM5`, `COM7`) muhtemelen PRG-MUL2 / OT Programmer.
+- Ana çağrılar: `LoadProductionFile(string, InterfaceType, string)`, `ProgramAsync(int,int,bool,bool)`, `EcgReadbackAsync(InterfaceType,string)`, `ReadDriverInfo(ref DriverInfo, InterfaceType, string)`, `SetCloudEnable(bool)`, `SetUpdateResultsEnable(bool)`, `ConfigureFamilyProgramming(bool)`, `Abort()`.
+
+**Sıradaki adım:** Bu bulgularla `docs/superpowers/plans/2026-12-11-phase2-t4tp.md` Türkçe uygulama planını yazmak (henüz yazılmadı).
+
 **Faz 2 Başlangıcına Kalan 2 Kısa Teknik Adım:**
 1. **`t4tapi` Başlatma Modeli Seçimi & Benchmark:** `t4tapi` katmanının `TestServer`/in-process DI ile mi yoksa dinamik loopback portlu `onprem=True` süreçleriyle mi eski HP PC'de daha düşük RAM ve hızlı açılış sağladığının ölçülmesi.
 2. **Canlı İşyeri Donanımı Doğrulaması:** Gerçek `.osrtup` üretimi + DALI Magic / FEIG NFC / OT Programmer üzerinden `.osrtur` okuma ve doğrulamalı yazma testlerinin yapılması.
