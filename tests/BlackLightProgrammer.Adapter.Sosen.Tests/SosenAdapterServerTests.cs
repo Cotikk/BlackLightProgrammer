@@ -84,16 +84,25 @@ public sealed class SosenAdapterServerTests : IDisposable
                 }
             }
 
-            // 1. listPorts maps PortClass 1, 2, 3 -> SerialCom, FeigNfc, DaliBus
+            // 1. listPorts maps PortClass 1, 2, 3 -> SerialCom, FeigNfc, DaliBus without pre-labeling shared COM/FEIG ports as Sosen
             JsonRpcResponse portsResp = await CallAsync("1", "adapter.listPorts");
             Assert.Null(portsResp.Error);
             List<DevicePortInfo> ports = portsResp.Result!.Value.Deserialize<List<DevicePortInfo>>(JsonRpcSerializer.Options)!;
             Assert.Equal(3, ports.Count);
-            Assert.Contains(ports, p => p.PortId == "COM5" && p.Kind == TransportKind.SerialCom);
-            Assert.Contains(ports, p => p.PortId == "FEIG-USB-0" && p.Kind == TransportKind.FeigNfc);
-            Assert.Contains(ports, p => p.PortId == "HID-DALI-0" && p.Kind == TransportKind.DaliBus);
+            DevicePortInfo com5Port = Assert.Single(ports, p => p.PortId == "COM5");
+            Assert.Equal(TransportKind.SerialCom, com5Port.Kind);
+            Assert.Equal("COM5", com5Port.DisplayName);
+            Assert.Null(com5Port.SuggestedBrandId);
 
-            // 2. Live connect over FEIG NFC waits for Callback1 (8004)
+            DevicePortInfo feigPort = Assert.Single(ports, p => p.PortId == "FEIG-USB-0");
+            Assert.Equal(TransportKind.FeigNfc, feigPort.Kind);
+            Assert.Null(feigPort.SuggestedBrandId);
+
+            DevicePortInfo hidPort = Assert.Single(ports, p => p.PortId == "HID-DALI-0");
+            Assert.Equal(TransportKind.DaliBus, hidPort.Kind);
+            Assert.Equal("sosen", hidPort.SuggestedBrandId);
+
+            // 2. Live connect over FEIG NFC waits for Callback1 (100 -> 101)
             JsonRpcResponse connectResp = await CallAsync(
                 "2",
                 "adapter.connect",
@@ -116,7 +125,7 @@ public sealed class SosenAdapterServerTests : IDisposable
             Assert.Contains(frames, f => f.Direction == CaptureDirection.Tx && f.HexPayload == "AA 55 03");
             Assert.Contains(frames, f => f.Direction == CaptureDirection.Rx && f.HexPayload == "AA 55 83");
 
-            // 4. Failure event on Callback1 (8014 + 9021) translates to JSON-RPC error -32001 + CaptureDirection.Error
+            // 4. Failure event on Callback1 (602 + 9021) translates to JSON-RPC error -32001 + CaptureDirection.Error
             notifications.Clear();
             backend.FailNextReadWithError = true;
             JsonRpcResponse failResp = await CallAsync("4", "adapter.readDriver", new { modelId = "SS-FAKE-DALI" });
@@ -129,6 +138,7 @@ public sealed class SosenAdapterServerTests : IDisposable
                 .Select(n => n.Params!.Value.Deserialize<CaptureFrameEntry>(JsonRpcSerializer.Options)!)
                 .ToList();
             Assert.Contains(errorFrames, f => f.Direction == CaptureDirection.Error);
+            Assert.Contains(errorFrames, f => f.Direction == CaptureDirection.Error && f.Summary.Contains("602", StringComparison.Ordinal));
 
             // 5. Disconnect and clean EOF shutdown
             JsonRpcResponse discResp = await CallAsync("5", "adapter.disconnect");
@@ -638,6 +648,324 @@ public sealed class SosenAdapterServerTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Connect_SerialCom_VerifiesHandshakeIdentity_AndLogsRealCallback1Codes()
+    {
+        string payloadRoot = CreateMinimalStagedLayout();
+        string? prevEnv = Environment.GetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable);
+        Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, payloadRoot);
+
+        try
+        {
+            using var backend = new SimulatedHardwareBackend();
+            using var bridge = new SosenNativeBridge(backend);
+
+            var c2s = new InMemoryLinePipe();
+            var s2c = new InMemoryLinePipe();
+            var serverChannel = new JsonRpcLineChannel(c2s.Reader, s2c.Writer);
+            var clientChannel = new JsonRpcLineChannel(s2c.Reader, c2s.Writer);
+
+            await using var server = new SosenAdapterServer(serverChannel, bridge);
+            using var runCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            Task serverTask = server.RunAsync(runCts.Token);
+
+            var notifications = new List<JsonRpcNotification>();
+
+            async Task<JsonRpcResponse> CallAsync(string id, string method, object? @params = null)
+            {
+                await clientChannel.WriteMessageAsync(JsonRpcRequest.Create(id, method, @params), runCts.Token);
+                while (true)
+                {
+                    using JsonDocument? doc = await clientChannel.ReadNextMessageAsync(null, runCts.Token);
+                    Assert.NotNull(doc);
+                    if (doc.RootElement.TryGetProperty("id", out JsonElement idEl) &&
+                        idEl.ValueKind == JsonValueKind.String)
+                    {
+                        JsonRpcResponse? resp = doc.RootElement.Deserialize<JsonRpcResponse>(JsonRpcSerializer.Options);
+                        Assert.NotNull(resp);
+                        return resp;
+                    }
+
+                    JsonRpcNotification? notif = doc.RootElement.Deserialize<JsonRpcNotification>(JsonRpcSerializer.Options);
+                    if (notif is not null)
+                    {
+                        if (notif.Params is JsonElement pEl)
+                        {
+                            notif = notif with { Params = pEl.Clone() };
+                        }
+
+                        notifications.Add(notif);
+                    }
+                }
+            }
+
+            JsonRpcResponse resp = await CallAsync(
+                "1",
+                "adapter.connect",
+                new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false });
+            Assert.Null(resp.Error);
+
+            var frames = notifications
+                .Where(n => n.Method == "capture.frame" && n.Params.HasValue)
+                .Select(n => n.Params!.Value.Deserialize<CaptureFrameEntry>(JsonRpcSerializer.Options)!)
+                .ToList();
+
+            Assert.Contains(frames, f => f.Summary.Contains("Callback1_ConnectStarted (100)", StringComparison.Ordinal));
+            Assert.Contains(frames, f => f.Summary.Contains("Callback1_ConnectSucceed (101)", StringComparison.Ordinal));
+            Assert.Contains(frames, f => f.Summary.Contains("proto=V11-Status (0x60)", StringComparison.Ordinal) &&
+                                         f.Summary.Contains("progId=D1 24", StringComparison.Ordinal));
+
+            c2s.Complete();
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+            s2c.Complete();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, prevEnv);
+        }
+    }
+
+    [Fact]
+    public async Task Connect_SerialCom_FailsFastOnCallback106_AndCallsDisconnect()
+    {
+        string payloadRoot = CreateMinimalStagedLayout();
+        string? prevEnv = Environment.GetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable);
+        Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, payloadRoot);
+
+        try
+        {
+            using var backend = new SimulatedHardwareBackend
+            {
+                FailNextConnectWithCode = 106,
+                EmitValidHandshakeRx = false,
+                PopulateNickOnConnect = false
+            };
+            using var bridge = new SosenNativeBridge(backend);
+
+            var c2s = new InMemoryLinePipe();
+            var s2c = new InMemoryLinePipe();
+            var serverChannel = new JsonRpcLineChannel(c2s.Reader, s2c.Writer);
+            var clientChannel = new JsonRpcLineChannel(s2c.Reader, c2s.Writer);
+
+            await using var server = new SosenAdapterServer(serverChannel, bridge);
+            using var runCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            Task serverTask = server.RunAsync(runCts.Token);
+
+            await clientChannel.WriteMessageAsync(
+                JsonRpcRequest.Create("1", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false }),
+                runCts.Token);
+
+            JsonRpcResponse? connectResp = null;
+            while (connectResp is null)
+            {
+                using JsonDocument? doc = await clientChannel.ReadNextMessageAsync(null, runCts.Token);
+                Assert.NotNull(doc);
+                if (doc.RootElement.TryGetProperty("id", out _))
+                {
+                    connectResp = doc.RootElement.Deserialize<JsonRpcResponse>(JsonRpcSerializer.Options);
+                }
+            }
+
+            Assert.NotNull(connectResp.Error);
+            Assert.Contains("No Sosen programmer responded", connectResp.Error.Message, StringComparison.Ordinal);
+            Assert.Equal(1, backend.DisconnectCalls);
+
+            c2s.Complete();
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+            s2c.Complete();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, prevEnv);
+        }
+    }
+
+    [Fact]
+    public async Task Connect_SerialCom_RejectsUnverifiedPort_WhenNoSosenSignatureOrNickReceived()
+    {
+        string payloadRoot = CreateMinimalStagedLayout();
+        string? prevEnv = Environment.GetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable);
+        Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, payloadRoot);
+
+        try
+        {
+            using var backend = new SimulatedHardwareBackend
+            {
+                EmitValidHandshakeRx = false,
+                PopulateNickOnConnect = false
+            };
+            using var bridge = new SosenNativeBridge(backend);
+
+            var c2s = new InMemoryLinePipe();
+            var s2c = new InMemoryLinePipe();
+            var serverChannel = new JsonRpcLineChannel(c2s.Reader, s2c.Writer);
+            var clientChannel = new JsonRpcLineChannel(s2c.Reader, c2s.Writer);
+
+            await using var server = new SosenAdapterServer(serverChannel, bridge);
+            using var runCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            Task serverTask = server.RunAsync(runCts.Token);
+
+            await clientChannel.WriteMessageAsync(
+                JsonRpcRequest.Create("1", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false }),
+                runCts.Token);
+
+            JsonRpcResponse? connectResp = null;
+            while (connectResp is null)
+            {
+                using JsonDocument? doc = await clientChannel.ReadNextMessageAsync(null, runCts.Token);
+                Assert.NotNull(doc);
+                if (doc.RootElement.TryGetProperty("id", out _))
+                {
+                    connectResp = doc.RootElement.Deserialize<JsonRpcResponse>(JsonRpcSerializer.Options);
+                }
+            }
+
+            Assert.NotNull(connectResp.Error);
+            Assert.Contains("No Sosen programmer responded", connectResp.Error.Message, StringComparison.Ordinal);
+            Assert.Equal(1, backend.DisconnectCalls);
+
+            c2s.Complete();
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+            s2c.Complete();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, prevEnv);
+        }
+    }
+
+    [Fact]
+    public async Task WriteDriver_HandlesProgressEvents500And501_BeforeSuccess400()
+    {
+        string payloadRoot = CreateMinimalStagedLayout();
+        string? prevEnv = Environment.GetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable);
+        Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, payloadRoot);
+
+        try
+        {
+            using var backend = new SimulatedHardwareBackend
+            {
+                EmitWriteProgressEvents = true
+            };
+            using var bridge = new SosenNativeBridge(backend);
+
+            var c2s = new InMemoryLinePipe();
+            var s2c = new InMemoryLinePipe();
+            var serverChannel = new JsonRpcLineChannel(c2s.Reader, s2c.Writer);
+            var clientChannel = new JsonRpcLineChannel(s2c.Reader, c2s.Writer);
+
+            await using var server = new SosenAdapterServer(serverChannel, bridge);
+            using var runCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            Task serverTask = server.RunAsync(runCts.Token);
+
+            var notifications = new List<JsonRpcNotification>();
+
+            async Task<JsonRpcResponse> CallAsync(string id, string method, object? @params = null)
+            {
+                await clientChannel.WriteMessageAsync(JsonRpcRequest.Create(id, method, @params), runCts.Token);
+                while (true)
+                {
+                    using JsonDocument? doc = await clientChannel.ReadNextMessageAsync(null, runCts.Token);
+                    Assert.NotNull(doc);
+                    if (doc.RootElement.TryGetProperty("id", out JsonElement idEl) &&
+                        idEl.ValueKind == JsonValueKind.String)
+                    {
+                        JsonRpcResponse? resp = doc.RootElement.Deserialize<JsonRpcResponse>(JsonRpcSerializer.Options);
+                        Assert.NotNull(resp);
+                        return resp;
+                    }
+
+                    JsonRpcNotification? notif = doc.RootElement.Deserialize<JsonRpcNotification>(JsonRpcSerializer.Options);
+                    if (notif is not null)
+                    {
+                        if (notif.Params is JsonElement pEl)
+                        {
+                            notif = notif with { Params = pEl.Clone() };
+                        }
+
+                        notifications.Add(notif);
+                    }
+                }
+            }
+
+            Assert.Null((await CallAsync("1", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false })).Error);
+
+            JsonRpcResponse schemaResp = await CallAsync("2", "adapter.getModelSchema", new { modelId = "SS-FAKE-DALI" });
+            Assert.Null(schemaResp.Error);
+            DriverSchema schema = schemaResp.Result!.Value.Deserialize<DriverSchema>(JsonRpcSerializer.Options)!;
+            var values = schema.Parameters.ToDictionary(p => p.Key, p => p.DefaultValue, StringComparer.Ordinal);
+            values["output_current_ma"] = ParameterValue.FromNumber(800);
+            var snapshot = new DriverSnapshot("sosen", "SS-FAKE-DALI", null, values, false);
+
+            notifications.Clear();
+            JsonRpcResponse writeResp = await CallAsync("3", "adapter.writeDriver", new { snapshot, dryRun = false });
+            Assert.Null(writeResp.Error);
+
+            var frames = notifications
+                .Where(n => n.Method == "capture.frame" && n.Params.HasValue)
+                .Select(n => n.Params!.Value.Deserialize<CaptureFrameEntry>(JsonRpcSerializer.Options)!)
+                .ToList();
+
+            Assert.Contains(frames, f => f.Summary.Contains("Callback1_WriteProgress_500", StringComparison.Ordinal) &&
+                                         f.Summary.Contains("step=1/3", StringComparison.Ordinal));
+            Assert.Contains(frames, f => f.Summary.Contains("Callback1_WriteLedDriverSucceed (400)", StringComparison.Ordinal));
+
+            c2s.Complete();
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+            s2c.Complete();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, prevEnv);
+        }
+    }
+
+    [Fact]
+    public void ProtocolVerifier_ValidatesWorkplaceCrc16_AndParsesV11FramesAndNicks()
+    {
+        // Known workplace CRC-16/CCITT-FALSE vectors from log2.txt
+        Assert.True(SosenProtocolVerifier.VerifyCrc16LittleEndian(Convert.FromHexString("FE01FF00188D")));
+        Assert.True(SosenProtocolVerifier.VerifyCrc16LittleEndian(Convert.FromHexString("FE006000FDB2")));
+        Assert.True(SosenProtocolVerifier.VerifyCrc16LittleEndian(Convert.FromHexString("FE026A005633")));
+        Assert.True(SosenProtocolVerifier.VerifyCrc16LittleEndian(Convert.FromHexString("FF826A01006814")));
+        Assert.True(SosenProtocolVerifier.VerifyCrc16BigEndian(Convert.FromHexString("A502FF00BF6C")));
+        Assert.True(SosenProtocolVerifier.VerifyCrc16BigEndian(Convert.FromHexString("5AC2C000C793")));
+
+        // 38-byte V11 Probe response from log2.txt
+        byte[] probeRx = Convert.FromHexString(
+            "FF01FF20D12402020FEA500007BBFFFFFFFFFFFF00000000000000000000000000000000956C");
+        Assert.True(SosenProtocolVerifier.TryParseHandshakeRxFrame(probeRx, out SosenHandshakeIdentity? probeId));
+        Assert.NotNull(probeId);
+        Assert.Equal("V11-Probe (0xFF)", probeId.ProtocolFamily);
+        Assert.Equal("D1 24 02 02 0F EA 50 00", probeId.ProgrammerIdHex);
+
+        // 102-byte V11 Status response from log2.txt
+        byte[] statusRx = Convert.FromHexString(
+            "FF006060D12402020FEA500007BBFFFFFFFFFFFF00000000000000000000000093150100" +
+            "1F044254F0005701F00057011A040089" +
+            "D12112F90F11AA23FFFFFFFFFFFFFFFF335400000000000000000000000000001F044254" +
+            "4B006C004B006C001A040089DE48");
+        Assert.True(SosenProtocolVerifier.TryParseHandshakeRxFrame(statusRx, out SosenHandshakeIdentity? statusId));
+        Assert.NotNull(statusId);
+        Assert.Equal("V11-Status (0x60)", statusId.ProtocolFamily);
+        Assert.Equal("D1 24 02 02 0F EA 50 00", statusId.ProgrammerIdHex);
+        Assert.Equal("D1 21 12 F9 0F 11 AA 23", statusId.DriverIdHex);
+
+        // Corrupted CRC must be rejected
+        byte[] corrupted = (byte[])statusRx.Clone();
+        corrupted[^1] ^= 0xFF;
+        Assert.False(SosenProtocolVerifier.TryParseHandshakeRxFrame(corrupted, out _));
+
+        // 521-byte NicksV3GetNick buffer parsing
+        byte[] nickBuf = new byte[SosenNativeMethods.NickBufferSize];
+        nickBuf[0] = 1;
+        nickBuf[1] = 1;
+        byte[] slot0Text = Encoding.ASCII.GetBytes("SS-75VH-E108B");
+        Array.Copy(slot0Text, 0, nickBuf, 2, slot0Text.Length);
+        IReadOnlyList<string> nicks = SosenProtocolVerifier.ParseNickBuffer(nickBuf);
+        Assert.Equal(["SS-75VH-E108B"], nicks);
+    }
+
     private string CreateMinimalStagedLayout()
     {
         string root = Path.Combine(_tempRoot, "staged");
@@ -811,6 +1139,10 @@ public sealed class SosenAdapterServerTests : IDisposable
         public int SelectedPortIndex { get; private set; } = -1;
         public int DisconnectCalls { get; private set; }
         public bool FailNextReadWithError { get; set; }
+        public uint? FailNextConnectWithCode { get; set; }
+        public bool EmitValidHandshakeRx { get; set; } = true;
+        public bool PopulateNickOnConnect { get; set; } = true;
+        public bool EmitWriteProgressEvents { get; set; }
         public string? LastSavedPath { get; private set; }
         public string? LastSavedModelName { get; private set; }
         public string? NextReadReportedModelNameOverride { get; set; }
@@ -820,6 +1152,7 @@ public sealed class SosenAdapterServerTests : IDisposable
         public byte[]? LastDriverWrittenBuffer { get; private set; }
         public byte[]? LastProgrammerWrittenBuffer { get; private set; }
         public byte[]? LastSavedModelBuffer { get; private set; }
+        private bool _nickPopulated;
 
         public void ConfigureNativeLibraryRoot(string normalizedRoot) { }
         public void ResetDllSearchDirectory() { }
@@ -854,18 +1187,46 @@ public sealed class SosenAdapterServerTests : IDisposable
         public void Connect()
         {
             SosenCallback1Delegate? cb = _cb1;
+            SosenCaptureCallbackDelegate? cap = _capCb;
+            uint? failCode = FailNextConnectWithCode;
+            FailNextConnectWithCode = null;
+            bool emitHandshake = EmitValidHandshakeRx;
+            bool populateNick = PopulateNickOnConnect;
+            int selectedClass = GetSelectPortClass();
+
             if (cb is not null)
             {
                 _ = Task.Run(() =>
                 {
-                    cb(8000, 0, 0);
-                    cb(8004, 0, 0);
+                    cb(100, 0, 0);
+
+                    if (failCode.HasValue)
+                    {
+                        _nickPopulated = false;
+                        cb(failCode.Value, 0, 0);
+                        return;
+                    }
+
+                    if (selectedClass == (int)SosenPortClass.SerialCom && emitHandshake)
+                    {
+                        byte[] statusRx = Convert.FromHexString(
+                            "FF006060D12402020FEA500007BBFFFFFFFFFFFF00000000000000000000000093150100" +
+                            "1F044254F0005701F00057011A040089" +
+                            "D12112F90F11AA23FFFFFFFFFFFFFFFF335400000000000000000000000000001F044254" +
+                            "4B006C004B006C001A040089DE48");
+                        EmitCapturePacket(cap, direction: 1, Convert.FromHexString("FE006000FDB2"));
+                        EmitCapturePacket(cap, direction: 0, statusRx);
+                    }
+
+                    _nickPopulated = populateNick;
+                    cb(101, 0, 0);
                 });
             }
         }
 
         public void Disconnect()
         {
+            _nickPopulated = false;
             DisconnectCalls++;
         }
 
@@ -969,9 +1330,10 @@ public sealed class SosenAdapterServerTests : IDisposable
 
             _ = Task.Run(() =>
             {
+                cb?.Invoke(1, 0, 0);
                 if (fail)
                 {
-                    cb?.Invoke(8014, 9021, 0);
+                    cb?.Invoke(602, 9021, 0);
                     return;
                 }
 
@@ -982,15 +1344,20 @@ public sealed class SosenAdapterServerTests : IDisposable
 
                 EmitCapturePacket(cap, direction: 1, [0xAA, 0x55, 0x03]);
                 EmitCapturePacket(cap, direction: 0, [0xAA, 0x55, 0x83]);
-                cb?.Invoke(8012, 0, 0);
-                cb?.Invoke(8013, 0, 0);
+                cb?.Invoke(600, 0, 0);
             });
         }
 
         public void WriteLedDriver()
         {
             LastDriverWrittenBuffer = (byte[])_activeModelBuffer.Clone();
-            _cb1?.Invoke(8016, 0, 0);
+            if (EmitWriteProgressEvents)
+            {
+                _cb1?.Invoke(500, 1, 3);
+                _cb1?.Invoke(501, 2, 3);
+            }
+
+            _cb1?.Invoke(400, 0, 0);
         }
 
         public void ReadProgrammer()
@@ -1001,13 +1368,13 @@ public sealed class SosenAdapterServerTests : IDisposable
             }
 
             NextProgrammerReadUnmappedBytes.Clear();
-            _cb1?.Invoke(8007, 0, 0);
+            _cb1?.Invoke(302, 0, 0);
         }
 
         public void WriteProgrammer()
         {
             LastProgrammerWrittenBuffer = (byte[])_activeModelBuffer.Clone();
-            _cb1?.Invoke(8010, 0, 0);
+            _cb1?.Invoke(300, 0, 0);
         }
 
         public void DeleteLedDriver() { }
@@ -1045,7 +1412,19 @@ public sealed class SosenAdapterServerTests : IDisposable
         public bool PickValidOtpResistanceByChannel(int channel, out double outResistance) { outResistance = 0; return false; }
         public bool PickValidOtpTemperature(out double outTemperature) { outTemperature = 0; return false; }
         public bool PickValidOtpTemperatureByChannel(int channel, out double outTemperature) { outTemperature = 0; return false; }
-        public void NicksV3GetNick(byte[] outBuffer521) { }
+        public void NicksV3GetNick(byte[] outBuffer521)
+        {
+            Array.Clear(outBuffer521);
+            if (!_nickPopulated || outBuffer521.Length < 131)
+            {
+                return;
+            }
+
+            outBuffer521[0] = 1;
+            outBuffer521[1] = 1;
+            byte[] slot0 = Encoding.ASCII.GetBytes(_activeModelSlot == 1 ? "SS-AD-HOC-EXT" : "SS-FAKE-DALI");
+            Array.Copy(slot0, 0, outBuffer521, 2, Math.Min(slot0.Length, 128));
+        }
         public IntPtr NicksV3PickTemperature(byte[] outBuf149) => IntPtr.Zero;
         public bool TransD3ToV2(byte[] srcD3Buf9225, byte[] outV2ModelBuf22310) => true;
         public bool TransD4ToV2(byte[] srcD4Buf12244, byte[] outV2ModelBuf22310) => true;

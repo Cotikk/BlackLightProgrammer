@@ -15,8 +15,14 @@ public static partial class PortClassificationHelper
     public const string FtdiVendorId = "VID_0403";
     public const string FeigVendorId = "VID_0AB1";
 
-    [GeneratedRegex(@"VID_([0-9A-Fa-f]{4})(?:&PID_([0-9A-Fa-f]{4}))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"VID_([0-9A-Fa-f]{4})(?:[&+]PID_([0-9A-Fa-f]{4}))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VidPidRegex();
+
+    [GeneratedRegex(@"^FTDIBUS\\VID_[0-9A-Fa-f]{4}\+PID_[0-9A-Fa-f]{4}\+([A-Za-z0-9_-]+)\\", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FtdiSerialRegex();
+
+    [GeneratedRegex(@"^USB\\VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4}\\([^\\&]+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UsbSerialRegex();
 
     [GeneratedRegex(@"^COM(\d+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ComPortNumberRegex();
@@ -54,14 +60,15 @@ public static partial class PortClassificationHelper
             }
 
             var vidPid = ExtractVidPid(raw.PnpDeviceId);
+            var serialNumber = ExtractDeviceSerial(raw.PnpDeviceId);
             var description = NormalizeOptional(raw.Description);
             var manufacturer = NormalizeOptional(raw.Manufacturer);
             var kind = DetermineTransportKind(portId, vidPid, description, manufacturer);
 
             normalizedBindings.TryGetValue(portId, out var suggestedBrandId);
 
-            var displayName = BuildDisplayName(portId, description);
-            var hardwareDescription = BuildHardwareDescription(description, manufacturer);
+            var displayName = BuildDisplayName(portId, description, serialNumber);
+            var hardwareDescription = BuildHardwareDescription(description, manufacturer, serialNumber);
 
             results.Add(new DevicePortInfo(
                 PortId: portId,
@@ -74,6 +81,132 @@ public static partial class PortClassificationHelper
 
         results.Sort(ComparePorts);
         return results;
+    }
+
+    public static IReadOnlyList<DevicePortInfo> MergePorts(
+        IReadOnlyList<DevicePortInfo> windowsPorts,
+        IReadOnlyList<DevicePortInfo> adapterPorts,
+        IReadOnlyDictionary<string, string> savedBindings)
+    {
+        ArgumentNullException.ThrowIfNull(windowsPorts);
+        ArgumentNullException.ThrowIfNull(adapterPorts);
+        ArgumentNullException.ThrowIfNull(savedBindings);
+
+        var normalizedBindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in savedBindings)
+        {
+            if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(value))
+            {
+                normalizedBindings[key.Trim()] = value.Trim();
+            }
+        }
+
+        var windowsByPortId = new Dictionary<string, DevicePortInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var winPort in windowsPorts)
+        {
+            if (!string.IsNullOrWhiteSpace(winPort.PortId))
+            {
+                windowsByPortId.TryAdd(winPort.PortId.Trim(), winPort);
+            }
+        }
+
+        var merged = new List<DevicePortInfo>(adapterPorts.Count + windowsPorts.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var adapterPort in adapterPorts)
+        {
+            if (string.IsNullOrWhiteSpace(adapterPort.PortId))
+            {
+                continue;
+            }
+
+            var portId = adapterPort.PortId.Trim();
+            if (!seen.Add(portId))
+            {
+                continue;
+            }
+
+            normalizedBindings.TryGetValue(portId, out var boundBrand);
+
+            if (windowsByPortId.TryGetValue(portId, out var winPort))
+            {
+                // Prefer richer Windows WMI display/VID-PID/serial metadata over generic adapter COM labels.
+                var preferredKind = adapterPort.Kind != TransportKind.SerialCom
+                    ? adapterPort.Kind
+                    : winPort.Kind;
+                var preferredDisplayName = !string.IsNullOrWhiteSpace(winPort.DisplayName)
+                    ? winPort.DisplayName
+                    : adapterPort.DisplayName;
+                var preferredVidPid = winPort.VidPid ?? adapterPort.VidPid;
+                var preferredHwDesc = winPort.HardwareDescription ?? adapterPort.HardwareDescription;
+                var effectiveBrand = boundBrand ?? adapterPort.SuggestedBrandId ?? winPort.SuggestedBrandId;
+
+                merged.Add(new DevicePortInfo(
+                    PortId: portId,
+                    DisplayName: preferredDisplayName,
+                    Kind: preferredKind,
+                    VidPid: preferredVidPid,
+                    HardwareDescription: preferredHwDesc,
+                    SuggestedBrandId: effectiveBrand));
+            }
+            else
+            {
+                merged.Add(adapterPort with { SuggestedBrandId = boundBrand ?? adapterPort.SuggestedBrandId });
+            }
+        }
+
+        foreach (var winPort in windowsPorts)
+        {
+            if (string.IsNullOrWhiteSpace(winPort.PortId))
+            {
+                continue;
+            }
+
+            var portId = winPort.PortId.Trim();
+            if (!seen.Add(portId))
+            {
+                continue;
+            }
+
+            normalizedBindings.TryGetValue(portId, out var boundBrand);
+            merged.Add(winPort with { SuggestedBrandId = boundBrand ?? winPort.SuggestedBrandId });
+        }
+
+        merged.Sort(ComparePorts);
+        return merged;
+    }
+
+    internal static string? ExtractDeviceSerial(string? pnpDeviceId)
+    {
+        if (string.IsNullOrWhiteSpace(pnpDeviceId))
+        {
+            return null;
+        }
+
+        var ftdiMatch = FtdiSerialRegex().Match(pnpDeviceId.Trim());
+        if (ftdiMatch.Success)
+        {
+            var token = ftdiMatch.Groups[1].Value;
+            // Single-channel FTDI PnP IDs append 'A' (e.g. AQ03N6GNA -> AQ03N6GN).
+            if (token.Length == 9 && token.EndsWith('A'))
+            {
+                return token[..^1];
+            }
+
+            return token;
+        }
+
+        var usbMatch = UsbSerialRegex().Match(pnpDeviceId.Trim());
+        if (usbMatch.Success)
+        {
+            var instance = usbMatch.Groups[1].Value.Trim();
+            if (instance.Length >= 4 && !string.Equals(instance, "0000", StringComparison.OrdinalIgnoreCase))
+            {
+                return instance;
+            }
+        }
+
+        return null;
     }
 
     private static string? ExtractVidPid(string? pnpDeviceId)
@@ -125,34 +258,56 @@ public static partial class PortClassificationHelper
         return TransportKind.SerialCom;
     }
 
-    private static string BuildDisplayName(string portId, string? description)
+    private static string BuildDisplayName(string portId, string? description, string? serialNumber)
     {
+        string baseName;
         if (string.IsNullOrWhiteSpace(description))
         {
-            return portId;
+            baseName = portId;
         }
-
-        if (ContainsIgnoreCase(description, portId))
+        else if (ContainsIgnoreCase(description, portId))
         {
-            return description;
+            baseName = description;
+        }
+        else
+        {
+            baseName = $"{portId} - {description}";
         }
 
-        return $"{portId} - {description}";
+        if (!string.IsNullOrWhiteSpace(serialNumber) &&
+            !ContainsIgnoreCase(baseName, serialNumber))
+        {
+            return $"{baseName} [SN: {serialNumber}]";
+        }
+
+        return baseName;
     }
 
-    private static string? BuildHardwareDescription(string? description, string? manufacturer)
+    private static string? BuildHardwareDescription(string? description, string? manufacturer, string? serialNumber)
     {
+        string? combined;
         if (string.IsNullOrWhiteSpace(description))
         {
-            return manufacturer;
+            combined = manufacturer;
         }
-
-        if (string.IsNullOrWhiteSpace(manufacturer) || ContainsIgnoreCase(description, manufacturer))
+        else if (string.IsNullOrWhiteSpace(manufacturer) || ContainsIgnoreCase(description, manufacturer))
         {
-            return description;
+            combined = description;
+        }
+        else
+        {
+            combined = $"{description} ({manufacturer})";
         }
 
-        return $"{description} ({manufacturer})";
+        if (!string.IsNullOrWhiteSpace(serialNumber) &&
+            !ContainsIgnoreCase(combined, serialNumber))
+        {
+            return string.IsNullOrWhiteSpace(combined)
+                ? $"SN: {serialNumber}"
+                : $"{combined} [SN: {serialNumber}]";
+        }
+
+        return combined;
     }
 
     private static string? NormalizeOptional(string? value) =>

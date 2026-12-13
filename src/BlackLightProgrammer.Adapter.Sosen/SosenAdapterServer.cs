@@ -79,6 +79,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
     private CatalogCache? _catalog;
     private PendingNativeOperation? _pendingNativeOp;
+    private List<SosenHandshakeIdentity>? _activeConnectIdentities;
     private Exception? _capturePumpFailure;
     private bool _isConnected;
     private string? _connectedPortId;
@@ -310,21 +311,90 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
         await Task.Run(() => _bridge.SelectPort(matched.Index), ct).ConfigureAwait(false);
 
-        await ExecuteNativeOperationAsync(
-            operationName: "Connect",
-            successEvents: [8004, 8018],
-            failureEvents: [8001, 8005, 8019],
-            invokeNative: () => _bridge.Connect(),
-            ct: ct).ConfigureAwait(false);
+        var connectIdentities = new List<SosenHandshakeIdentity>();
+        lock (_callbackWaiterLock)
+        {
+            _activeConnectIdentities = connectIdentities;
+        }
+
+        SosenHandshakeIdentity? primaryIdentity = null;
+        IReadOnlyList<string> nickSlots = Array.Empty<string>();
+        try
+        {
+            await ExecuteNativeOperationAsync(
+                operationName: "Connect",
+                successEvents: [101, 102, 104, 8004, 8018],
+                failureEvents: [2, 3, 4, 103, 105, 106, 201, 1700, 8001, 8005, 8019],
+                invokeNative: () => _bridge.Connect(),
+                ct: ct).ConfigureAwait(false);
+
+            List<SosenHandshakeIdentity> observedIdentities;
+            lock (_callbackWaiterLock)
+            {
+                observedIdentities = [.. connectIdentities];
+            }
+
+            primaryIdentity = observedIdentities.LastOrDefault(id => id.DriverIdHex is not null)
+                              ?? observedIdentities.LastOrDefault();
+
+            if (matched.PortClass == (int)SosenPortClass.SerialCom)
+            {
+                byte[] nickBuf = await Task.Run(() => _bridge.GetNickBuffer(), ct).ConfigureAwait(false);
+                nickSlots = SosenProtocolVerifier.ParseNickBuffer(nickBuf);
+
+                if (observedIdentities.Count == 0 && nickSlots.Count == 0)
+                {
+                    await EmitCaptureAndFlushAsync(
+                        CaptureDirection.Error,
+                        $"Sosen handshake identity verification failed on '{portId}': no valid Sosen programmer signature or device identity received.",
+                        hexPayload: null,
+                        ct).ConfigureAwait(false);
+
+                    throw new InvalidOperationException(
+                        $"Sosen programmer handshake identity verification failed on '{portId}': no valid Sosen programmer signature (D1 24 / CRC-16) or device identity was received. Check that a Sosen programmer is attached to this port.");
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            bool hadVerifiedRx;
+            lock (_callbackWaiterLock)
+            {
+                hadVerifiedRx = connectIdentities.Count > 0;
+            }
+
+            await SafeDisconnectOnConnectFailureAsync().ConfigureAwait(false);
+            await TryFlushCapturesBestEffortAsync().ConfigureAwait(false);
+
+            if (matched.PortClass == (int)SosenPortClass.SerialCom && !hadVerifiedRx)
+            {
+                throw new InvalidOperationException(
+                    $"No Sosen programmer responded on '{portId}' ({ex.Message}). Verify a Sosen programmer is connected to this COM port and not another brand's programmer (e.g. Inventronics).",
+                    ex);
+            }
+
+            throw;
+        }
+        finally
+        {
+            lock (_callbackWaiterLock)
+            {
+                if (ReferenceEquals(_activeConnectIdentities, connectIdentities))
+                {
+                    _activeConnectIdentities = null;
+                }
+            }
+        }
 
         _isConnected = true;
         _connectedPortId = portId;
         _connectedTransport = transportKind;
         _connectedDryRun = false;
 
+        string identitySummary = FormatVerifiedIdentitySummary(primaryIdentity, nickSlots);
         await EmitCaptureAndFlushAsync(
             CaptureDirection.Info,
-            $"Connected to {portId} ({transportKind}, Sosen PortClass={matched.PortClass})",
+            $"Connected to {portId} ({transportKind}, Sosen PortClass={matched.PortClass}{identitySummary})",
             hexPayload: null,
             ct).ConfigureAwait(false);
 
@@ -409,8 +479,8 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
         await ExecuteNativeOperationAsync(
             operationName: "ReadLedDriver",
-            successEvents: [8013, 8024],
-            failureEvents: [8014, 8025],
+            successEvents: [600, 8013, 8024],
+            failureEvents: [2, 3, 4, 601, 602, 603, 604, 605, 606, 607, 608, 1700, 8014, 8025],
             invokeNative: () => _bridge.ReadLedDriver(),
             ct: ct).ConfigureAwait(false);
 
@@ -456,8 +526,8 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
         await ExecuteNativeOperationAsync(
             operationName: "WriteLedDriver",
-            successEvents: [8016, 8026],
-            failureEvents: [8017, 8027],
+            successEvents: [400, 8016, 8026],
+            failureEvents: [2, 3, 4, 401, 402, 403, 404, 1700, 8017, 8027],
             invokeNative: () => _bridge.WriteLedDriver(),
             ct: ct).ConfigureAwait(false);
 
@@ -507,8 +577,8 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
         await ExecuteNativeOperationAsync(
             operationName: "ReadProgrammer",
-            successEvents: [8007, 8020],
-            failureEvents: [8008, 8021],
+            successEvents: [302, 8007, 8020],
+            failureEvents: [2, 3, 4, 303, 1700, 8008, 8021],
             invokeNative: () => _bridge.ReadProgrammer(),
             ct: ct).ConfigureAwait(false);
 
@@ -550,8 +620,8 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
         await ExecuteNativeOperationAsync(
             operationName: "WriteProgrammer",
-            successEvents: [8010, 8022],
-            failureEvents: [8011, 8023],
+            successEvents: [300, 8010, 8022],
+            failureEvents: [2, 3, 4, 301, 1700, 8011, 8023],
             invokeNative: () => _bridge.WriteProgrammer(),
             ct: ct).ConfigureAwait(false);
 
@@ -761,6 +831,17 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
     private void OnBridgeRawFrameCaptured(object? sender, CaptureFrameEntry entry)
     {
+        if (entry.Direction == CaptureDirection.Rx &&
+            SosenProtocolVerifier.TryParseHexPayload(entry.HexPayload, out byte[] rawBytes) &&
+            SosenProtocolVerifier.TryParseHandshakeRxFrame(rawBytes, out SosenHandshakeIdentity? identity) &&
+            identity is not null)
+        {
+            lock (_callbackWaiterLock)
+            {
+                _activeConnectIdentities?.Add(identity);
+            }
+        }
+
         _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
     }
 
@@ -771,23 +852,31 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
         bool hasKnownError = evt.Param1 != 0 && SosenErrorCodes.IsKnownErrorCode(param1Code);
         bool isFailure = SosenErrorCodes.IsFailureEvent(eventCode) || hasKnownError;
+        bool isProgress = !isFailure && SosenErrorCodes.IsProgressEvent(eventCode);
 
-        if (isFailure || eventCode is >= 8000 and <= 8999)
+        string summary;
+        if (evt.Param1ErrorDescription is not null)
         {
-            string summary = evt.Param1ErrorDescription is not null
-                ? $"Sosen Callback1: {evt.EventDescription} [{evt.Param1ErrorDescription}] (p2={evt.Param2})"
-                : $"Sosen Callback1: {evt.EventDescription} (p1={evt.Param1}, p2={evt.Param2})";
-
-            var entry = new CaptureFrameEntry(
-                TimestampUtc: DateTimeOffset.UtcNow,
-                BrandId: SosenSchemaMapper.BrandId,
-                Direction: isFailure ? CaptureDirection.Error : CaptureDirection.Info,
-                Transport: _connectedTransport.ToString(),
-                Summary: summary,
-                HexPayload: null);
-
-            _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
+            summary = $"Sosen Callback1: {evt.EventDescription} [{evt.Param1ErrorDescription}] (p2={evt.Param2})";
         }
+        else if (eventCode is 500 or 501)
+        {
+            summary = $"Sosen Callback1: {evt.EventDescription} step={evt.Param1}/{evt.Param2}";
+        }
+        else
+        {
+            summary = $"Sosen Callback1: {evt.EventDescription} (p1={evt.Param1}, p2={evt.Param2})";
+        }
+
+        var entry = new CaptureFrameEntry(
+            TimestampUtc: DateTimeOffset.UtcNow,
+            BrandId: SosenSchemaMapper.BrandId,
+            Direction: isFailure ? CaptureDirection.Error : CaptureDirection.Info,
+            Transport: _connectedTransport.ToString(),
+            Summary: summary,
+            HexPayload: null);
+
+        _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
 
         PendingNativeOperation? pending;
         lock (_callbackWaiterLock)
@@ -800,7 +889,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             return;
         }
 
-        if (pending.FailureEvents.Contains(eventCode) || isFailure)
+        if (isFailure || pending.FailureEvents.Contains(eventCode))
         {
             string detail = evt.Param1ErrorDescription is not null
                 ? $"{evt.EventDescription}: {evt.Param1ErrorDescription}"
@@ -808,10 +897,73 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             pending.Completion.TrySetException(
                 new InvalidOperationException($"Sosen {pending.Name} failed ({detail})."));
         }
-        else if (pending.SuccessEvents.Contains(eventCode))
+        else if (!isProgress && pending.SuccessEvents.Contains(eventCode))
         {
             pending.Completion.TrySetResult(evt);
         }
+    }
+
+    private async Task SafeDisconnectOnConnectFailureAsync()
+    {
+        if (!_bridge.IsInitialized)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.Run(() => _bridge.Disconnect(), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort native cleanup after a failed or unverified connect attempt.
+        }
+    }
+
+    private async Task TryFlushCapturesBestEffortAsync()
+    {
+        try
+        {
+            using var flushCts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            await FlushCapturesAsync(flushCts.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort capture flush on error path.
+        }
+    }
+
+    private static string FormatVerifiedIdentitySummary(
+        SosenHandshakeIdentity? identity,
+        IReadOnlyList<string> nickSlots)
+    {
+        var parts = new List<string>(4);
+        if (identity is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(identity.ProtocolFamily))
+            {
+                parts.Add($"proto={identity.ProtocolFamily}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(identity.ProgrammerIdHex))
+            {
+                parts.Add($"progId={identity.ProgrammerIdHex}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(identity.DriverIdHex))
+            {
+                parts.Add($"driverId={identity.DriverIdHex}");
+            }
+        }
+
+        if (nickSlots.Count > 0)
+        {
+            parts.Add($"nick={string.Join(" / ", nickSlots)}");
+        }
+
+        return parts.Count == 0
+            ? string.Empty
+            : ", " + string.Join(", ", parts);
     }
 
     private async Task PumpCaptureFramesAsync()
@@ -1166,7 +1318,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         {
             (int)SosenPortClass.FeigNfc => string.IsNullOrWhiteSpace(rawName) ? $"SOSEN-FEIG-{port.Index}" : rawName,
             (int)SosenPortClass.UsbHid => string.IsNullOrWhiteSpace(rawName) ? $"SOSEN-HID-{port.Index}" : rawName,
-            _ => string.IsNullOrWhiteSpace(rawName) ? $"SOSEN-COM-{port.Index}" : rawName
+            _ => string.IsNullOrWhiteSpace(rawName) ? $"COM-{port.Index}" : rawName
         };
 
         string displayName = port.PortClass switch
@@ -1175,7 +1327,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
                 ? rawName
                 : $"FEIG NFC ({portId})",
             (int)SosenPortClass.UsbHid => $"Sosen USB HID ({portId})",
-            _ => $"{portId} (Sosen Serial)"
+            _ => portId
         };
 
         string? vidPid = port.PortClass switch
@@ -1185,13 +1337,25 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             _ => null
         };
 
+        string hardwareDescription = port.PortClass switch
+        {
+            (int)SosenPortClass.FeigNfc => "FEIG NFC Reader",
+            (int)SosenPortClass.UsbHid => "Sosen UsbHid (VID_5359&PID_0051)",
+            _ => "Serial COM Port"
+        };
+
+        // Never pre-label generic SerialCom (shared FTDI VID_0403&PID_6001) or shared FEIG NFC ports as Sosen.
+        string? suggestedBrandId = port.PortClass == (int)SosenPortClass.UsbHid
+            ? SosenSchemaMapper.BrandId
+            : null;
+
         return new DevicePortInfo(
             PortId: portId,
             DisplayName: displayName,
             Kind: port.Transport,
             VidPid: vidPid,
-            HardwareDescription: $"Sosen {(SosenPortClass)port.PortClass} ({port.Transport})",
-            SuggestedBrandId: SosenSchemaMapper.BrandId);
+            HardwareDescription: hardwareDescription,
+            SuggestedBrandId: suggestedBrandId);
     }
 
     private static SosenPortEntry? MatchPort(IReadOnlyList<SosenPortEntry> ports, string requestedPortId)

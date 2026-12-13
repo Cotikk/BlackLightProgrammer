@@ -37,34 +37,10 @@ public sealed partial class WindowsPortDiscoveryService
         ArgumentNullException.ThrowIfNull(windowsPorts);
         ArgumentNullException.ThrowIfNull(adapterPorts);
 
-        var bindings = _portBindingStore.LoadBindings();
-        var merged = new List<DevicePortInfo>(adapterPorts.Count + windowsPorts.Count);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var port in adapterPorts)
-        {
-            if (string.IsNullOrWhiteSpace(port.PortId) || !seen.Add(port.PortId))
-            {
-                continue;
-            }
-
-            var boundBrand = bindings.TryGetValue(port.PortId, out var savedBrand)
-                ? savedBrand
-                : port.SuggestedBrandId;
-            merged.Add(port with { SuggestedBrandId = boundBrand });
-        }
-
-        foreach (var port in windowsPorts)
-        {
-            if (string.IsNullOrWhiteSpace(port.PortId) || !seen.Add(port.PortId))
-            {
-                continue;
-            }
-
-            merged.Add(port);
-        }
-
-        return merged;
+        return PortClassificationHelper.MergePorts(
+            windowsPorts,
+            adapterPorts,
+            _portBindingStore.LoadBindings());
     }
 
     private static void CollectPnpEntities(

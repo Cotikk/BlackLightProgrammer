@@ -94,28 +94,64 @@ public static class SosenErrorCodes
         [8027] = "SsCommEvent_DecodeLedDriverWriteFailed",
         [8999] = "SsCommEvent_Unkown",
 
-        // Observed Callback1 literal eventOrCmd notification codes (RE §5.1)
-        [1] = "Callback1_OperationCode_1",
-        [2] = "Callback1_OperationCode_2",
-        [3] = "Callback1_OperationCode_3",
-        [4] = "Callback1_OperationCode_4",
-        [100] = "Callback1_StatusCode_100",
-        [101] = "Callback1_StatusCode_101",
-        [102] = "Callback1_StatusCode_102",
-        [103] = "Callback1_StatusCode_103",
-        [104] = "Callback1_StatusCode_104",
-        [105] = "Callback1_StatusCode_105",
-        [106] = "Callback1_StatusCode_106",
-        [107] = "Callback1_StatusCode_107",
-        [500] = "Callback1_ProgressCode_500",
-        [501] = "Callback1_ProgressCode_501",
-        [602] = "Callback1_StatusCode_602",
-        [1700] = "Callback1_StatusCode_1700"
+        // Observed Callback1 real runtime event codes from Programmer3.dll (0x100a09c0..0x100a0cf0) & SosenProgrammerV2.exe (0x0040f620)
+        [1] = "Callback1_OperationStarted",
+        [2] = "Callback1_PrepareOrPortOpenFailed",
+        [3] = "Callback1_UnrecognizedPortType",
+        [4] = "Callback1_CommError",
+        [100] = "Callback1_ConnectStarted",
+        [101] = "Callback1_ConnectSucceed",
+        [102] = "Callback1_NfcReaderConnectSucceed",
+        [103] = "Callback1_NfcReaderConnectFailed",
+        [104] = "Callback1_NfcReaderConnectSucceedAlt",
+        [105] = "Callback1_ConnectLedDriverFailed",
+        [106] = "Callback1_ConnectFailed",
+        [107] = "Callback1_Disconnected",
+        [201] = "Callback1_PortOpenFailed",
+        [300] = "Callback1_WriteProgrammerSucceed",
+        [301] = "Callback1_WriteProgrammerFailed",
+        [302] = "Callback1_ReadProgrammerSucceed",
+        [303] = "Callback1_ReadProgrammerFailed",
+        [400] = "Callback1_WriteLedDriverSucceed",
+        [401] = "Callback1_WriteLedDriverFailed",
+        [402] = "Callback1_WriteLedDriverFailed_402",
+        [403] = "Callback1_WriteLedDriverFailed_403",
+        [404] = "Callback1_WriteLedDriverFailed_404",
+        [500] = "Callback1_WriteProgress_500",
+        [501] = "Callback1_WriteProgress_501",
+        [600] = "Callback1_ReadLedDriverSucceed",
+        [601] = "Callback1_ReadLedDriverFailed_601",
+        [602] = "Callback1_ReadLedDriverFailed",
+        [603] = "Callback1_ReadLedDriverFailed_603",
+        [604] = "Callback1_ReadLedDriverFailed_604",
+        [605] = "Callback1_ReadLedDriverFailed_605",
+        [606] = "Callback1_ReadLedDriverFailed_606",
+        [607] = "Callback1_ReadLedDriverFailed_607",
+        [608] = "Callback1_ReadLedDriverFailed_608",
+        [700] = "Callback1_DeleteLedDriverSucceed",
+        [701] = "Callback1_DeleteLedDriverFailed",
+        [900] = "Callback1_ControlSucceed",
+        [901] = "Callback1_ControlFailed",
+        [1000] = "Callback1_ReadTemperatureSucceed",
+        [1001] = "Callback1_ReadTemperatureFailed",
+        [1700] = "Callback1_DeviceBusy"
     };
 
     private static readonly IReadOnlySet<int> FailureEventCodes = new HashSet<int>
     {
+        2, 3, 4,
+        103, 105, 106, 201,
+        301, 303,
+        401, 402, 403, 404,
+        601, 602, 603, 604, 605, 606, 607, 608,
+        701, 901, 1001, 1700,
         8001, 8003, 8005, 8008, 8011, 8014, 8017, 8019, 8021, 8023, 8025, 8027
+    };
+
+    private static readonly IReadOnlySet<int> ProgressEventCodes = new HashSet<int>
+    {
+        1, 100, 500, 501,
+        8000, 8006, 8009, 8012, 8015
     };
 
     public static string DescribeError(int code) =>
@@ -130,5 +166,7 @@ public static class SosenErrorCodes
 
     public static bool IsFailureEvent(int code) => FailureEventCodes.Contains(code);
 
-    public static bool IsKnownErrorCode(int code) => ErrorNames.ContainsKey(code);
+    public static bool IsProgressEvent(int code) => ProgressEventCodes.Contains(code);
+
+    public static bool IsKnownErrorCode(int code) => code != NoError && ErrorNames.ContainsKey(code);
 }
