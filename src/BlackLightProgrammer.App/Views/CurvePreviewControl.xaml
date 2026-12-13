@@ -4,128 +4,139 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d"
-             d:DesignHeight="210" d:DesignWidth="560">
-    <Border Background="#FFFFFF"
-            BorderBrush="#CBD5E1"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             TextOptions.TextFormattingMode="Display"
+             d:DesignHeight="420" d:DesignWidth="380">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </UserControl.Resources>
+
+    <Border Background="{DynamicResource Brush_Surface}"
+            BorderBrush="{DynamicResource Brush_Border}"
             BorderThickness="1"
-            CornerRadius="4"
-            Padding="8">
+            CornerRadius="6"
+            Padding="12">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <DockPanel Grid.Row="0" Margin="0,0,0,6">
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+            <!-- Header -->
+            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
                     <TextBlock Text="{DynamicResource Str_CurvePreviewHeader}"
                                FontWeight="SemiBold"
-                               Foreground="#1E293B"
-                               FontSize="12" />
+                               Foreground="{DynamicResource Brush_TextPrimary}"
+                               FontSize="13.5"
+                               VerticalAlignment="Center" />
                     <TextBlock Text="{Binding CurvePointCountText}"
                                Margin="8,0,0,0"
-                               Foreground="#64748B"
-                               FontSize="11.5" />
+                               Foreground="{DynamicResource Brush_TextMuted}"
+                               FontSize="11.5"
+                               VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock Text="{DynamicResource Str_CurveDragHint}"
                            DockPanel.Dock="Right"
                            HorizontalAlignment="Right"
-                           Foreground="#64748B"
-                           FontSize="11" />
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush_TextMuted}"
+                           FontSize="11"
+                           Visibility="{Binding CanEditCurve, Converter={StaticResource BoolToVis}}" />
             </DockPanel>
 
-            <Grid Grid.Row="1">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MinWidth="240" />
-                    <ColumnDefinition Width="8" />
-                    <ColumnDefinition Width="240" />
-                </Grid.ColumnDefinitions>
+            <!-- Plot -->
+            <Border Grid.Row="1"
+                    Background="#FFFFFF"
+                    BorderBrush="{DynamicResource Brush_Border}"
+                    BorderThickness="1"
+                    CornerRadius="5">
+                <Canvas x:Name="PlotCanvas"
+                        MinHeight="140"
+                        ClipToBounds="True"
+                        Background="Transparent"
+                        SizeChanged="OnPlotCanvasSizeChanged"
+                        MouseMove="OnPlotCanvasMouseMove"
+                        MouseLeftButtonUp="OnPlotCanvasMouseLeftButtonUp" />
+            </Border>
 
-                <Border Grid.Column="0"
-                        Background="#F8FAFC"
-                        BorderBrush="#CBD5E1"
-                        BorderThickness="1"
-                        CornerRadius="3">
-                    <Canvas x:Name="PlotCanvas"
-                            Height="168"
-                            ClipToBounds="True"
-                            Background="Transparent"
-                            SizeChanged="OnPlotCanvasSizeChanged"
-                            MouseMove="OnPlotCanvasMouseMove"
-                            MouseLeftButtonUp="OnPlotCanvasMouseLeftButtonUp" />
-                </Border>
+            <!-- Points Toolbar & Compact DataGrid -->
+            <Grid Grid.Row="2" Margin="0,10,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                <Grid Grid.Column="2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0"
+                            Orientation="Horizontal"
+                            Margin="0,0,0,6"
+                            Visibility="{Binding CanEditCurve, Converter={StaticResource BoolToVis}}">
+                    <Button Content="{DynamicResource Str_CurveAddPoint}"
+                            Command="{Binding AddCurvePointCommand}"
+                            Padding="8,3"
+                            Margin="0,0,4,0"
+                            FontSize="11" />
+                    <Button Content="{DynamicResource Str_CurveRemovePoint}"
+                            Command="{Binding RemoveCurvePointCommand}"
+                            Padding="8,3"
+                            Margin="0,0,4,0"
+                            FontSize="11" />
+                    <Button Content="{DynamicResource Str_CurveSortPoints}"
+                            Command="{Binding SortCurvePointsCommand}"
+                            Padding="8,3"
+                            FontSize="11" />
+                </StackPanel>
 
-                    <StackPanel Grid.Row="0"
-                                Orientation="Horizontal"
-                                Margin="0,0,0,4">
-                        <Button Content="{DynamicResource Str_CurveAddPoint}"
-                                Command="{Binding AddCurvePointCommand}"
-                                Padding="6,2"
-                                Margin="0,0,4,0"
-                                FontSize="11" />
-                        <Button Content="{DynamicResource Str_CurveRemovePoint}"
-                                Command="{Binding RemoveCurvePointCommand}"
-                                Padding="6,2"
-                                Margin="0,0,4,0"
-                                FontSize="11" />
-                        <Button Content="{DynamicResource Str_CurveSortPoints}"
-                                Command="{Binding SortCurvePointsCommand}"
-                                Padding="6,2"
-                                FontSize="11" />
-                    </StackPanel>
-
-                    <DataGrid Grid.Row="1"
-                              Height="140"
-                              ItemsSource="{Binding CurvePoints}"
-                              SelectedItem="{Binding SelectedCurvePoint}"
-                              IsReadOnly="{Binding IsReadOnly}"
-                              AutoGenerateColumns="False"
-                              CanUserAddRows="False"
-                              CanUserDeleteRows="False"
-                              CanUserResizeRows="False"
-                              CanUserSortColumns="False"
-                              HeadersVisibility="Column"
-                              GridLinesVisibility="Horizontal"
-                              SelectionMode="Single"
-                              FontSize="11.5"
-                              BorderBrush="#CBD5E1"
-                              BorderThickness="1"
-                              RowHeight="22">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Binding="{Binding Index}"
-                                                IsReadOnly="True"
-                                                Width="28">
-                                <DataGridTextColumn.HeaderTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="#" />
-                                    </DataTemplate>
-                                </DataGridTextColumn.HeaderTemplate>
-                            </DataGridTextColumn>
-                            <DataGridTextColumn Binding="{Binding X, UpdateSourceTrigger=LostFocus}"
-                                                Width="*">
-                                <DataGridTextColumn.HeaderTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{DynamicResource Str_CurveAxisX}" />
-                                    </DataTemplate>
-                                </DataGridTextColumn.HeaderTemplate>
-                            </DataGridTextColumn>
-                            <DataGridTextColumn Binding="{Binding Y, UpdateSourceTrigger=LostFocus}"
-                                                Width="*">
-                                <DataGridTextColumn.HeaderTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{DynamicResource Str_CurveAxisY}" />
-                                    </DataTemplate>
-                                </DataGridTextColumn.HeaderTemplate>
-                            </DataGridTextColumn>
-                        </DataGrid.Columns>
-                    </DataGrid>
-                </Grid>
+                <DataGrid Grid.Row="1"
+                          MaxHeight="130"
+                          ItemsSource="{Binding CurvePoints}"
+                          SelectedItem="{Binding SelectedCurvePoint}"
+                          IsReadOnly="{Binding IsReadOnly}"
+                          AutoGenerateColumns="False"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
+                          CanUserResizeRows="False"
+                          CanUserSortColumns="False"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="{DynamicResource Brush_Border}"
+                          Background="{DynamicResource Brush_Surface}"
+                          BorderBrush="{DynamicResource Brush_Border}"
+                          BorderThickness="1"
+                          SelectionMode="Single"
+                          FontFamily="Consolas"
+                          FontSize="11.5"
+                          RowHeight="24">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Binding="{Binding Index}"
+                                            IsReadOnly="True"
+                                            Width="32">
+                            <DataGridTextColumn.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="#" />
+                                </DataTemplate>
+                            </DataGridTextColumn.HeaderTemplate>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Binding="{Binding X, UpdateSourceTrigger=LostFocus}"
+                                            Width="*">
+                            <DataGridTextColumn.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{DynamicResource Str_CurveAxisX}" />
+                                </DataTemplate>
+                            </DataGridTextColumn.HeaderTemplate>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Binding="{Binding Y, UpdateSourceTrigger=LostFocus}"
+                                            Width="*">
+                            <DataGridTextColumn.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{DynamicResource Str_CurveAxisY}" />
+                                </DataTemplate>
+                            </DataGridTextColumn.HeaderTemplate>
+                        </DataGridTextColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
             </Grid>
         </Grid>
     </Border>

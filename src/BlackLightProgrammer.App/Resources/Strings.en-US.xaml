@@ -235,4 +235,18 @@
     <sys:String x:Key="Str_LeaseActiveFormat">Lease: {0} | {1} ({2})</sys:String>
     <sys:String x:Key="Str_AdapterDiagTransport">Host</sys:String>
 
+    <!-- Output Operating Window Chart -->
+    <sys:String x:Key="Str_OutputWindowTitle">Operating Window (V–I)</sys:String>
+    <sys:String x:Key="Str_OutputWindowPreviewOnlyHint">Live preview</sys:String>
+    <sys:String x:Key="Str_OutputWindowInRange">In Window</sys:String>
+    <sys:String x:Key="Str_OutputWindowOutOfRange">Out of Range</sys:String>
+    <sys:String x:Key="Str_OutputWindowMetricCurrent">Set Current</sys:String>
+    <sys:String x:Key="Str_OutputWindowMetricMaxV">Max Voltage @ I</sys:String>
+    <sys:String x:Key="Str_OutputWindowMetricPower">Output Power</sys:String>
+    <sys:String x:Key="Str_OutputWindowAxisCurrent">Current (mA)</sys:String>
+    <sys:String x:Key="Str_OutputWindowAxisVoltage">Voltage (V)</sys:String>
+    <sys:String x:Key="Str_OutputWindowLegendArea">Operating Area</sys:String>
+    <sys:String x:Key="Str_OutputWindowLegendLimit">Power Limit</sys:String>
+    <sys:String x:Key="Str_OutputWindowLegendPoint">Active Point</sys:String>
+
 </ResourceDictionary>

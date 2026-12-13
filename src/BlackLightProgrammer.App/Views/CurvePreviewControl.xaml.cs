@@ -13,18 +13,27 @@ namespace BlackLightProgrammer.App.Views;
 
 public partial class CurvePreviewControl : UserControl
 {
-    private const double PadLeft = 38;
-    private const double PadRight = 14;
-    private const double PadTop = 12;
-    private const double PadBottom = 22;
+    private const double PadLeft = 42;
+    private const double PadRight = 16;
+    private const double PadTop = 14;
+    private const double PadBottom = 24;
 
-    private static readonly Brush GridStroke = new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0));
-    private static readonly Brush AxisStroke = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
-    private static readonly Brush AxisLabelBrush = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
-    private static readonly Brush CurveLineStroke = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB));
-    private static readonly Brush PointFillBrush = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB));
+    private static readonly Brush HorizontalGridBrush = new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE7));
+    private static readonly Brush VerticalGridBrush = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9));
+    private static readonly Brush AxisStroke = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1));
+    private static readonly Brush AxisLabelBrush = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
+    private static readonly Brush CurveLineStroke = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
+    private static readonly LinearGradientBrush CurveFillBrush = new(
+        Color.FromArgb(0x20, 0x18, 0x18, 0x1B),
+        Color.FromArgb(0x05, 0x18, 0x18, 0x1B),
+        new Point(0, 0),
+        new Point(0, 1));
+    private static readonly Brush PointFillBrush = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
+    private static readonly Brush PointHaloBrush = new SolidColorBrush(Color.FromArgb(0x22, 0x18, 0x18, 0x1B));
     private static readonly Brush SelectedPointFillBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06));
+    private static readonly Brush SelectedPointHaloBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xD9, 0x77, 0x06));
     private static readonly Brush PointBorderBrush = Brushes.White;
+    private static readonly FontFamily MonoFont = new("Consolas");
 
     private ParameterItemViewModel? _boundItem;
     private readonly List<EditableCurvePoint> _hookedPoints = new();
@@ -36,12 +45,16 @@ public partial class CurvePreviewControl : UserControl
 
     static CurvePreviewControl()
     {
-        GridStroke.Freeze();
+        HorizontalGridBrush.Freeze();
+        VerticalGridBrush.Freeze();
         AxisStroke.Freeze();
         AxisLabelBrush.Freeze();
         CurveLineStroke.Freeze();
+        CurveFillBrush.Freeze();
         PointFillBrush.Freeze();
+        PointHaloBrush.Freeze();
         SelectedPointFillBrush.Freeze();
+        SelectedPointHaloBrush.Freeze();
         PointBorderBrush.Freeze();
     }
 
@@ -181,19 +194,50 @@ public partial class CurvePreviewControl : UserControl
             screenPoints.Add((i, pos, pt));
         }
 
+        if (screenPoints.Count >= 2)
+        {
+            var areaPolygon = new Polygon
+            {
+                Fill = CurveFillBrush,
+                StrokeThickness = 0
+            };
+            var baselineY = PadTop + plotHeight;
+            areaPolygon.Points.Add(new Point(screenPoints[0].ScreenPos.X, baselineY));
+            foreach (var (_, screenPos, _) in screenPoints)
+            {
+                areaPolygon.Points.Add(screenPos);
+            }
+
+            areaPolygon.Points.Add(new Point(screenPoints[^1].ScreenPos.X, baselineY));
+            PlotCanvas.Children.Add(areaPolygon);
+        }
+
         PlotCanvas.Children.Add(polyline);
 
         foreach (var (index, pos, model) in screenPoints)
         {
             var isSelected = ReferenceEquals(model, _boundItem.SelectedCurvePoint);
-            var diameter = isSelected ? 10.0 : 8.0;
+
+            const double haloDiameter = 16;
+            var halo = new Ellipse
+            {
+                Width = haloDiameter,
+                Height = haloDiameter,
+                Fill = isSelected ? SelectedPointHaloBrush : PointHaloBrush,
+                IsHitTestVisible = false
+            };
+            Canvas.SetLeft(halo, pos.X - haloDiameter / 2.0);
+            Canvas.SetTop(halo, pos.Y - haloDiameter / 2.0);
+            PlotCanvas.Children.Add(halo);
+
+            var diameter = isSelected ? 10.0 : 9.0;
             var marker = new Ellipse
             {
                 Width = diameter,
                 Height = diameter,
                 Fill = isSelected ? SelectedPointFillBrush : PointFillBrush,
                 Stroke = PointBorderBrush,
-                StrokeThickness = 1.5,
+                StrokeThickness = 2,
                 Cursor = _boundItem.IsReadOnly ? Cursors.Arrow : Cursors.Hand,
                 Tag = index,
                 ToolTip = $"({model.X.ToString("G", CultureInfo.InvariantCulture)}, {model.Y.ToString("G", CultureInfo.InvariantCulture)})"
@@ -239,47 +283,61 @@ public partial class CurvePreviewControl : UserControl
         for (var i = 0; i <= divisions; i++)
         {
             var frac = i / (double)divisions;
-            var y = PadTop + plotHeight * (1.0 - frac);
+            var y = Snap(PadTop + plotHeight * (1.0 - frac));
             var hLine = new Line
             {
-                X1 = PadLeft,
+                X1 = Snap(PadLeft),
                 Y1 = y,
-                X2 = PadLeft + plotWidth,
+                X2 = Snap(PadLeft + plotWidth),
                 Y2 = y,
-                Stroke = i == 0 ? AxisStroke : GridStroke,
+                Stroke = i == 0 ? AxisStroke : HorizontalGridBrush,
                 StrokeThickness = 1
             };
+            if (i > 0)
+            {
+                hLine.StrokeDashArray = [2, 3];
+            }
+
             PlotCanvas.Children.Add(hLine);
 
             var yVal = _plotMinY + (_plotMaxY - _plotMinY) * frac;
             AddAxisLabel(
                 yVal.ToString("0.##", CultureInfo.InvariantCulture),
-                x: 2,
+                x: 0,
                 y: y - 7,
-                width: PadLeft - 6,
+                width: PadLeft - 8,
                 TextAlignment.Right);
 
-            var x = PadLeft + plotWidth * frac;
+            var x = Snap(PadLeft + plotWidth * frac);
             var vLine = new Line
             {
                 X1 = x,
-                Y1 = PadTop,
+                Y1 = Snap(PadTop),
                 X2 = x,
-                Y2 = PadTop + plotHeight,
-                Stroke = i == 0 ? AxisStroke : GridStroke,
+                Y2 = Snap(PadTop + plotHeight),
+                Stroke = i == 0 ? AxisStroke : VerticalGridBrush,
                 StrokeThickness = 1
             };
             PlotCanvas.Children.Add(vLine);
 
             var xVal = _plotMinX + (_plotMaxX - _plotMinX) * frac;
-            AddAxisLabel(
-                xVal.ToString("0.##", CultureInfo.InvariantCulture),
-                x: x - 18,
-                y: PadTop + plotHeight + 3,
-                width: 36,
-                TextAlignment.Center);
+            var xLabel = new TextBlock
+            {
+                Text = xVal.ToString("0.##", CultureInfo.InvariantCulture),
+                Foreground = AxisLabelBrush,
+                FontFamily = MonoFont,
+                FontSize = 10
+            };
+            xLabel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var labelW = xLabel.DesiredSize.Width;
+            var labelLeft = Math.Clamp(x - labelW / 2.0, PadLeft - 10, PadLeft + plotWidth + 12 - labelW);
+            Canvas.SetLeft(xLabel, labelLeft);
+            Canvas.SetTop(xLabel, PadTop + plotHeight + 4);
+            PlotCanvas.Children.Add(xLabel);
         }
     }
+
+    private static double Snap(double coord) => Math.Floor(coord) + 0.5;
 
     private void AddAxisLabel(string text, double x, double y, double width, TextAlignment alignment)
     {
@@ -287,6 +345,7 @@ public partial class CurvePreviewControl : UserControl
         {
             Text = text,
             Foreground = AxisLabelBrush,
+            FontFamily = MonoFont,
             FontSize = 10,
             Width = width,
             TextAlignment = alignment

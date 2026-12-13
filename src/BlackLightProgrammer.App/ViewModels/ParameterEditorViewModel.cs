@@ -58,6 +58,9 @@ public sealed partial class ParameterItemViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasNumericParseError;
 
+    [ObservableProperty]
+    private bool _isLockedByDependency;
+
     public ParameterItemViewModel(ParameterDescriptor descriptor, Action onChanged)
     {
         Descriptor = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
@@ -83,6 +86,16 @@ public sealed partial class ParameterItemViewModel : ObservableObject
     public bool HasUnit => !string.IsNullOrWhiteSpace(Descriptor.Unit);
 
     public bool IsReadOnly => Descriptor.ReadOnly || Descriptor.Kind == ParameterKind.ReadOnly;
+
+    public bool IsEditable => !IsReadOnly && !IsLockedByDependency;
+
+    public bool IsEffectivelyReadOnly => IsReadOnly || IsLockedByDependency;
+
+    partial void OnIsLockedByDependencyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsEditable));
+        OnPropertyChanged(nameof(IsEffectivelyReadOnly));
+    }
 
     public bool IsNumericOutOfRange =>
         !HasNumericParseError &&
@@ -396,6 +409,26 @@ public sealed partial class ParameterItemViewModel : ObservableObject
         RemoveCurvePointCommand.NotifyCanExecuteChanged();
     }
 
+    public void UpdateReadOnlyPreviewCurve(IReadOnlyList<CurvePoint> points)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+
+        if (Descriptor.Kind != ParameterKind.Curve || !IsReadOnly)
+        {
+            return;
+        }
+
+        _suppressCallbacks = true;
+        try
+        {
+            ReplaceCurvePoints(points);
+        }
+        finally
+        {
+            _suppressCallbacks = false;
+        }
+    }
+
     private void HookCurvePoint(EditableCurvePoint point) =>
         point.PropertyChanged += OnCurvePointPropertyChanged;
 
@@ -474,8 +507,203 @@ public sealed partial class ParameterItemViewModel : ObservableObject
     }
 }
 
+public sealed partial class OutputOperatingWindowViewModel : ObservableObject
+{
+    private readonly ParameterItemViewModel _currentItem;
+    private readonly ParameterItemViewModel _voltageItem;
+    private readonly ParameterItemViewModel? _currentMinItem;
+    private readonly ParameterItemViewModel? _currentMaxItem;
+    private readonly ParameterItemViewModel? _voltageMinItem;
+    private readonly ParameterItemViewModel? _voltageMaxItem;
+    private readonly ParameterItemViewModel? _ratedPowerItem;
+    private readonly ParameterItemViewModel? _voltageEditableItem;
+
+    public OutputOperatingWindowViewModel(
+        ParameterItemViewModel currentItem,
+        ParameterItemViewModel voltageItem,
+        ParameterItemViewModel? currentMinItem,
+        ParameterItemViewModel? currentMaxItem,
+        ParameterItemViewModel? voltageMinItem,
+        ParameterItemViewModel? voltageMaxItem,
+        ParameterItemViewModel? ratedPowerItem,
+        ParameterItemViewModel? voltageEditableItem)
+    {
+        _currentItem = currentItem ?? throw new ArgumentNullException(nameof(currentItem));
+        _voltageItem = voltageItem ?? throw new ArgumentNullException(nameof(voltageItem));
+        _currentMinItem = currentMinItem;
+        _currentMaxItem = currentMaxItem;
+        _voltageMinItem = voltageMinItem;
+        _voltageMaxItem = voltageMaxItem;
+        _ratedPowerItem = ratedPowerItem;
+        _voltageEditableItem = voltageEditableItem;
+
+        Hook(_currentItem);
+        Hook(_voltageItem);
+        Hook(_currentMinItem);
+        Hook(_currentMaxItem);
+        Hook(_voltageMinItem);
+        Hook(_voltageMaxItem);
+        Hook(_ratedPowerItem);
+        Hook(_voltageEditableItem);
+
+        Refresh();
+    }
+
+    public event EventHandler? WindowChanged;
+
+    public double MinCurrentMa { get; private set; }
+    public double MaxCurrentMa { get; private set; }
+    public double CurrentMa { get; private set; }
+    public double MinVoltageV { get; private set; }
+    public double MaxVoltageV { get; private set; }
+    public double VoltageV { get; private set; }
+    public double RatedPowerW { get; private set; }
+    public bool IsVoltageEditable { get; private set; }
+    public double EffectiveMaxVoltageAtCurrentV { get; private set; }
+    public double KneeCurrentMa { get; private set; }
+    public double ActivePointVoltageV { get; private set; }
+    public double ActivePowerW { get; private set; }
+    public bool IsWithinWindow { get; private set; }
+
+    public string CurrentSummaryText => double.IsFinite(CurrentMa)
+        ? string.Create(CultureInfo.InvariantCulture, $"{CurrentMa:0.##} mA")
+        : "—";
+
+    public string MaxVoltageSummaryText => double.IsFinite(EffectiveMaxVoltageAtCurrentV)
+        ? string.Create(CultureInfo.InvariantCulture, $"{EffectiveMaxVoltageAtCurrentV:0.#} V")
+        : "—";
+
+    public string PowerSummaryText => double.IsFinite(ActivePowerW)
+        ? string.Create(CultureInfo.InvariantCulture, $"{ActivePowerW:0.#} W")
+        : "—";
+
+    public string RatedPowerLabelText => RatedPowerW > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"{RatedPowerW:0.#} W")
+        : string.Empty;
+
+    public string StatusBadgeText => IsWithinWindow
+        ? AppStrings.Get("Str_OutputWindowInRange")
+        : AppStrings.Get("Str_OutputWindowOutOfRange");
+
+    public void Refresh()
+    {
+        var iMin = ReadBound(_currentMinItem, _currentItem.Descriptor.Min, 0);
+        var iMax = ReadBound(_currentMaxItem, _currentItem.Descriptor.Max, Math.Max(iMin, _currentItem.NumberValue));
+        if (iMax < iMin)
+        {
+            (iMin, iMax) = (iMax, iMin);
+        }
+
+        var vMin = ReadBound(_voltageMinItem, _voltageItem.Descriptor.Min, 0);
+        var vMax = ReadBound(_voltageMaxItem, _voltageItem.Descriptor.Max, Math.Max(vMin, _voltageItem.NumberValue));
+        if (vMax < vMin)
+        {
+            (vMin, vMax) = (vMax, vMin);
+        }
+
+        MinCurrentMa = iMin;
+        MaxCurrentMa = iMax;
+        MinVoltageV = vMin;
+        MaxVoltageV = vMax;
+
+        CurrentMa = _currentItem.HasNumericParseError ? double.NaN : _currentItem.NumberValue;
+        VoltageV = _voltageItem.HasNumericParseError ? double.NaN : _voltageItem.NumberValue;
+        RatedPowerW = _ratedPowerItem is not null &&
+                      !_ratedPowerItem.HasNumericParseError &&
+                      double.IsFinite(_ratedPowerItem.NumberValue) &&
+                      _ratedPowerItem.NumberValue > 0
+            ? _ratedPowerItem.NumberValue
+            : 0;
+        IsVoltageEditable = _voltageEditableItem?.BoolValue ?? false;
+
+        if (RatedPowerW > 0 && double.IsFinite(CurrentMa) && CurrentMa > 0)
+        {
+            EffectiveMaxVoltageAtCurrentV = Math.Clamp(RatedPowerW / (CurrentMa / 1000.0), MinVoltageV, MaxVoltageV);
+        }
+        else
+        {
+            EffectiveMaxVoltageAtCurrentV = MaxVoltageV;
+        }
+
+        if (RatedPowerW > 0 && MaxVoltageV > 0)
+        {
+            KneeCurrentMa = Math.Clamp((RatedPowerW / MaxVoltageV) * 1000.0, MinCurrentMa, MaxCurrentMa);
+        }
+        else
+        {
+            KneeCurrentMa = MaxCurrentMa;
+        }
+
+        if (IsVoltageEditable)
+        {
+            ActivePointVoltageV = VoltageV;
+        }
+        else if (RatedPowerW > 0 && double.IsFinite(CurrentMa) && CurrentMa > 0)
+        {
+            ActivePointVoltageV = EffectiveMaxVoltageAtCurrentV;
+        }
+        else
+        {
+            ActivePointVoltageV = VoltageV;
+        }
+
+        ActivePowerW = double.IsFinite(CurrentMa) && double.IsFinite(ActivePointVoltageV)
+            ? Math.Max(0, (CurrentMa / 1000.0) * ActivePointVoltageV)
+            : double.NaN;
+
+        IsWithinWindow =
+            !_currentItem.HasNumericParseError &&
+            !(IsVoltageEditable && _voltageItem.HasNumericParseError) &&
+            double.IsFinite(CurrentMa) &&
+            double.IsFinite(ActivePointVoltageV) &&
+            CurrentMa >= MinCurrentMa - 1e-6 &&
+            CurrentMa <= MaxCurrentMa + 1e-6 &&
+            ActivePointVoltageV >= MinVoltageV - 1e-6 &&
+            ActivePointVoltageV <= MaxVoltageV + 1e-6 &&
+            (RatedPowerW <= 0 || ActivePowerW <= RatedPowerW * 1.005 + 0.05);
+
+        OnPropertyChanged(string.Empty);
+        WindowChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Hook(ParameterItemViewModel? item)
+    {
+        if (item is not null)
+        {
+            item.PropertyChanged += OnWatchedItemPropertyChanged;
+        }
+    }
+
+    private void OnWatchedItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ParameterItemViewModel.NumberValue) or
+            nameof(ParameterItemViewModel.BoolValue) or
+            nameof(ParameterItemViewModel.HasNumericParseError))
+        {
+            Refresh();
+        }
+    }
+
+    private static double ReadBound(ParameterItemViewModel? item, double? descriptorBound, double fallback)
+    {
+        if (descriptorBound.HasValue && double.IsFinite(descriptorBound.Value))
+        {
+            return descriptorBound.Value;
+        }
+
+        if (item is not null && !item.HasNumericParseError && double.IsFinite(item.NumberValue))
+        {
+            return item.NumberValue;
+        }
+
+        return double.IsFinite(fallback) ? fallback : 0;
+    }
+}
+
 public sealed class ParameterGroupViewModel
 {
+    private const int MaxTimerStages = 8;
+
     private static readonly HashSet<string> RedundantOutputReadOnlyKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "output_current_min_ma",
@@ -485,13 +713,30 @@ public sealed class ParameterGroupViewModel
         "rated_power_w"
     };
 
+    private readonly Dictionary<string, ParameterItemViewModel> _itemsByKey;
+
     public ParameterGroupViewModel(string groupName, IReadOnlyList<ParameterItemViewModel> parameters)
     {
         GroupName = groupName;
         Parameters = new ObservableCollection<ParameterItemViewModel>(parameters);
-        VisibleParameters = string.Equals(groupName, "Output", StringComparison.OrdinalIgnoreCase)
-            ? parameters.Where(p => !(p.IsReadOnly && RedundantOutputReadOnlyKeys.Contains(p.Key))).ToArray()
-            : parameters.ToArray();
+        _itemsByKey = new Dictionary<string, ParameterItemViewModel>(parameters.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var item in parameters)
+        {
+            _itemsByKey.TryAdd(item.Key, item);
+        }
+
+        PrimaryCurveParameter = parameters.FirstOrDefault(p => p.Kind == ParameterKind.Curve);
+        OutputOperatingWindow = TryCreateOutputOperatingWindow(groupName, _itemsByKey);
+
+        VisibleParameters = parameters
+            .Where(p => !(HasCurveChart && ReferenceEquals(p, PrimaryCurveParameter)))
+            .Where(p => !(string.Equals(groupName, "Output", StringComparison.OrdinalIgnoreCase) &&
+                          p.IsReadOnly &&
+                          RedundantOutputReadOnlyKeys.Contains(p.Key)))
+            .ToArray();
+
+        HookDerivedPreviewSources();
+        RefreshDerivedVisuals();
     }
 
     public string GroupName { get; }
@@ -499,6 +744,199 @@ public sealed class ParameterGroupViewModel
     public ObservableCollection<ParameterItemViewModel> Parameters { get; }
 
     public IReadOnlyList<ParameterItemViewModel> VisibleParameters { get; }
+
+    public ParameterItemViewModel? PrimaryCurveParameter { get; }
+
+    public OutputOperatingWindowViewModel? OutputOperatingWindow { get; }
+
+    public bool HasOutputWindowChart => OutputOperatingWindow is not null;
+
+    public bool HasCurveChart => !HasOutputWindowChart && PrimaryCurveParameter is not null;
+
+    public bool HasSideChart => HasOutputWindowChart || HasCurveChart;
+
+    public void RefreshDerivedVisuals()
+    {
+        UpdateDependencyLocks();
+        OutputOperatingWindow?.Refresh();
+
+        if (PrimaryCurveParameter is not { IsReadOnly: true })
+        {
+            return;
+        }
+
+        if (string.Equals(PrimaryCurveParameter.Key, "dimming_curve", StringComparison.OrdinalIgnoreCase))
+        {
+            PrimaryCurveParameter.UpdateReadOnlyPreviewCurve(BuildDimmingPreviewPoints());
+        }
+        else if (string.Equals(PrimaryCurveParameter.Key, "timer_schedule", StringComparison.OrdinalIgnoreCase))
+        {
+            PrimaryCurveParameter.UpdateReadOnlyPreviewCurve(BuildTimerPreviewPoints());
+        }
+    }
+
+    private void UpdateDependencyLocks()
+    {
+        if (string.Equals(GroupName, "Output", StringComparison.OrdinalIgnoreCase) &&
+            _itemsByKey.TryGetValue("output_voltage_v", out var voltageItem) &&
+            _itemsByKey.TryGetValue("output_voltage_editable", out var editableItem))
+        {
+            voltageItem.IsLockedByDependency = !editableItem.BoolValue;
+        }
+    }
+
+    private void HookDerivedPreviewSources()
+    {
+        if (string.Equals(GroupName, "Output", StringComparison.OrdinalIgnoreCase) &&
+            _itemsByKey.ContainsKey("output_voltage_v") &&
+            _itemsByKey.TryGetValue("output_voltage_editable", out var editableItem))
+        {
+            editableItem.PropertyChanged += OnDependencySourceChanged;
+        }
+
+        if (PrimaryCurveParameter is not { IsReadOnly: true })
+        {
+            return;
+        }
+
+        if (string.Equals(PrimaryCurveParameter.Key, "dimming_curve", StringComparison.OrdinalIgnoreCase))
+        {
+            HookScalar("dimming_start_voltage_v");
+            HookScalar("dimming_start_level_pct");
+            HookScalar("dimming_end_voltage_v");
+            HookScalar("dimming_end_level_pct");
+        }
+        else if (string.Equals(PrimaryCurveParameter.Key, "timer_schedule", StringComparison.OrdinalIgnoreCase))
+        {
+            HookScalar("timer_segment_count");
+            for (int i = 1; i <= MaxTimerStages; i++)
+            {
+                HookScalar($"timer_stage_{i}_level_pct");
+                HookScalar($"timer_stage_{i}_hours");
+            }
+        }
+    }
+
+    private void HookScalar(string key)
+    {
+        if (_itemsByKey.TryGetValue(key, out var item))
+        {
+            item.PropertyChanged += OnDerivedPreviewSourceChanged;
+        }
+    }
+
+    private void OnDerivedPreviewSourceChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ParameterItemViewModel.NumberValue))
+        {
+            RefreshDerivedVisuals();
+        }
+    }
+
+    private void OnDependencySourceChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ParameterItemViewModel.BoolValue))
+        {
+            UpdateDependencyLocks();
+        }
+    }
+
+    private IReadOnlyList<CurvePoint> BuildDimmingPreviewPoints()
+    {
+        var startV = ReadScalarOr("dimming_start_voltage_v", 0);
+        var startLvl = ReadScalarOr("dimming_start_level_pct", 0);
+        var endV = ReadScalarOr("dimming_end_voltage_v", 10);
+        var endLvl = ReadScalarOr("dimming_end_level_pct", 100);
+
+        if (endV < startV)
+        {
+            endV = startV;
+        }
+
+        if (Math.Abs(endV - startV) < 1e-6)
+        {
+            return [new CurvePoint(startV, startLvl)];
+        }
+
+        return
+        [
+            new CurvePoint(startV, startLvl),
+            new CurvePoint(endV, endLvl)
+        ];
+    }
+
+    private IReadOnlyList<CurvePoint> BuildTimerPreviewPoints()
+    {
+        var rawSegCount = ReadScalarOr("timer_segment_count", 0);
+        int segmentCount = Math.Clamp((int)Math.Round(rawSegCount), 0, MaxTimerStages);
+        if (segmentCount == 0)
+        {
+            return [new CurvePoint(0, 100)];
+        }
+
+        var points = new List<CurvePoint>(segmentCount);
+        double cumulativeHours = 0;
+        for (int i = 1; i <= segmentCount; i++)
+        {
+            double level = ReadScalarOr($"timer_stage_{i}_level_pct", 100);
+            double holdHours = Math.Max(0, ReadScalarOr($"timer_stage_{i}_hours", 0));
+            points.Add(new CurvePoint(cumulativeHours, level));
+            cumulativeHours += holdHours;
+        }
+
+        return points;
+    }
+
+    private double ReadScalarOr(string key, double fallback)
+    {
+        if (_itemsByKey.TryGetValue(key, out var item) &&
+            !item.HasNumericParseError &&
+            double.IsFinite(item.NumberValue))
+        {
+            return item.NumberValue;
+        }
+
+        return fallback;
+    }
+
+    private static OutputOperatingWindowViewModel? TryCreateOutputOperatingWindow(
+        string groupName,
+        IReadOnlyDictionary<string, ParameterItemViewModel> itemsByKey)
+    {
+        if (!string.Equals(groupName, "Output", StringComparison.OrdinalIgnoreCase) ||
+            !itemsByKey.TryGetValue("output_current_ma", out var currentItem) ||
+            !itemsByKey.TryGetValue("output_voltage_v", out var voltageItem))
+        {
+            return null;
+        }
+
+        itemsByKey.TryGetValue("output_current_min_ma", out var currentMinItem);
+        itemsByKey.TryGetValue("output_current_max_ma", out var currentMaxItem);
+        itemsByKey.TryGetValue("output_voltage_min_v", out var voltageMinItem);
+        itemsByKey.TryGetValue("output_voltage_max_v", out var voltageMaxItem);
+        itemsByKey.TryGetValue("rated_power_w", out var ratedPowerItem);
+        itemsByKey.TryGetValue("output_voltage_editable", out var voltageEditableItem);
+
+        bool hasCurrentBounds = currentItem.HasNumericRange ||
+                                (currentMaxItem is not null && double.IsFinite(currentMaxItem.NumberValue) && currentMaxItem.NumberValue > 0);
+        bool hasVoltageBounds = voltageItem.HasNumericRange ||
+                                (voltageMaxItem is not null && double.IsFinite(voltageMaxItem.NumberValue) && voltageMaxItem.NumberValue > 0);
+
+        if (!hasCurrentBounds || !hasVoltageBounds)
+        {
+            return null;
+        }
+
+        return new OutputOperatingWindowViewModel(
+            currentItem,
+            voltageItem,
+            currentMinItem,
+            currentMaxItem,
+            voltageMinItem,
+            voltageMaxItem,
+            ratedPowerItem,
+            voltageEditableItem);
+    }
 }
 
 public sealed partial class ParameterEditorViewModel : ObservableObject
@@ -617,6 +1055,11 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
 
         OnPropertyChanged(nameof(ModelSummaryText));
         OnPropertyChanged(nameof(HasModelSummary));
+        foreach (var group in Groups)
+        {
+            group.RefreshDerivedVisuals();
+        }
+
         RecalculateModifiedCount();
     }
 
@@ -641,6 +1084,11 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
 
         OnPropertyChanged(nameof(ModelSummaryText));
         OnPropertyChanged(nameof(HasModelSummary));
+        foreach (var group in Groups)
+        {
+            group.RefreshDerivedVisuals();
+        }
+
         RecalculateModifiedCount();
     }
 
@@ -661,6 +1109,11 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
 
         OnPropertyChanged(nameof(ModelSummaryText));
         OnPropertyChanged(nameof(HasModelSummary));
+        foreach (var group in Groups)
+        {
+            group.RefreshDerivedVisuals();
+        }
+
         RecalculateModifiedCount();
     }
 
