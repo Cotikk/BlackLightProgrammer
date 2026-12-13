@@ -5,420 +5,964 @@
         xmlns:views="clr-namespace:BlackLightProgrammer.App.Views"
         Title="{Binding WindowTitle}"
         Width="1280"
-        Height="720"
+        Height="740"
         MinWidth="1024"
         MinHeight="640"
         WindowStartupLocation="CenterScreen"
         Icon="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-icon.ico"
-        Background="#F4F6F8">
+        Background="{DynamicResource Brush_Canvas}">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="42"
+                      ResizeBorderThickness="6"
+                      GlassFrameThickness="0"
+                      CornerRadius="0" />
+    </WindowChrome.WindowChrome>
+
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <views:InverseBooleanToVisibilityConverter x:Key="InvBoolToVis" />
         <views:InverseBooleanConverter x:Key="InvBool" />
-        <views:DistinctSubtitleVisibilityConverter x:Key="DistinctSubVis" />
     </Window.Resources>
 
-    <Grid Margin="8">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" MinHeight="280" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+    <Border x:Name="RootWindowBorder"
+            Background="{DynamicResource Brush_Canvas}"
+            BorderBrush="{DynamicResource Brush_Border}"
+            BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="32" />
+            </Grid.RowDefinitions>
 
-        <!-- Top Device & Session Bar -->
-        <Border Grid.Row="0"
-                Background="#FFFFFF"
-                BorderBrush="#CBD5E1"
-                BorderThickness="1"
-                CornerRadius="4"
-                Padding="10,7"
-                Margin="0,0,0,7">
-            <StackPanel>
-                <!-- Row 1: Calm Primary Toolbar -->
+            <!-- Row 0: Custom Title Header -->
+            <Border Grid.Row="0"
+                    Background="{DynamicResource Brush_Surface}"
+                    BorderBrush="{DynamicResource Brush_Border}"
+                    BorderThickness="0,0,0,1"
+                    Padding="14,0,6,0">
                 <DockPanel LastChildFill="False">
                     <StackPanel DockPanel.Dock="Left"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center">
-                        <Image Source="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-logo.png"
-                               Width="24"
-                               Height="24"
+                        <Image Source="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-wordmark.png"
+                               Height="20"
                                Stretch="Uniform"
                                RenderOptions.BitmapScalingMode="HighQuality"
                                VerticalAlignment="Center"
-                               Margin="0,0,10,0"
                                ToolTip="{DynamicResource Str_AppTitle}" />
-                        <TextBlock Text="{DynamicResource Str_BrandLabel}"
-                                   VerticalAlignment="Center"
-                                   FontWeight="SemiBold"
-                                   Foreground="#334155"
-                                   Margin="0,0,6,0" />
-                        <ComboBox Width="110"
-                                  ItemsSource="{Binding DeviceBar.Brands}"
-                                  SelectedItem="{Binding DeviceBar.SelectedBrandId}"
-                                  IsEnabled="{Binding DeviceBar.CanSelectBrand}"
-                                  Padding="6,3"
-                                  Margin="0,0,12,0" />
-
-                        <TextBlock Text="{DynamicResource Str_PortShortLabel}"
-                                   VerticalAlignment="Center"
-                                   FontWeight="SemiBold"
-                                   Foreground="#334155"
-                                   Margin="0,0,6,0" />
-                        <ComboBox MinWidth="210"
-                                  MaxWidth="310"
-                                  ItemsSource="{Binding DeviceBar.Ports}"
-                                  SelectedItem="{Binding DeviceBar.SelectedPort}"
-                                  IsEnabled="{Binding DeviceBar.CanEditConnectionSettings}"
-                                  DisplayMemberPath="DisplayText"
-                                  Padding="6,3"
-                                  Margin="0,0,6,0" />
-
-                        <Button Content="{DynamicResource Str_RefreshPorts}"
-                                ToolTip="{DynamicResource Str_RefreshPortsTooltip}"
-                                Command="{Binding RefreshPortsCommand}"
-                                Padding="8,3"
-                                Margin="0,0,6,0" />
-
-                        <Button Content="{Binding DeviceBar.ConnectButtonText}"
-                                Command="{Binding ToggleConnectCommand}"
-                                Padding="12,3"
-                                Margin="0,0,8,0"
-                                FontWeight="SemiBold" />
-
-                        <Border CornerRadius="3"
+                        <Border Width="1"
+                                Height="16"
+                                Background="{DynamicResource Brush_BorderStrong}"
+                                Margin="12,0"
+                                VerticalAlignment="Center" />
+                        <TextBlock Text="{DynamicResource Str_HeaderProductTitle}"
+                                   FontSize="13.5"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource Brush_TextSecondary}"
+                                   VerticalAlignment="Center" />
+                        <Border Background="{DynamicResource Brush_SurfaceMuted}"
+                                BorderBrush="{DynamicResource Brush_Border}"
                                 BorderThickness="1"
-                                Padding="8,3"
+                                CornerRadius="4"
+                                Padding="6,1"
+                                Margin="10,0,0,0"
                                 VerticalAlignment="Center">
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Setter Property="Background" Value="#F1F5F9" />
-                                    <Setter Property="BorderBrush" Value="#CBD5E1" />
+                            <TextBlock Text="{Binding AppVersionText}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource Brush_TextMuted}"
+                                       FontFamily="Consolas" />
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button Content="─"
+                                ToolTip="{DynamicResource Str_WinMinimize}"
+                                Style="{DynamicResource WindowChromeButtonStyle}"
+                                Click="OnMinimizeClick" />
+                        <Button x:Name="MaximizeRestoreButton"
+                                Content="□"
+                                ToolTip="{DynamicResource Str_WinMaximize}"
+                                Style="{DynamicResource WindowChromeButtonStyle}"
+                                Click="OnMaximizeRestoreClick" />
+                        <Button Content="✕"
+                                ToolTip="{DynamicResource Str_WinClose}"
+                                Style="{DynamicResource WindowChromeCloseButtonStyle}"
+                                Click="OnCloseClick" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Row 1: 5 Navigation Tabs -->
+            <Border Grid.Row="1"
+                    Background="{DynamicResource Brush_Surface}"
+                    BorderBrush="{DynamicResource Brush_Border}"
+                    BorderThickness="0,0,0,1"
+                    Padding="14,4,14,0">
+                <StackPanel Orientation="Horizontal">
+                    <ToggleButton Style="{DynamicResource TopNavTabButtonStyle}"
+                                  IsChecked="{Binding IsProgrammingTabActive, Mode=OneWay}"
+                                  Command="{Binding SelectTabCommand}"
+                                  CommandParameter="0">
+                        <TextBlock Text="{DynamicResource Str_TabProgramming}" />
+                    </ToggleButton>
+
+                    <ToggleButton Style="{DynamicResource TopNavTabButtonStyle}"
+                                  IsChecked="{Binding IsModelCatalogTabActive, Mode=OneWay}"
+                                  Command="{Binding SelectTabCommand}"
+                                  CommandParameter="1">
+                        <TextBlock Text="{DynamicResource Str_TabModelCatalog}" />
+                    </ToggleButton>
+
+                    <ToggleButton Style="{DynamicResource TopNavTabButtonStyle}"
+                                  IsChecked="{Binding IsConnectionTabActive, Mode=OneWay}"
+                                  Command="{Binding SelectTabCommand}"
+                                  CommandParameter="2">
+                        <TextBlock Text="{DynamicResource Str_TabConnectionDevice}" />
+                    </ToggleButton>
+
+                    <ToggleButton Style="{DynamicResource TopNavTabButtonStyle}"
+                                  IsChecked="{Binding IsLogsTabActive, Mode=OneWay}"
+                                  Command="{Binding SelectTabCommand}"
+                                  CommandParameter="3">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{DynamicResource Str_TabLogs}" VerticalAlignment="Center" />
+                            <Border CornerRadius="8"
+                                    Padding="6,1"
+                                    Margin="6,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding CaptureConsole.HasEntries, Converter={StaticResource BoolToVis}}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource Brush_SurfaceMuted}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CaptureConsole.HasErrors}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource Brush_Error}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding CaptureConsole.TabBadgeText}" FontSize="10.5" FontWeight="SemiBold">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush_TextSecondary}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CaptureConsole.HasErrors}" Value="True">
+                                                    <Setter Property="Foreground" Value="#FFFFFF" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Border>
+                        </StackPanel>
+                    </ToggleButton>
+
+                    <ToggleButton Style="{DynamicResource TopNavTabButtonStyle}"
+                                  IsChecked="{Binding IsSettingsTabActive, Mode=OneWay}"
+                                  Command="{Binding SelectTabCommand}"
+                                  CommandParameter="4">
+                        <TextBlock Text="{DynamicResource Str_TabSettings}" />
+                    </ToggleButton>
+                </StackPanel>
+            </Border>
+
+            <!-- Row 2: Active Workspace Tab -->
+            <TabControl Grid.Row="2"
+                        SelectedIndex="{Binding SelectedTabIndex}"
+                        Background="{DynamicResource Brush_Canvas}"
+                        BorderThickness="0"
+                        Padding="0">
+                <TabControl.ItemContainerStyle>
+                    <Style TargetType="TabItem">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </Style>
+                </TabControl.ItemContainerStyle>
+
+                <!-- TAB 0: Programming (Full-width Workspace, NO Left Catalog Sidebar) -->
+                <TabItem>
+                    <Grid Margin="14,10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Top Connection & Actions Card -->
+                        <Border Grid.Row="0"
+                                Background="{DynamicResource Brush_Surface}"
+                                BorderBrush="{DynamicResource Brush_Border}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="12,8"
+                                Margin="0,0,0,10">
+                            <StackPanel>
+                                <DockPanel LastChildFill="False">
+                                    <StackPanel DockPanel.Dock="Left"
+                                                Orientation="Horizontal"
+                                                VerticalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource Str_BrandLabel}"
+                                                   VerticalAlignment="Center"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Brush_TextSecondary}"
+                                                   Margin="0,0,6,0" />
+                                        <ComboBox Width="118"
+                                                  ItemsSource="{Binding DeviceBar.Brands}"
+                                                  SelectedItem="{Binding DeviceBar.SelectedBrandId}"
+                                                  IsEnabled="{Binding DeviceBar.CanSelectBrand}"
+                                                  Padding="8,5"
+                                                  Margin="0,0,12,0" />
+
+                                        <TextBlock Text="{DynamicResource Str_PortShortLabel}"
+                                                   VerticalAlignment="Center"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Brush_TextSecondary}"
+                                                   Margin="0,0,6,0" />
+                                        <ComboBox MinWidth="220"
+                                                  MaxWidth="340"
+                                                  ItemsSource="{Binding DeviceBar.Ports}"
+                                                  SelectedItem="{Binding DeviceBar.SelectedPort}"
+                                                  IsEnabled="{Binding DeviceBar.CanEditConnectionSettings}"
+                                                  DisplayMemberPath="DisplayText"
+                                                  Padding="8,5"
+                                                  Margin="0,0,10,0" />
+
+                                        <!-- Live Connection Dot Pill -->
+                                        <Border CornerRadius="12"
+                                                BorderThickness="1"
+                                                Padding="10,4"
+                                                Margin="0,0,10,0"
+                                                VerticalAlignment="Center">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource Brush_SurfaceMuted}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush_Border}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding DeviceBar.IsConnected}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Brush_ConnectedSoft}" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_ConnectedBorder}" />
+                                                        </DataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding DeviceBar.IsConnected}" Value="True" />
+                                                                <Condition Binding="{Binding DeviceBar.DryRunEnabled}" Value="True" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Background" Value="{DynamicResource Brush_WarningSoft}" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_WarningBorder}" />
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Ellipse Width="7" Height="7" Margin="0,0,6,0">
+                                                    <Ellipse.Style>
+                                                        <Style TargetType="Ellipse">
+                                                            <Setter Property="Fill" Value="{DynamicResource Brush_TextMuted}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding DeviceBar.IsConnected}" Value="True">
+                                                                    <Setter Property="Fill" Value="{DynamicResource Brush_Connected}" />
+                                                                </DataTrigger>
+                                                                <MultiDataTrigger>
+                                                                    <MultiDataTrigger.Conditions>
+                                                                        <Condition Binding="{Binding DeviceBar.IsConnected}" Value="True" />
+                                                                        <Condition Binding="{Binding DeviceBar.DryRunEnabled}" Value="True" />
+                                                                    </MultiDataTrigger.Conditions>
+                                                                    <Setter Property="Fill" Value="{DynamicResource Brush_Warning}" />
+                                                                </MultiDataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Ellipse.Style>
+                                                </Ellipse>
+                                                <TextBlock Text="{Binding DeviceBar.ConnectionStatusText}"
+                                                           FontWeight="SemiBold"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource Brush_TextPrimary}" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Button Content="{DynamicResource Str_RefreshPorts}"
+                                                ToolTip="{DynamicResource Str_RefreshPortsTooltip}"
+                                                Command="{Binding RefreshPortsCommand}"
+                                                Margin="0,0,6,0" />
+
+                                        <Button Content="{Binding DeviceBar.ConnectButtonText}"
+                                                Command="{Binding ToggleConnectCommand}"
+                                                Style="{DynamicResource PrimaryActionButtonStyle}"
+                                                MinWidth="88" />
+                                    </StackPanel>
+
+                                    <StackPanel DockPanel.Dock="Right"
+                                                Orientation="Horizontal"
+                                                VerticalAlignment="Center">
+                                        <Border CornerRadius="5"
+                                                BorderThickness="1"
+                                                Padding="8,4"
+                                                Margin="0,0,8,0">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource Brush_Canvas}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush_Border}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding DeviceBar.DryRunEnabled}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Brush_WarningSoft}" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_WarningBorder}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <CheckBox Content="{DynamicResource Str_DryRun}"
+                                                      ToolTip="{DynamicResource Str_DryRunTooltip}"
+                                                      IsChecked="{Binding DeviceBar.DryRunEnabled}"
+                                                      IsEnabled="{Binding DeviceBar.CanEditConnectionSettings}"
+                                                      FontWeight="Medium"
+                                                      VerticalAlignment="Center" />
+                                        </Border>
+
+                                        <Button Content="{DynamicResource Str_ImportVendorFile}"
+                                                Command="{Binding ImportVendorFileCommand}"
+                                                Margin="0,0,6,0" />
+                                        <Button Content="{DynamicResource Str_ExportVendorFile}"
+                                                Command="{Binding ExportVendorFileCommand}"
+                                                Margin="0,0,6,0" />
+                                        <ToggleButton Content="{DynamicResource Str_AdvancedOptions}"
+                                                      ToolTip="{DynamicResource Str_AdvancedOptionsTooltip}"
+                                                      Style="{DynamicResource SecondaryToggleButtonStyle}"
+                                                      IsChecked="{Binding DeviceBar.IsAdvancedBarOpen}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <!-- Collapsible Options Drawer -->
+                                <Border Visibility="{Binding DeviceBar.IsAdvancedBarOpen, Converter={StaticResource BoolToVis}}"
+                                        Background="{DynamicResource Brush_Canvas}"
+                                        BorderBrush="{DynamicResource Brush_Border}"
+                                        BorderThickness="0,1,0,0"
+                                        Margin="0,8,0,0"
+                                        Padding="8,8,8,2">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="{DynamicResource Str_BindPort}"
+                                                ToolTip="{DynamicResource Str_BindPortTooltip}"
+                                                Command="{Binding BindPortCommand}"
+                                                Margin="0,0,6,0" />
+                                        <Button Content="{DynamicResource Str_UnbindPort}"
+                                                ToolTip="{DynamicResource Str_UnbindPortTooltip}"
+                                                Command="{Binding UnbindPortCommand}"
+                                                Margin="0,0,16,0" />
+
+                                        <StackPanel Orientation="Horizontal"
+                                                    Visibility="{Binding DeviceBar.ShowDaliTargeting, Converter={StaticResource BoolToVis}}"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="{DynamicResource Str_DaliShortAddrLabel}"
+                                                       ToolTip="{DynamicResource Str_DaliShortAddrTooltip}"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush_TextSecondary}"
+                                                       Margin="0,0,6,0" />
+                                            <TextBox Width="52"
+                                                     Text="{Binding DeviceBar.DaliShortAddressText, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="{DynamicResource Str_DaliShortAddrTooltip}"
+                                                     FontFamily="Consolas"
+                                                     Padding="6,3"
+                                                     Margin="0,0,12,0" />
+                                            <TextBlock Text="{DynamicResource Str_ChannelLabel}"
+                                                       ToolTip="{DynamicResource Str_ChannelTooltip}"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush_TextSecondary}"
+                                                       Margin="0,0,6,0" />
+                                            <TextBox Width="44"
+                                                     Text="{Binding DeviceBar.ChannelIndexText, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="{DynamicResource Str_ChannelTooltip}"
+                                                     FontFamily="Consolas"
+                                                     Padding="6,3" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Workspace Body: Empty State OR Full-Width Parameter Editor -->
+                        <Grid Grid.Row="1">
+                            <!-- Clean Monochrome Empty State when No Driver Model is Loaded -->
+                            <Border Background="{DynamicResource Brush_Surface}"
+                                    BorderBrush="{DynamicResource Brush_Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="36"
+                                    Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource InvBoolToVis}}">
+                                <StackPanel HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            MaxWidth="560">
+                                    <TextBlock Text="{DynamicResource Str_EmptyStateTitle}"
+                                               FontSize="20"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush_TextPrimary}"
+                                               HorizontalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource Str_EmptyStateSubtitle}"
+                                               FontSize="13.5"
+                                               Foreground="{DynamicResource Brush_TextSecondary}"
+                                               TextWrapping="Wrap"
+                                               TextAlignment="Center"
+                                               Margin="0,10,0,22" />
+
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Button Content="{DynamicResource Str_ReadDriver}"
+                                                Command="{Binding ReadDriverCommand}"
+                                                Style="{DynamicResource PrimaryActionButtonStyle}"
+                                                Padding="16,8"
+                                                Margin="0,0,8,0" />
+                                        <Button Content="{DynamicResource Str_ReadProgrammer}"
+                                                Command="{Binding ReadProgrammerCommand}"
+                                                Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}"
+                                                Padding="14,8"
+                                                Margin="0,0,8,0" />
+                                        <Button Content="{DynamicResource Str_ImportVendorFile}"
+                                                Command="{Binding ImportVendorFileCommand}"
+                                                Padding="14,8"
+                                                Margin="0,0,8,0" />
+                                        <Button Content="{DynamicResource Str_EmptyStateOpenCatalog}"
+                                                Command="{Binding OpenModelCatalogCommand}"
+                                                Padding="14,8" />
+                                    </StackPanel>
+
+                                    <TextBlock Text="{DynamicResource Str_ActionHintDisconnected}"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource Brush_TextMuted}"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,16,0,0"
+                                               Visibility="{Binding ShowDisconnectedActionHint, Converter={StaticResource BoolToVis}}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Full-Width Parameter Editor -->
+                            <views:DynamicParameterPanel Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
+                    </Grid>
+                </TabItem>
+
+                <!-- TAB 1: Model Catalog (Lazy Loaded On Demand) -->
+                <TabItem>
+                    <Border Margin="14,10"
+                            Background="{DynamicResource Brush_Surface}"
+                            BorderBrush="{DynamicResource Brush_Border}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Header -->
+                            <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                                <StackPanel DockPanel.Dock="Left">
+                                    <TextBlock Text="{DynamicResource Str_CatalogHeader}"
+                                               FontSize="16"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush_TextPrimary}" />
+                                    <TextBlock Text="{DynamicResource Str_CatalogLazyHint}"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource Brush_TextMuted}"
+                                               Margin="0,2,0,0" />
+                                </StackPanel>
+                                <TextBlock DockPanel.Dock="Right"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"
+                                           Text="{Binding CatalogCountText}"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Brush_TextSecondary}" />
+                            </DockPanel>
+
+                            <!-- Search + Filter Pills -->
+                            <Grid Grid.Row="1" Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" MaxWidth="420" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Grid Grid.Column="0">
+                                    <TextBox x:Name="CatalogTabSearchBox"
+                                             Text="{Binding CatalogSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                             Padding="10,6"
+                                             FontSize="13" />
+                                    <TextBlock Text="{DynamicResource Str_CatalogSearchPlaceholder}"
+                                               Foreground="{DynamicResource Brush_TextMuted}"
+                                               FontSize="12.5"
+                                               Padding="11,7"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=CatalogTabSearchBox}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ToggleButton Content="{DynamicResource Str_CatalogTransportAll}"
+                                                  Style="{DynamicResource FilterPillButtonStyle}"
+                                                  IsChecked="{Binding IsFilterAll, Mode=OneWay}"
+                                                  Command="{Binding SelectCatalogFilterCommand}"
+                                                  CommandParameter="All" />
+                                    <ToggleButton Content="{DynamicResource Str_TransportSerialCom}"
+                                                  Style="{DynamicResource FilterPillButtonStyle}"
+                                                  IsChecked="{Binding IsFilterCom, Mode=OneWay}"
+                                                  Command="{Binding SelectCatalogFilterCommand}"
+                                                  CommandParameter="COM" />
+                                    <ToggleButton Content="{DynamicResource Str_TransportFeigNfc}"
+                                                  Style="{DynamicResource FilterPillButtonStyle}"
+                                                  IsChecked="{Binding IsFilterNfc, Mode=OneWay}"
+                                                  Command="{Binding SelectCatalogFilterCommand}"
+                                                  CommandParameter="NFC" />
+                                    <ToggleButton Content="{DynamicResource Str_TransportDaliBus}"
+                                                  Style="{DynamicResource FilterPillButtonStyle}"
+                                                  IsChecked="{Binding IsFilterDali, Mode=OneWay}"
+                                                  Command="{Binding SelectCatalogFilterCommand}"
+                                                  CommandParameter="DALI" />
+                                    <ToggleButton Content="{DynamicResource Str_CatalogFavoritesFilter}"
+                                                  Style="{DynamicResource FilterPillButtonStyle}"
+                                                  IsChecked="{Binding IsFilterFavorites, Mode=OneWay}"
+                                                  Command="{Binding SelectCatalogFilterCommand}"
+                                                  CommandParameter="Favorites" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Loading Indicator -->
+                            <Border Grid.Row="2"
+                                    Background="{DynamicResource Brush_SurfaceMuted}"
+                                    BorderBrush="{DynamicResource Brush_Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="5"
+                                    Padding="10,6"
+                                    Margin="0,0,0,8"
+                                    Visibility="{Binding IsCatalogLoading, Converter={StaticResource BoolToVis}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <ProgressBar Width="90" Height="10" IsIndeterminate="True" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource Str_CatalogLoading}"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource Brush_TextSecondary}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Empty Catalog Filter Result -->
+                            <TextBlock Grid.Row="3"
+                                       Text="{DynamicResource Str_CatalogEmpty}"
+                                       Visibility="{Binding HasFilteredModels, Converter={StaticResource InvBoolToVis}}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush_TextMuted}"
+                                       FontSize="13" />
+
+                            <!-- Virtualized 2-Row Model List -->
+                            <ListBox Grid.Row="3"
+                                     ItemsSource="{Binding FilteredModels}"
+                                     SelectedItem="{Binding SelectedModel}"
+                                     IsEnabled="{Binding IsBusy, Converter={StaticResource InvBool}}"
+                                     Visibility="{Binding HasFilteredModels, Converter={StaticResource BoolToVis}}"
+                                     BorderBrush="{DynamicResource Brush_Border}"
+                                     BorderThickness="1"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     VirtualizingPanel.IsVirtualizing="True"
+                                     MouseDoubleClick="OnCatalogItemMouseDoubleClick">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="10,7" />
+                                        <Setter Property="BorderBrush" Value="#F1F5F9" />
+                                        <Setter Property="BorderThickness" Value="0,0,0,1" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right"
+                                                    Content="{Binding FavoriteGlyph}"
+                                                    ToolTip="{DynamicResource Str_CatalogToggleFavoriteTooltip}"
+                                                    Command="{Binding DataContext.ToggleFavoriteModelCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Padding="8,2"
+                                                    FontSize="15"
+                                                    Foreground="{DynamicResource Brush_TextPrimary}"
+                                                    VerticalAlignment="Center" />
+
+                                            <ItemsControl DockPanel.Dock="Right"
+                                                          ItemsSource="{Binding SupportedTransports}"
+                                                          VerticalAlignment="Center"
+                                                          Margin="8,0">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{DynamicResource Brush_SurfaceMuted}"
+                                                                BorderBrush="{DynamicResource Brush_Border}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="4"
+                                                                Padding="6,1"
+                                                                Margin="3,0,0,0">
+                                                            <TextBlock FontSize="10.5" Foreground="{DynamicResource Brush_TextSecondary}" FontWeight="SemiBold">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Text" Value="{Binding}" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.SerialCom}">
+                                                                                <Setter Property="Text" Value="{DynamicResource Str_TransportSerialCom}" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.FeigNfc}">
+                                                                                <Setter Property="Text" Value="{DynamicResource Str_TransportFeigNfc}" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.DaliBus}">
+                                                                                <Setter Property="Text" Value="{DynamicResource Str_TransportDaliBus}" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding ModelId}"
+                                                               FontFamily="Consolas"
+                                                               FontWeight="SemiBold"
+                                                               FontSize="13"
+                                                               Foreground="{DynamicResource Brush_TextPrimary}" />
+                                                    <TextBlock Text="{Binding Series}"
+                                                               FontSize="11.5"
+                                                               Foreground="{DynamicResource Brush_TextMuted}"
+                                                               Margin="10,0,0,0"
+                                                               VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Description}"
+                                                           FontSize="11.5"
+                                                           Foreground="{DynamicResource Brush_TextSecondary}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Margin="0,2,0,0" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <!-- Footer Action -->
+                            <DockPanel Grid.Row="4" Margin="0,10,0,0" LastChildFill="False">
+                                <Button DockPanel.Dock="Right"
+                                        Content="{DynamicResource Str_CatalogLoadModel}"
+                                        Command="{Binding LoadCatalogModelCommand}"
+                                        Style="{DynamicResource PrimaryActionButtonStyle}" />
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+                </TabItem>
+
+                <!-- TAB 2: Connection & Device -->
+                <TabItem>
+                    <Grid Margin="14,10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0"
+                                Background="{DynamicResource Brush_Surface}"
+                                BorderBrush="{DynamicResource Brush_Border}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14"
+                                Margin="0,0,0,10">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                                    <StackPanel DockPanel.Dock="Left">
+                                        <TextBlock Text="{DynamicResource Str_ConnPortsHeader}"
+                                                   FontSize="16"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Brush_TextPrimary}" />
+                                        <TextBlock Text="{DynamicResource Str_ConnPortsSubtitle}"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource Brush_TextMuted}"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <Button DockPanel.Dock="Right"
+                                            Content="{DynamicResource Str_RefreshPorts}"
+                                            Command="{Binding RefreshPortsCommand}"
+                                            VerticalAlignment="Center" />
+                                </DockPanel>
+
+                                <DataGrid Grid.Row="1"
+                                          ItemsSource="{Binding DeviceBar.Ports}"
+                                          SelectedItem="{Binding DeviceBar.SelectedPort}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          CanUserAddRows="False"
+                                          CanUserDeleteRows="False"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          BorderBrush="{DynamicResource Brush_Border}"
+                                          BorderThickness="1"
+                                          Background="{DynamicResource Brush_Surface}"
+                                          RowHeight="28"
+                                          FontSize="12.5">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Binding="{Binding Port.PortId}" Width="110">
+                                            <DataGridTextColumn.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{DynamicResource Str_ConnColPort}" FontWeight="SemiBold" />
+                                                </DataTemplate>
+                                            </DataGridTextColumn.HeaderTemplate>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Binding="{Binding Port.DisplayName}" Width="*">
+                                            <DataGridTextColumn.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{DynamicResource Str_ConnColDescription}" FontWeight="SemiBold" />
+                                                </DataTemplate>
+                                            </DataGridTextColumn.HeaderTemplate>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Binding="{Binding Port.VidPid}" Width="150">
+                                            <DataGridTextColumn.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{DynamicResource Str_ConnColVidPid}" FontWeight="SemiBold" />
+                                                </DataTemplate>
+                                            </DataGridTextColumn.HeaderTemplate>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Binding="{Binding TransportTag}" Width="90">
+                                            <DataGridTextColumn.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{DynamicResource Str_ConnColTransport}" FontWeight="SemiBold" />
+                                                </DataTemplate>
+                                            </DataGridTextColumn.HeaderTemplate>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Binding="{Binding Port.SuggestedBrandId}" Width="110">
+                                            <DataGridTextColumn.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{DynamicResource Str_ConnColBoundBrand}" FontWeight="SemiBold" />
+                                                </DataTemplate>
+                                            </DataGridTextColumn.HeaderTemplate>
+                                        </DataGridTextColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+
+                                <StackPanel Grid.Row="2"
+                                            Orientation="Horizontal"
+                                            HorizontalAlignment="Right"
+                                            Margin="0,10,0,0">
+                                    <Button Content="{DynamicResource Str_BindPort}"
+                                            Command="{Binding BindPortCommand}"
+                                            Margin="0,0,8,0" />
+                                    <Button Content="{DynamicResource Str_UnbindPort}"
+                                            Command="{Binding UnbindPortCommand}"
+                                            Margin="0,0,8,0" />
+                                    <Button Content="{Binding DeviceBar.ConnectButtonText}"
+                                            Command="{Binding ToggleConnectCommand}"
+                                            Style="{DynamicResource PrimaryActionButtonStyle}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Channel / DALI & Lease Summary -->
+                        <Border Grid.Row="1"
+                                Background="{DynamicResource Brush_Surface}"
+                                BorderBrush="{DynamicResource Brush_Border}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="14">
+                            <DockPanel LastChildFill="False">
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource Str_ConnTargetingHeader}"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush_TextPrimary}"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,14,0" />
+                                    <TextBlock Text="{DynamicResource Str_DaliShortAddrLabel}"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush_TextSecondary}"
+                                               Margin="0,0,6,0" />
+                                    <TextBox Width="56"
+                                             Text="{Binding DeviceBar.DaliShortAddressText, UpdateSourceTrigger=PropertyChanged}"
+                                             FontFamily="Consolas"
+                                             Padding="6,4"
+                                             Margin="0,0,14,0" />
+                                    <TextBlock Text="{DynamicResource Str_ChannelLabel}"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush_TextSecondary}"
+                                               Margin="0,0,6,0" />
+                                    <TextBox Width="48"
+                                             Text="{Binding DeviceBar.ChannelIndexText, UpdateSourceTrigger=PropertyChanged}"
+                                             FontFamily="Consolas"
+                                             Padding="6,4" />
+                                </StackPanel>
+
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource Str_ConnLeaseHeader}"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush_TextSecondary}"
+                                               Margin="0,0,8,0"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding LeaseStatusText}"
+                                               FontFamily="Consolas"
+                                               Foreground="{DynamicResource Brush_TextPrimary}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </TabItem>
+
+                <!-- TAB 3: Full-Height Logs -->
+                <TabItem>
+                    <Grid Margin="14,10">
+                        <views:CaptureConsoleView />
+                    </Grid>
+                </TabItem>
+
+                <!-- TAB 4: Settings -->
+                <TabItem>
+                    <StackPanel Margin="14,10" MaxWidth="680" HorizontalAlignment="Left">
+                        <Border Background="{DynamicResource Brush_Surface}"
+                                BorderBrush="{DynamicResource Brush_Border}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Str_SettingsGeneralHeader}"
+                                           FontSize="15.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Brush_TextPrimary}"
+                                           Margin="0,0,0,12" />
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <TextBlock Text="{DynamicResource Str_SettingsLanguageLabel}"
+                                               Width="150"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush_TextSecondary}" />
+                                    <ComboBox Width="260" SelectedIndex="0" Padding="8,5">
+                                        <ComboBoxItem Content="{DynamicResource Str_SettingsLanguageEn}" />
+                                        <ComboBoxItem Content="{DynamicResource Str_SettingsLanguageTrComingSoon}" IsEnabled="False" />
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <CheckBox Content="{DynamicResource Str_SettingsDefaultDryRun}"
+                                          IsChecked="{Binding DefaultDryRunSetting}"
+                                          FontSize="13"
+                                          Foreground="{DynamicResource Brush_TextPrimary}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{DynamicResource Brush_Surface}"
+                                BorderBrush="{DynamicResource Brush_Border}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Str_SettingsStorageHeader}"
+                                           FontSize="15.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Brush_TextPrimary}"
+                                           Margin="0,0,0,10" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="{DynamicResource Str_SettingsDataFolderLabel}"
+                                               Width="150"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush_TextSecondary}" />
+                                    <TextBox Text="{Binding AppDataDirectory, Mode=OneWay}"
+                                             IsReadOnly="True"
+                                             Width="460"
+                                             FontFamily="Consolas"
+                                             FontSize="11.5"
+                                             Padding="6,4" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding FavoritesCountText}"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource Brush_TextSecondary}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+
+            <!-- Row 3: Unified Bottom Status Bar -->
+            <Border Grid.Row="3"
+                    Background="{DynamicResource Brush_Surface}"
+                    BorderBrush="{DynamicResource Brush_Border}"
+                    BorderThickness="0,1,0,0"
+                    Padding="14,0">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <ProgressBar Width="72"
+                                     Height="8"
+                                     IsIndeterminate="True"
+                                     Margin="0,0,10,0"
+                                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding ActiveTransferSummary}"
+                                   Foreground="{DynamicResource Brush_TextSecondary}"
+                                   FontSize="11.5"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Margin="0,0,8,0">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="{DynamicResource Brush_TextMuted}" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding DeviceBar.IsConnected}" Value="True">
-                                            <Setter Property="Background" Value="#DCFCE7" />
-                                            <Setter Property="BorderBrush" Value="#16A34A" />
+                                            <Setter Property="Fill" Value="{DynamicResource Brush_Connected}" />
                                         </DataTrigger>
                                         <MultiDataTrigger>
                                             <MultiDataTrigger.Conditions>
                                                 <Condition Binding="{Binding DeviceBar.IsConnected}" Value="True" />
                                                 <Condition Binding="{Binding DeviceBar.DryRunEnabled}" Value="True" />
                                             </MultiDataTrigger.Conditions>
-                                            <Setter Property="Background" Value="#FEF3C7" />
-                                            <Setter Property="BorderBrush" Value="#D97706" />
+                                            <Setter Property="Fill" Value="{DynamicResource Brush_Warning}" />
                                         </MultiDataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </Border.Style>
-                            <TextBlock Text="{Binding DeviceBar.ConnectionStatusText}"
-                                       FontWeight="SemiBold"
-                                       FontSize="11.5"
-                                       Foreground="#1E293B" />
-                        </Border>
-                    </StackPanel>
-
-                    <StackPanel DockPanel.Dock="Right"
-                                Orientation="Horizontal"
-                                VerticalAlignment="Center">
-                        <Border CornerRadius="3"
-                                BorderThickness="1"
-                                Padding="6,2"
-                                Margin="0,0,8,0">
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Setter Property="Background" Value="#F8FAFC" />
-                                    <Setter Property="BorderBrush" Value="#CBD5E1" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding DeviceBar.DryRunEnabled}" Value="True">
-                                            <Setter Property="Background" Value="#FEF3C7" />
-                                            <Setter Property="BorderBrush" Value="#F59E0B" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                            <CheckBox Content="{DynamicResource Str_DryRun}"
-                                      ToolTip="{DynamicResource Str_DryRunTooltip}"
-                                      IsChecked="{Binding DeviceBar.DryRunEnabled}"
-                                      IsEnabled="{Binding DeviceBar.CanEditConnectionSettings}"
-                                      FontWeight="SemiBold"
-                                      VerticalAlignment="Center" />
-                        </Border>
-
-                        <Button Content="{DynamicResource Str_ImportVendorFile}"
-                                Command="{Binding ImportVendorFileCommand}"
-                                Padding="10,3"
-                                Margin="0,0,6,0" />
-                        <Button Content="{DynamicResource Str_ExportVendorFile}"
-                                Command="{Binding ExportVendorFileCommand}"
-                                Padding="10,3"
-                                Margin="0,0,6,0" />
-                        <ToggleButton Content="{DynamicResource Str_AdvancedOptions}"
-                                      ToolTip="{DynamicResource Str_AdvancedOptionsTooltip}"
-                                      IsChecked="{Binding DeviceBar.IsAdvancedBarOpen}"
-                                      Padding="9,3" />
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Text="{Binding StatusText}"
+                                   Foreground="{DynamicResource Brush_TextPrimary}"
+                                   FontSize="12"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="  |  "
+                                   Foreground="{DynamicResource Brush_BorderStrong}"
+                                   FontSize="12"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ActiveModelStatusText}"
+                                   Foreground="{DynamicResource Brush_TextSecondary}"
+                                   FontSize="12"
+                                   FontWeight="Medium"
+                                   VerticalAlignment="Center" />
                     </StackPanel>
                 </DockPanel>
-
-                <!-- Row 2 (Collapsible Advanced Drawer): Port Binding & Channel / DALI Addressing -->
-                <Border Visibility="{Binding DeviceBar.IsAdvancedBarOpen, Converter={StaticResource BoolToVis}}"
-                        Background="#F8FAFC"
-                        BorderBrush="#E2E8F0"
-                        BorderThickness="0,1,0,0"
-                        Margin="0,7,0,0"
-                        Padding="0,6,0,0">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="{DynamicResource Str_BindPort}"
-                                ToolTip="{DynamicResource Str_BindPortTooltip}"
-                                Command="{Binding BindPortCommand}"
-                                Padding="9,3"
-                                Margin="0,0,6,0" />
-                        <Button Content="{DynamicResource Str_UnbindPort}"
-                                ToolTip="{DynamicResource Str_UnbindPortTooltip}"
-                                Command="{Binding UnbindPortCommand}"
-                                Padding="9,3"
-                                Margin="0,0,14,0" />
-
-                        <StackPanel Orientation="Horizontal"
-                                    Visibility="{Binding DeviceBar.ShowDaliTargeting, Converter={StaticResource BoolToVis}}"
-                                    VerticalAlignment="Center">
-                            <TextBlock Text="{DynamicResource Str_DaliShortAddrLabel}"
-                                       ToolTip="{DynamicResource Str_DaliShortAddrTooltip}"
-                                       VerticalAlignment="Center"
-                                       Foreground="#475569"
-                                       Margin="0,0,4,0" />
-                            <TextBox Width="44"
-                                     Text="{Binding DeviceBar.DaliShortAddressText, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="{DynamicResource Str_DaliShortAddrTooltip}"
-                                     FontFamily="Consolas"
-                                     Padding="4,2"
-                                     Margin="0,0,10,0" />
-                            <TextBlock Text="{DynamicResource Str_ChannelLabel}"
-                                       ToolTip="{DynamicResource Str_ChannelTooltip}"
-                                       VerticalAlignment="Center"
-                                       Foreground="#475569"
-                                       Margin="0,0,4,0" />
-                            <TextBox Width="36"
-                                     Text="{Binding DeviceBar.ChannelIndexText, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="{DynamicResource Str_ChannelTooltip}"
-                                     FontFamily="Consolas"
-                                     Padding="4,2" />
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-        </Border>
-
-        <!-- Center Split Workspace: Model Catalog + Dynamic Parameter Panel -->
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="270" MinWidth="210" MaxWidth="390" />
-                <ColumnDefinition Width="6" />
-                <ColumnDefinition Width="*" MinWidth="500" />
-            </Grid.ColumnDefinitions>
-
-            <!-- Left Model Catalog -->
-            <Border Grid.Column="0"
-                    Background="#FFFFFF"
-                    BorderBrush="#CBD5E1"
-                    BorderThickness="1"
-                    CornerRadius="4"
-                    Padding="8">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <DockPanel Grid.Row="0" Margin="0,0,0,6">
-                        <TextBlock DockPanel.Dock="Left"
-                                   Text="{DynamicResource Str_CatalogHeader}"
-                                   FontWeight="SemiBold"
-                                   FontSize="13"
-                                   Foreground="#0F172A" />
-                        <TextBlock DockPanel.Dock="Right"
-                                   HorizontalAlignment="Right"
-                                   Text="{Binding CatalogCountText}"
-                                   Foreground="#64748B"
-                                   FontSize="11.5"
-                                   VerticalAlignment="Center" />
-                    </DockPanel>
-
-                    <Grid Grid.Row="1" Margin="0,0,0,6">
-                        <TextBox x:Name="CatalogSearchBox"
-                                 Text="{Binding CatalogSearchText, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="{DynamicResource Str_CatalogSearchPlaceholder}"
-                                 Padding="6,4" />
-                        <TextBlock Text="{DynamicResource Str_CatalogSearchPlaceholder}"
-                                   Foreground="#94A3B8"
-                                   FontSize="12"
-                                   Padding="8,5"
-                                   IsHitTestVisible="False">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Text, ElementName=CatalogSearchBox}" Value="">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Grid>
-
-                    <ComboBox Grid.Row="2"
-                              ItemsSource="{Binding TransportFilters}"
-                              SelectedItem="{Binding SelectedTransportFilter}"
-                              DisplayMemberPath="DisplayText"
-                              Padding="6,3"
-                              Margin="0,0,0,6" />
-
-                    <TextBlock Grid.Row="3"
-                               Text="{DynamicResource Str_CatalogEmpty}"
-                               Visibility="{Binding HasFilteredModels, Converter={StaticResource InvBoolToVis}}"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               TextWrapping="Wrap"
-                               Foreground="#64748B"
-                               Margin="8" />
-
-                    <ListBox Grid.Row="3"
-                             ItemsSource="{Binding FilteredModels}"
-                             SelectedItem="{Binding SelectedModel}"
-                             IsEnabled="{Binding IsBusy, Converter={StaticResource InvBool}}"
-                             Visibility="{Binding HasFilteredModels, Converter={StaticResource BoolToVis}}"
-                             BorderThickness="1"
-                             BorderBrush="#E2E8F0"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             VirtualizingPanel.IsVirtualizing="True">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Padding" Value="6,4" />
-                                <Setter Property="BorderBrush" Value="#F1F5F9" />
-                                <Setter Property="BorderThickness" Value="0,0,0,1" />
-                            </Style>
-                        </ListBox.ItemContainerStyle>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel>
-                                    <DockPanel>
-                                        <ItemsControl DockPanel.Dock="Right"
-                                                      ItemsSource="{Binding SupportedTransports}"
-                                                      VerticalAlignment="Center"
-                                                      Margin="6,0,0,0">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <StackPanel Orientation="Horizontal" />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Background="#EFF6FF"
-                                                            BorderBrush="#BFDBFE"
-                                                            BorderThickness="1"
-                                                            CornerRadius="2"
-                                                            Padding="4,0"
-                                                            Margin="2,0,0,0">
-                                                        <TextBlock FontSize="9.5" Foreground="#1D4ED8" FontWeight="SemiBold">
-                                                            <TextBlock.Style>
-                                                                <Style TargetType="TextBlock">
-                                                                    <Setter Property="Text" Value="{Binding}" />
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.SerialCom}">
-                                                                            <Setter Property="Text" Value="{DynamicResource Str_TransportSerialCom}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.FeigNfc}">
-                                                                            <Setter Property="Text" Value="{DynamicResource Str_TransportFeigNfc}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding}" Value="{x:Static models:TransportKind.DaliBus}">
-                                                                            <Setter Property="Text" Value="{DynamicResource Str_TransportDaliBus}" />
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </TextBlock.Style>
-                                                        </TextBlock>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                        <TextBlock DockPanel.Dock="Right"
-                                                   HorizontalAlignment="Right"
-                                                   VerticalAlignment="Center"
-                                                   Text="{Binding Series}"
-                                                   FontSize="10.5"
-                                                   Foreground="#64748B" />
-                                        <TextBlock Text="{Binding ModelId}"
-                                                   FontFamily="Consolas"
-                                                   FontWeight="SemiBold"
-                                                   FontSize="12"
-                                                   Foreground="#0F172A"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </DockPanel>
-                                    <TextBlock Text="{Binding ModelName}"
-                                               FontSize="11"
-                                               Foreground="#475569"
-                                               TextTrimming="CharacterEllipsis"
-                                               Margin="0,2,0,0">
-                                        <TextBlock.Visibility>
-                                            <MultiBinding Converter="{StaticResource DistinctSubVis}">
-                                                <Binding Path="ModelId" />
-                                                <Binding Path="ModelName" />
-                                            </MultiBinding>
-                                        </TextBlock.Visibility>
-                                    </TextBlock>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Grid>
             </Border>
-
-            <GridSplitter Grid.Column="1"
-                          HorizontalAlignment="Stretch"
-                          VerticalAlignment="Stretch"
-                          Background="Transparent" />
-
-            <!-- Center Parameter Editor -->
-            <views:DynamicParameterPanel Grid.Column="2" />
         </Grid>
-
-        <!-- Bottom Collapsible Capture Console -->
-        <views:CaptureConsoleView Grid.Row="2" Margin="0,6,0,0" />
-
-        <!-- Status Bar -->
-        <StatusBar Grid.Row="3"
-                   Background="#FFFFFF"
-                   BorderBrush="#CBD5E1"
-                   BorderThickness="1"
-                   Margin="0,6,0,0"
-                   Padding="6,2">
-            <StatusBar.ItemsPanel>
-                <ItemsPanelTemplate>
-                    <DockPanel LastChildFill="True" />
-                </ItemsPanelTemplate>
-            </StatusBar.ItemsPanel>
-
-            <StatusBarItem DockPanel.Dock="Right">
-                <TextBlock Text="{Binding LeaseStatusText}"
-                           Foreground="#475569"
-                           FontFamily="Consolas"
-                           FontSize="11.5" />
-            </StatusBarItem>
-
-            <StatusBarItem DockPanel.Dock="Right"
-                           Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
-                <ProgressBar Width="80" Height="10" IsIndeterminate="True" Margin="0,0,8,0" />
-            </StatusBarItem>
-
-            <StatusBarItem>
-                <TextBlock Text="{Binding StatusText}"
-                           Foreground="#0F172A"
-                           FontSize="12"
-                           TextTrimming="CharacterEllipsis" />
-            </StatusBarItem>
-        </StatusBar>
-    </Grid>
+    </Border>
 </Window>

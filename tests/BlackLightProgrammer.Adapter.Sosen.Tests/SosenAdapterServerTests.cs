@@ -966,6 +966,91 @@ public sealed class SosenAdapterServerTests : IDisposable
         Assert.Equal(["SS-75VH-E108B"], nicks);
     }
 
+    [Fact]
+    public async Task ReadDriver_And_ReadProgrammer_WithBlankModelId_AutoDetectWithoutLoadingCatalog()
+    {
+        string payloadRoot = CreateMinimalStagedLayout();
+        string? prevEnv = Environment.GetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable);
+        Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, payloadRoot);
+
+        try
+        {
+            using var backend = new SimulatedHardwareBackend
+            {
+                NextReadReportedModelNameOverride = "SS-75VH-E108B"
+            };
+            using var bridge = new SosenNativeBridge(backend);
+
+            var c2s = new InMemoryLinePipe();
+            var s2c = new InMemoryLinePipe();
+            var serverChannel = new JsonRpcLineChannel(c2s.Reader, s2c.Writer);
+            var clientChannel = new JsonRpcLineChannel(s2c.Reader, c2s.Writer);
+
+            await using var server = new SosenAdapterServer(serverChannel, bridge);
+            using var runCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            Task serverTask = server.RunAsync(runCts.Token);
+
+            async Task<JsonRpcResponse> CallAsync(string id, string method, object? @params = null)
+            {
+                await clientChannel.WriteMessageAsync(JsonRpcRequest.Create(id, method, @params), runCts.Token);
+                while (true)
+                {
+                    using JsonDocument? doc = await clientChannel.ReadNextMessageAsync(null, runCts.Token);
+                    Assert.NotNull(doc);
+                    if (doc.RootElement.TryGetProperty("id", out JsonElement idEl) &&
+                        idEl.ValueKind == JsonValueKind.String)
+                    {
+                        JsonRpcResponse? resp = doc.RootElement.Deserialize<JsonRpcResponse>(JsonRpcSerializer.Options);
+                        Assert.NotNull(resp);
+                        return resp;
+                    }
+                }
+            }
+
+            // 1. listPorts and connect must NOT trigger the heavy GuidsV3Size catalog load.
+            Assert.Null((await CallAsync("1", "adapter.listPorts")).Error);
+            Assert.Null((await CallAsync("2", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false })).Error);
+            Assert.Equal(0, backend.GuidsV3SizeCalls);
+
+            // 2. Live readDriver with null modelId must auto-detect hardware model WITHOUT loading catalog.
+            JsonRpcResponse readDrvResp = await CallAsync("3", "adapter.readDriver", new { modelId = (string?)null });
+            Assert.Null(readDrvResp.Error);
+            DriverSnapshot drvSnap = readDrvResp.Result!.Value.Deserialize<DriverSnapshot>(JsonRpcSerializer.Options)!;
+            Assert.Equal("SS-75VH-E108B", drvSnap.ModelId);
+            Assert.Equal("SS-75VH-E108B", drvSnap.ReportedHardwareModelId);
+            Assert.True(drvSnap.IsFromLiveRead);
+            Assert.Equal(0, backend.GuidsV3SizeCalls);
+
+            // 3. Subsequent getModelSchema for the auto-detected model serves immediately WITHOUT loading catalog.
+            JsonRpcResponse schemaResp = await CallAsync("4", "adapter.getModelSchema", new { modelId = "SS-75VH-E108B" });
+            Assert.Null(schemaResp.Error);
+            DriverSchema detectedSchema = schemaResp.Result!.Value.Deserialize<DriverSchema>(JsonRpcSerializer.Options)!;
+            Assert.Equal("SS-75VH-E108B", detectedSchema.ModelId);
+            Assert.Equal(0, backend.GuidsV3SizeCalls);
+
+            // 4. Live readProgrammer with blank modelId also auto-detects without loading catalog.
+            backend.NextReadReportedModelNameOverride = "SS-240VH-E343B";
+            JsonRpcResponse readProgResp = await CallAsync("5", "adapter.readProgrammer", new { modelId = "" });
+            Assert.Null(readProgResp.Error);
+            DriverSnapshot progSnap = readProgResp.Result!.Value.Deserialize<DriverSnapshot>(JsonRpcSerializer.Options)!;
+            Assert.Equal("SS-240VH-E343B", progSnap.ModelId);
+            Assert.Equal(0, backend.GuidsV3SizeCalls);
+
+            // 5. Explicit adapter.listModels DOES load the catalog lazily on demand.
+            JsonRpcResponse listModelsResp = await CallAsync("6", "adapter.listModels");
+            Assert.Null(listModelsResp.Error);
+            Assert.True(backend.GuidsV3SizeCalls >= 1);
+
+            c2s.Complete();
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+            s2c.Complete();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, prevEnv);
+        }
+    }
+
     private string CreateMinimalStagedLayout()
     {
         string root = Path.Combine(_tempRoot, "staged");
@@ -1138,6 +1223,7 @@ public sealed class SosenAdapterServerTests : IDisposable
 
         public int SelectedPortIndex { get; private set; } = -1;
         public int DisconnectCalls { get; private set; }
+        public int GuidsV3SizeCalls { get; private set; }
         public bool FailNextReadWithError { get; set; }
         public uint? FailNextConnectWithCode { get; set; }
         public bool EmitValidHandshakeRx { get; set; } = true;
@@ -1230,7 +1316,11 @@ public sealed class SosenAdapterServerTests : IDisposable
             DisconnectCalls++;
         }
 
-        public int GuidsV3Size() => 1;
+        public int GuidsV3Size()
+        {
+            GuidsV3SizeCalls++;
+            return 1;
+        }
         public IntPtr GuidsV3GetMdlName(int index) => AllocAnsi("SS-FAKE-DALI");
         public IntPtr GuidsV3GetMdlDescribe(int index) => AllocAnsi(string.Empty);
         public IntPtr GuidsV3GetFileName(int index) => AllocAnsi("DBase_N1.db");

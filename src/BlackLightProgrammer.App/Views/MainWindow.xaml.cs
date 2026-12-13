@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using BlackLightProgrammer.App.Services;
 using BlackLightProgrammer.App.ViewModels;
@@ -26,6 +27,8 @@ public partial class MainWindow : Window
 
         Loaded += OnWindowLoaded;
         Closing += OnWindowClosing;
+        StateChanged += OnWindowStateChanged;
+        UpdateWindowChromeState();
     }
 
     private void ApplyInitialSize(AppSettings settings)
@@ -47,6 +50,15 @@ public partial class MainWindow : Window
                 Owner = this
             };
             return dialog.ShowDialog();
+        };
+
+        _viewModel.ShowModelDetailsHandler = editorVm =>
+        {
+            var dialog = new ModelDetailsDialog(editorVm)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
         };
 
         _viewModel.PickImportFilePathHandler = extensions =>
@@ -240,6 +252,55 @@ public partial class MainWindow : Window
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
         _viewModel.SaveCurrentSettings();
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        UpdateWindowChromeState();
+    }
+
+    private void UpdateWindowChromeState()
+    {
+        if (RootWindowBorder is null || MaximizeRestoreButton is null)
+        {
+            return;
+        }
+
+        if (WindowState == WindowState.Maximized)
+        {
+            RootWindowBorder.Margin = new Thickness(7);
+            MaximizeRestoreButton.Content = "❐";
+        }
+        else
+        {
+            RootWindowBorder.Margin = new Thickness(0);
+            MaximizeRestoreButton.Content = "□";
+        }
+    }
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
+    private void OnMaximizeRestoreClick(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+    }
+
+    private void OnCloseClick(object sender, RoutedEventArgs e)
+    {
+        Close();
+    }
+
+    private void OnCatalogItemMouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_viewModel.CanLoadCatalogModel && _viewModel.LoadCatalogModelCommand.CanExecute(null))
+        {
+            _viewModel.LoadCatalogModelCommand.Execute(null);
+        }
     }
 
     private static string BuildVendorFileFilter(IReadOnlyList<string> extensions)

@@ -12,7 +12,8 @@ public sealed record AppSettings(
     bool DryRunEnabled = false,
     bool IsCaptureConsoleExpanded = true,
     double WindowWidth = 1280,
-    double WindowHeight = 720);
+    double WindowHeight = 720,
+    IReadOnlyList<string>? FavoriteModelIds = null);
 
 public sealed class AppSettingsService
 {

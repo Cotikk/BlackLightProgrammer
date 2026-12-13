@@ -74,15 +74,33 @@ public sealed partial class CaptureConsoleViewModel : ObservableObject
 
     public string StatsText => AppStrings.Format("Str_CaptureStatsFormat", TotalCount, ErrorCount);
 
+    public bool HasEntries => TotalCount > 0;
+
+    public bool HasErrors => ErrorCount > 0;
+
+    public string TabBadgeText => ErrorCount > 0
+        ? $"{TotalCount} ({ErrorCount}!)"
+        : (TotalCount > 0 ? TotalCount.ToString(CultureInfo.InvariantCulture) : string.Empty);
+
     public event EventHandler? EntryAdded;
 
     partial void OnSearchTextChanged(string value) => FilteredEntries.Refresh();
 
     partial void OnSelectedDirectionFilterChanged(CaptureDirectionFilterOption? value) => FilteredEntries.Refresh();
 
-    partial void OnTotalCountChanged(int value) => OnPropertyChanged(nameof(StatsText));
+    partial void OnTotalCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(StatsText));
+        OnPropertyChanged(nameof(HasEntries));
+        OnPropertyChanged(nameof(TabBadgeText));
+    }
 
-    partial void OnErrorCountChanged(int value) => OnPropertyChanged(nameof(StatsText));
+    partial void OnErrorCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(StatsText));
+        OnPropertyChanged(nameof(HasErrors));
+        OnPropertyChanged(nameof(TabBadgeText));
+    }
 
     public void AppendFrame(CaptureFrameEntry frame)
     {

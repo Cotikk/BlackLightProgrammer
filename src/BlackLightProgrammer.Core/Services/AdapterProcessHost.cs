@@ -287,10 +287,10 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
         await InvokeRawAsync("adapter.disconnect", null, ct).ConfigureAwait(false);
     }
 
-    public Task<DriverSnapshot> ReadDriverAsync(string modelId, TargetAddress? target = null, CancellationToken ct = default)
+    public Task<DriverSnapshot> ReadDriverAsync(string? modelId = null, TargetAddress? target = null, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
-        return InvokeAsync<DriverSnapshot>("adapter.readDriver", new { modelId, target }, ct);
+        string? normalizedModelId = string.IsNullOrWhiteSpace(modelId) ? null : modelId.Trim();
+        return InvokeAsync<DriverSnapshot>("adapter.readDriver", new { modelId = normalizedModelId, target }, ct);
     }
 
     public async Task WriteDriverAsync(DriverSnapshot snapshot, TargetAddress? target = null, bool dryRun = false, CancellationToken ct = default)
@@ -299,10 +299,10 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
         await InvokeRawAsync("adapter.writeDriver", new { snapshot, target, dryRun }, ct).ConfigureAwait(false);
     }
 
-    public Task<DriverSnapshot> ReadProgrammerAsync(string modelId, CancellationToken ct = default)
+    public Task<DriverSnapshot> ReadProgrammerAsync(string? modelId = null, CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
-        return InvokeAsync<DriverSnapshot>("adapter.readProgrammer", new { modelId }, ct);
+        string? normalizedModelId = string.IsNullOrWhiteSpace(modelId) ? null : modelId.Trim();
+        return InvokeAsync<DriverSnapshot>("adapter.readProgrammer", new { modelId = normalizedModelId }, ct);
     }
 
     public async Task WriteProgrammerAsync(DriverSnapshot snapshot, bool dryRun = false, CancellationToken ct = default)

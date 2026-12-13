@@ -532,6 +532,37 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
 
     public bool HasModelSummary => !string.IsNullOrWhiteSpace(ModelSummaryText);
 
+    public IReadOnlyList<(string Key, string Value)> GetModelDetailsSummary()
+    {
+        var details = new List<(string, string)>();
+        if (Schema is null)
+        {
+            return details;
+        }
+
+        details.Add((AppStrings.Get("Str_ModelDetailsBrand"), Schema.BrandId));
+        details.Add((AppStrings.Get("Str_ModelDetailsModelId"), Schema.ModelId));
+        details.Add((AppStrings.Get("Str_ModelDetailsModelName"), Schema.ModelName));
+        details.Add((AppStrings.Get("Str_ModelDetailsTransports"), string.Join(", ", Schema.SupportedTransports)));
+        details.Add((AppStrings.Get("Str_ModelDetailsParamCount"), Schema.Parameters.Count.ToString(CultureInfo.InvariantCulture)));
+
+        if (!string.IsNullOrWhiteSpace(LiveReadBaseline?.ReportedHardwareModelId))
+        {
+            details.Add((AppStrings.Get("Str_ModelDetailsHardwareId"), LiveReadBaseline.ReportedHardwareModelId));
+        }
+
+        foreach (var item in EnumerateItems().Where(i => i.IsReadOnly))
+        {
+            var valText = string.IsNullOrWhiteSpace(item.TextValue) ? item.NumberText : item.TextValue;
+            if (!string.IsNullOrWhiteSpace(valText))
+            {
+                details.Add((item.Label, valText));
+            }
+        }
+
+        return details;
+    }
+
     partial void OnSchemaChanged(DriverSchema? value)
     {
         OnPropertyChanged(nameof(HasSchema));

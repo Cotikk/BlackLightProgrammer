@@ -18,11 +18,11 @@ public interface IAdapterClient
 
     Task DisconnectAsync(CancellationToken ct = default);
 
-    Task<DriverSnapshot> ReadDriverAsync(string modelId, TargetAddress? target = null, CancellationToken ct = default);
+    Task<DriverSnapshot> ReadDriverAsync(string? modelId = null, TargetAddress? target = null, CancellationToken ct = default);
 
     Task WriteDriverAsync(DriverSnapshot snapshot, TargetAddress? target = null, bool dryRun = false, CancellationToken ct = default);
 
-    Task<DriverSnapshot> ReadProgrammerAsync(string modelId, CancellationToken ct = default);
+    Task<DriverSnapshot> ReadProgrammerAsync(string? modelId = null, CancellationToken ct = default);
 
     Task WriteProgrammerAsync(DriverSnapshot snapshot, bool dryRun = false, CancellationToken ct = default);
 

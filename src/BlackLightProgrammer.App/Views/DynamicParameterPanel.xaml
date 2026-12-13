@@ -80,6 +80,7 @@
                             IsSnapToTickEnabled="{Binding IsSnapToTickEnabled}"
                             IsEnabled="{Binding IsReadOnly, Converter={StaticResource InvBool}, FallbackValue=True}"
                             Visibility="{Binding HasNumericRange, Converter={StaticResource BoolToVis}}"
+                            Style="{DynamicResource MonochromeSliderStyle}"
                             Margin="6,0,10,0"
                             VerticalAlignment="Center" />
 
@@ -264,10 +265,10 @@
                                          CurveTemplate="{StaticResource CurveParamTemplate}" />
     </UserControl.Resources>
 
-    <Border Background="#F8FAFC"
-            BorderBrush="#CBD5E1"
+    <Border Background="{DynamicResource Brush_Surface}"
+            BorderBrush="{DynamicResource Brush_Border}"
             BorderThickness="1"
-            CornerRadius="4">
+            CornerRadius="8">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -277,21 +278,21 @@
 
             <!-- Parameter Editor Header -->
             <Border Grid.Row="0"
-                    Background="#FFFFFF"
-                    BorderBrush="#E2E8F0"
+                    Background="{DynamicResource Brush_Surface}"
+                    BorderBrush="{DynamicResource Brush_Border}"
                     BorderThickness="0,0,0,1"
-                    Padding="10,8">
+                    Padding="16,12">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Left">
                         <TextBlock Text="{Binding ParameterEditor.Schema.ModelName, FallbackValue={x:Null}}"
-                                   FontSize="14.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="#0F172A"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush_TextPrimary}"
                                    Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}" />
                         <TextBlock Text="{Binding ParameterEditor.Schema.ModelId}"
                                    FontFamily="Consolas"
-                                   FontSize="11.5"
-                                   Foreground="#64748B">
+                                   FontSize="12"
+                                   Foreground="{DynamicResource Brush_TextMuted}">
                             <TextBlock.Visibility>
                                 <MultiBinding Converter="{StaticResource DistinctSubVis}">
                                     <Binding Path="ParameterEditor.Schema.ModelName" />
@@ -300,15 +301,15 @@
                             </TextBlock.Visibility>
                         </TextBlock>
                         <TextBlock Text="{Binding ParameterEditor.ModelSummaryText}"
-                                   FontSize="11.5"
+                                   FontSize="12.5"
                                    FontWeight="Medium"
-                                   Foreground="#475569"
-                                   Margin="0,2,0,0"
+                                   Foreground="{DynamicResource Brush_TextSecondary}"
+                                   Margin="0,3,0,0"
                                    Visibility="{Binding ParameterEditor.HasModelSummary, Converter={StaticResource BoolToVis}}" />
                         <TextBlock Text="{DynamicResource Str_ParametersHeader}"
-                                   FontSize="14"
+                                   FontSize="15"
                                    FontWeight="SemiBold"
-                                   Foreground="#0F172A"
+                                   Foreground="{DynamicResource Brush_TextPrimary}"
                                    Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource InvBoolToVis}}" />
                     </StackPanel>
 
@@ -317,27 +318,30 @@
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Center"
                                 Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}">
-                        <Border Background="#F1F5F9"
-                                BorderBrush="#CBD5E1"
+                        <Border Background="{DynamicResource Brush_SurfaceMuted}"
+                                BorderBrush="{DynamicResource Brush_Border}"
                                 BorderThickness="1"
-                                CornerRadius="3"
-                                Padding="8,3"
-                                Margin="0,0,6,0">
+                                CornerRadius="5"
+                                Padding="9,4"
+                                Margin="0,0,8,0">
                             <TextBlock Text="{Binding ParameterEditor.BaselineBannerText}"
                                        FontSize="11.5"
-                                       Foreground="#334155" />
+                                       Foreground="{DynamicResource Brush_TextSecondary}" />
                         </Border>
-                        <Border Background="#FEF3C7"
-                                BorderBrush="#F59E0B"
+                        <Border Background="{DynamicResource Brush_WarningSoft}"
+                                BorderBrush="{DynamicResource Brush_WarningBorder}"
                                 BorderThickness="1"
-                                CornerRadius="3"
-                                Padding="8,3"
+                                CornerRadius="5"
+                                Padding="9,4"
+                                Margin="0,0,8,0"
                                 Visibility="{Binding ParameterEditor.HasModifications, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="{Binding ParameterEditor.ModifiedSummaryText}"
                                        FontSize="11.5"
                                        FontWeight="SemiBold"
                                        Foreground="#92400E" />
                         </Border>
+                        <Button Content="{DynamicResource Str_ModelDetails}"
+                                Command="{Binding ShowModelDetailsCommand}" />
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -347,7 +351,7 @@
                        Text="{DynamicResource Str_NoModelSelected}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"
-                       Foreground="#64748B"
+                       Foreground="{DynamicResource Brush_TextMuted}"
                        FontSize="13"
                        Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource InvBoolToVis}}" />
 
@@ -356,21 +360,20 @@
                         ItemsSource="{Binding ParameterEditor.Groups}"
                         SelectedItem="{Binding ParameterEditor.SelectedGroup}"
                         Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}"
-                        Background="#F8FAFC"
+                        ItemContainerStyle="{DynamicResource UnderlineTabItemStyle}"
+                        Background="{DynamicResource Brush_Canvas}"
                         BorderThickness="0"
-                        Padding="8">
+                        Padding="12,8,12,10">
                 <TabControl.ItemTemplate>
                     <DataTemplate>
-                        <TextBlock Text="{Binding GroupName}"
-                                   FontWeight="Medium"
-                                   Padding="4,1" />
+                        <TextBlock Text="{Binding GroupName}" />
                     </DataTemplate>
                 </TabControl.ItemTemplate>
                 <TabControl.ContentTemplate>
                     <DataTemplate>
                         <ScrollViewer VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
-                                      Padding="0,4,4,0">
+                                      Padding="0,8,4,0">
                             <ItemsControl ItemsSource="{Binding VisibleParameters}"
                                           ItemTemplateSelector="{StaticResource ParamTemplateSelector}" />
                         </ScrollViewer>
@@ -380,22 +383,21 @@
 
             <!-- Action Bar -->
             <Border Grid.Row="2"
-                    Background="#FFFFFF"
-                    BorderBrush="#E2E8F0"
+                    Background="{DynamicResource Brush_Surface}"
+                    BorderBrush="{DynamicResource Brush_Border}"
                     BorderThickness="0,1,0,0"
-                    Padding="10,8">
+                    Padding="16,10">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Left"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center">
                         <Button Content="{DynamicResource Str_ResetDefaults}"
-                                Command="{Binding ResetDefaultsCommand}"
-                                Padding="10,5" />
+                                Command="{Binding ResetDefaultsCommand}" />
                         <TextBlock Text="{DynamicResource Str_ActionHintDisconnected}"
-                                   Margin="10,0,0,0"
+                                   Margin="12,0,0,0"
                                    VerticalAlignment="Center"
-                                   FontSize="11.5"
-                                   Foreground="#64748B"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource Brush_TextMuted}"
                                    Visibility="{Binding ShowDisconnectedActionHint, Converter={StaticResource BoolToVis}}" />
                     </StackPanel>
 
@@ -405,43 +407,17 @@
                         <Button Content="{DynamicResource Str_ReadProgrammer}"
                                 Command="{Binding ReadProgrammerCommand}"
                                 Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}"
-                                Padding="10,5"
-                                Margin="0,0,6,0" />
+                                Margin="0,0,8,0" />
                         <Button Content="{DynamicResource Str_WriteProgrammer}"
                                 Command="{Binding WriteProgrammerCommand}"
                                 Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}"
-                                Padding="10,5"
                                 Margin="0,0,12,0" />
                         <Button Content="{DynamicResource Str_ReadDriver}"
                                 Command="{Binding ReadDriverCommand}"
-                                Padding="12,5"
-                                Margin="0,0,6,0"
-                                FontWeight="SemiBold" />
+                                Margin="0,0,8,0" />
                         <Button Content="{DynamicResource Str_WriteDriver}"
                                 Command="{Binding WriteDriverCommand}"
-                                Padding="14,5"
-                                FontWeight="SemiBold">
-                            <Button.Style>
-                                <Style TargetType="Button">
-                                    <Setter Property="Background" Value="#2563EB" />
-                                    <Setter Property="Foreground" Value="#FFFFFF" />
-                                    <Setter Property="BorderBrush" Value="#1D4ED8" />
-                                    <Setter Property="BorderThickness" Value="1" />
-                                    <Setter Property="Cursor" Value="Hand" />
-                                    <Style.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Background" Value="#1D4ED8" />
-                                        </Trigger>
-                                        <Trigger Property="IsEnabled" Value="False">
-                                            <Setter Property="Background" Value="#E2E8F0" />
-                                            <Setter Property="Foreground" Value="#64748B" />
-                                            <Setter Property="BorderBrush" Value="#CBD5E1" />
-                                            <Setter Property="Cursor" Value="Arrow" />
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
+                                Style="{DynamicResource PrimaryActionButtonStyle}" />
                     </StackPanel>
                 </DockPanel>
             </Border>

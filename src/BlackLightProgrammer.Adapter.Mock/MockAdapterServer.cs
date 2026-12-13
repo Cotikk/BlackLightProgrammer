@@ -154,7 +154,7 @@ internal sealed class MockAdapterServer
             case "adapter.readDriver":
             {
                 EnsureConnected(allowDryRun: false);
-                var modelId = RequireStringParam(request.Params, "modelId");
+                var modelId = GetOptionalStringParam(request.Params, "modelId") ?? _catalog.ListModels()[0].ModelId;
                 var target = GetOptionalParam<TargetAddress>(request.Params, "target");
                 var schema = RequireSchema(modelId);
                 var values = GetOrCreateDriverMemory(schema, target);
@@ -206,7 +206,7 @@ internal sealed class MockAdapterServer
             case "adapter.readProgrammer":
             {
                 EnsureConnected(allowDryRun: false);
-                var modelId = RequireStringParam(request.Params, "modelId");
+                var modelId = GetOptionalStringParam(request.Params, "modelId") ?? _catalog.ListModels()[0].ModelId;
                 var schema = RequireSchema(modelId);
                 var values = GetOrCreateProgrammerMemory(schema);
                 var currentMa = ExtractCurrentMa(values);
@@ -460,6 +460,20 @@ internal sealed class MockAdapterServer
         }
 
         return prop.GetString()!;
+    }
+
+    private static string? GetOptionalStringParam(JsonElement? @params, string propertyName)
+    {
+        if (@params is not JsonElement root ||
+            root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty(propertyName, out var prop) ||
+            prop.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var value = prop.GetString();
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     private static T RequireParam<T>(JsonElement? @params, string propertyName)

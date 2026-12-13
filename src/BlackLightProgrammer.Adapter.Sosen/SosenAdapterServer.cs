@@ -214,7 +214,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
             case "adapter.listModels":
             {
-                CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+                CatalogCache catalog = await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
                 return JsonRpcResponse.Success(request.Id, catalog.Summaries);
             }
 
@@ -252,7 +252,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
     private async Task<JsonRpcResponse> HandleListPortsAsync(string requestId, CancellationToken ct)
     {
-        await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        await EnsureNativeInitializedAsync(ct).ConfigureAwait(false);
         IReadOnlyList<SosenPortEntry> nativePorts = await Task.Run(() => _bridge.EnumeratePorts(), ct).ConfigureAwait(false);
         if (nativePorts.Count == 0)
         {
@@ -271,7 +271,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
     private async Task<JsonRpcResponse> HandleGetModelSchemaAsync(JsonRpcRequest request, CancellationToken ct)
     {
         string modelId = RequireStringParam(request.Params, "modelId");
-        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        CatalogCache? catalog = await EnsureCatalogIfNeededForModelAsync(modelId, ct).ConfigureAwait(false);
 
         DriverSchema schema = await Task.Run(
             () => LoadAndBuildModelContext(catalog, modelId, channel: 0).Schema,
@@ -303,7 +303,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             return JsonRpcResponse.Success(request.Id, new { connected = true });
         }
 
-        await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        await EnsureNativeInitializedAsync(ct).ConfigureAwait(false);
         IReadOnlyList<SosenPortEntry> nativePorts = await Task.Run(() => _bridge.EnumeratePorts(), ct).ConfigureAwait(false);
         SosenPortEntry matched = MatchPort(nativePorts, portId)
             ?? throw new InvalidOperationException(
@@ -443,38 +443,54 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
     private async Task<JsonRpcResponse> HandleReadDriverAsync(JsonRpcRequest request, CancellationToken ct)
     {
         EnsureConnected(allowDryRun: false);
-        string modelId = RequireStringParam(request.Params, "modelId");
+        string? requestedModelId = GetOptionalStringParam(request.Params, "modelId");
         TargetAddress? target = GetOptionalParam<TargetAddress>(request.Params, "target");
         int channel = ResolveChannel(target);
 
-        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
-        ResolvedModelContext modelCtx = await Task.Run(
-            () => LoadAndBuildModelContext(catalog, modelId, channel),
-            ct).ConfigureAwait(false);
-
         if (_connectedDryRun)
         {
-            string memKey = $"{modelCtx.ModelId}::{channel}";
+            if (string.IsNullOrWhiteSpace(requestedModelId))
+            {
+                throw new ArgumentException("Dry-Run ReadDriver requires a selected modelId.", "modelId");
+            }
+
+            CatalogCache? dryCatalog = await EnsureCatalogIfNeededForModelAsync(requestedModelId, ct).ConfigureAwait(false);
+            ResolvedModelContext dryCtx = await Task.Run(
+                () => LoadAndBuildModelContext(dryCatalog, requestedModelId, channel),
+                ct).ConfigureAwait(false);
+
+            string memKey = $"{dryCtx.ModelId}::{channel}";
             if (_dryRunDriverMemory.TryGetValue(memKey, out Dictionary<string, ParameterValue>? dryValues))
             {
                 await Task.Run(
-                    () => SosenSchemaMapper.ApplySnapshotToActiveModel(_bridge, modelCtx.Schema, dryValues, channel),
+                    () => SosenSchemaMapper.ApplySnapshotToActiveModel(_bridge, dryCtx.Schema, dryValues, channel),
                     ct).ConfigureAwait(false);
             }
 
             DriverSnapshot drySnapshot = await Task.Run(
-                () => SosenSchemaMapper.ReadCurrentSnapshot(_bridge, modelCtx.Schema, isFromLiveRead: true, reportedHardwareModelId: modelCtx.ModelId, channel),
+                () => SosenSchemaMapper.ReadCurrentSnapshot(_bridge, dryCtx.Schema, isFromLiveRead: true, reportedHardwareModelId: dryCtx.ModelId, channel),
                 ct).ConfigureAwait(false);
 
             int dryMa = ExtractCurrentMa(drySnapshot.Values);
             await EmitSimulatedProtocolExchangeAsync(
-                txSummary: $"DRY_RUN_READ_DRIVER model={modelCtx.ModelId} target={FormatTarget(target)}",
-                txHex: BuildSimulatedFrameHex(0x03, modelCtx.ModelId, dryMa),
-                rxSummary: $"DRY_RUN_READ_DRIVER_OK model={modelCtx.ModelId} current={dryMa}mA",
-                rxHex: BuildSimulatedFrameHex(0x83, modelCtx.ModelId, dryMa),
+                txSummary: $"DRY_RUN_READ_DRIVER model={dryCtx.ModelId} target={FormatTarget(target)}",
+                txHex: BuildSimulatedFrameHex(0x03, dryCtx.ModelId, dryMa),
+                rxSummary: $"DRY_RUN_READ_DRIVER_OK model={dryCtx.ModelId} current={dryMa}mA",
+                rxHex: BuildSimulatedFrameHex(0x83, dryCtx.ModelId, dryMa),
                 ct).ConfigureAwait(false);
 
             return JsonRpcResponse.Success(request.Id, drySnapshot);
+        }
+
+        await EnsureNativeInitializedAsync(ct).ConfigureAwait(false);
+
+        ResolvedModelContext? preloadedCtx = null;
+        if (!string.IsNullOrWhiteSpace(requestedModelId))
+        {
+            CatalogCache? preCatalog = await EnsureCatalogIfNeededForModelAsync(requestedModelId, ct).ConfigureAwait(false);
+            preloadedCtx = await Task.Run(
+                () => LoadAndBuildModelContext(preCatalog, requestedModelId, channel),
+                ct).ConfigureAwait(false);
         }
 
         await ExecuteNativeOperationAsync(
@@ -484,7 +500,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             invokeNative: () => _bridge.ReadLedDriver(),
             ct: ct).ConfigureAwait(false);
 
-        DriverSnapshot snapshot = await ReadLiveSnapshotAndPreserveBufferAsync(modelCtx, channel, ct).ConfigureAwait(false);
+        DriverSnapshot snapshot = await ReadLiveSnapshotAndPreserveBufferAsync(preloadedCtx, channel, ct).ConfigureAwait(false);
         await FlushCapturesAsync(ct).ConfigureAwait(false);
         return JsonRpcResponse.Success(request.Id, snapshot);
     }
@@ -498,7 +514,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         EnsureConnected(allowDryRun: effectiveDryRun);
 
         int channel = ResolveChannel(target);
-        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        CatalogCache? catalog = await EnsureCatalogIfNeededForModelAsync(snapshot.ModelId, ct).ConfigureAwait(false);
 
         ResolvedModelContext modelCtx = await Task.Run(() =>
         {
@@ -544,35 +560,51 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
     private async Task<JsonRpcResponse> HandleReadProgrammerAsync(JsonRpcRequest request, CancellationToken ct)
     {
         EnsureConnected(allowDryRun: false);
-        string modelId = RequireStringParam(request.Params, "modelId");
-
-        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
-        ResolvedModelContext modelCtx = await Task.Run(
-            () => LoadAndBuildModelContext(catalog, modelId),
-            ct).ConfigureAwait(false);
+        string? requestedModelId = GetOptionalStringParam(request.Params, "modelId");
 
         if (_connectedDryRun)
         {
-            if (_dryRunProgrammerMemory.TryGetValue(modelCtx.ModelId, out Dictionary<string, ParameterValue>? dryValues))
+            if (string.IsNullOrWhiteSpace(requestedModelId))
+            {
+                throw new ArgumentException("Dry-Run ReadProgrammer requires a selected modelId.", "modelId");
+            }
+
+            CatalogCache? dryCatalog = await EnsureCatalogIfNeededForModelAsync(requestedModelId, ct).ConfigureAwait(false);
+            ResolvedModelContext dryCtx = await Task.Run(
+                () => LoadAndBuildModelContext(dryCatalog, requestedModelId),
+                ct).ConfigureAwait(false);
+
+            if (_dryRunProgrammerMemory.TryGetValue(dryCtx.ModelId, out Dictionary<string, ParameterValue>? dryValues))
             {
                 await Task.Run(
-                    () => SosenSchemaMapper.ApplySnapshotToActiveModel(_bridge, modelCtx.Schema, dryValues),
+                    () => SosenSchemaMapper.ApplySnapshotToActiveModel(_bridge, dryCtx.Schema, dryValues),
                     ct).ConfigureAwait(false);
             }
 
             DriverSnapshot drySnapshot = await Task.Run(
-                () => SosenSchemaMapper.ReadCurrentSnapshot(_bridge, modelCtx.Schema, isFromLiveRead: true, reportedHardwareModelId: modelCtx.ModelId),
+                () => SosenSchemaMapper.ReadCurrentSnapshot(_bridge, dryCtx.Schema, isFromLiveRead: true, reportedHardwareModelId: dryCtx.ModelId),
                 ct).ConfigureAwait(false);
 
             int dryMa = ExtractCurrentMa(drySnapshot.Values);
             await EmitSimulatedProtocolExchangeAsync(
-                txSummary: $"DRY_RUN_READ_PROGRAMMER model={modelCtx.ModelId}",
-                txHex: BuildSimulatedFrameHex(0x04, modelCtx.ModelId, dryMa),
-                rxSummary: $"DRY_RUN_READ_PROGRAMMER_OK model={modelCtx.ModelId} current={dryMa}mA",
-                rxHex: BuildSimulatedFrameHex(0x84, modelCtx.ModelId, dryMa),
+                txSummary: $"DRY_RUN_READ_PROGRAMMER model={dryCtx.ModelId}",
+                txHex: BuildSimulatedFrameHex(0x04, dryCtx.ModelId, dryMa),
+                rxSummary: $"DRY_RUN_READ_PROGRAMMER_OK model={dryCtx.ModelId} current={dryMa}mA",
+                rxHex: BuildSimulatedFrameHex(0x84, dryCtx.ModelId, dryMa),
                 ct).ConfigureAwait(false);
 
             return JsonRpcResponse.Success(request.Id, drySnapshot);
+        }
+
+        await EnsureNativeInitializedAsync(ct).ConfigureAwait(false);
+
+        ResolvedModelContext? preloadedCtx = null;
+        if (!string.IsNullOrWhiteSpace(requestedModelId))
+        {
+            CatalogCache? preCatalog = await EnsureCatalogIfNeededForModelAsync(requestedModelId, ct).ConfigureAwait(false);
+            preloadedCtx = await Task.Run(
+                () => LoadAndBuildModelContext(preCatalog, requestedModelId),
+                ct).ConfigureAwait(false);
         }
 
         await ExecuteNativeOperationAsync(
@@ -582,7 +614,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             invokeNative: () => _bridge.ReadProgrammer(),
             ct: ct).ConfigureAwait(false);
 
-        DriverSnapshot snapshot = await ReadLiveSnapshotAndPreserveBufferAsync(modelCtx, channel: 0, ct).ConfigureAwait(false);
+        DriverSnapshot snapshot = await ReadLiveSnapshotAndPreserveBufferAsync(preloadedCtx, channel: 0, ct).ConfigureAwait(false);
         await FlushCapturesAsync(ct).ConfigureAwait(false);
         return JsonRpcResponse.Success(request.Id, snapshot);
     }
@@ -594,7 +626,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         bool effectiveDryRun = dryRunParam || _connectedDryRun;
         EnsureConnected(allowDryRun: effectiveDryRun);
 
-        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        CatalogCache? catalog = await EnsureCatalogIfNeededForModelAsync(snapshot.ModelId, ct).ConfigureAwait(false);
         ResolvedModelContext modelCtx = await Task.Run(() =>
         {
             ResolvedModelContext ctx = LoadAndBuildModelContextForWrite(catalog, snapshot);
@@ -644,7 +676,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             throw new FileNotFoundException($"Sosen vendor model file not found: '{fullPath}'.", fullPath);
         }
 
-        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        CatalogCache catalog = await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
 
         var (schema, snapshot) = await Task.Run(() =>
         {
@@ -700,7 +732,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         DriverSnapshot snapshot = RequireParam<DriverSnapshot>(request.Params, "snapshot");
         string fullPath = ResolveCallerPath(path);
 
-        CatalogCache catalog = await EnsureInitializedAndCatalogLoadedAsync(ct).ConfigureAwait(false);
+        CatalogCache? catalog = await EnsureCatalogIfNeededForModelAsync(snapshot.ModelId, ct).ConfigureAwait(false);
 
         ResolvedModelContext modelCtx = await Task.Run(() =>
         {
@@ -723,13 +755,64 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         return JsonRpcResponse.Success(request.Id, new { ok = true, path = fullPath });
     }
 
-    private async Task<CatalogCache> EnsureInitializedAndCatalogLoadedAsync(CancellationToken ct)
+    private async Task EnsureNativeInitializedAsync(CancellationToken ct)
+    {
+        if (_bridge.IsInitialized)
+        {
+            return;
+        }
+
+        await _initGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_bridge.IsInitialized)
+            {
+                return;
+            }
+
+            await Task.Run(() =>
+            {
+                string payloadRoot = SosenPayloadLocator.ResolveDefaultPayloadRoot();
+                SosenInitResult init = _bridge.Initialize(payloadRoot);
+                if (!init.Success)
+                {
+                    throw new InvalidOperationException(init.ErrorMessage ?? "Sosen native initialization failed.");
+                }
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _initGate.Release();
+        }
+    }
+
+    private async Task<CatalogCache?> EnsureCatalogIfNeededForModelAsync(string modelId, CancellationToken ct)
     {
         CatalogCache? cached = Volatile.Read(ref _catalog);
         if (cached is not null)
         {
             return cached;
         }
+
+        string trimmed = modelId.Trim();
+        if (!string.IsNullOrEmpty(trimmed) && _adHocModels.ContainsKey(trimmed))
+        {
+            await EnsureNativeInitializedAsync(ct).ConfigureAwait(false);
+            return Volatile.Read(ref _catalog);
+        }
+
+        return await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<CatalogCache> EnsureCatalogLoadedAsync(CancellationToken ct)
+    {
+        CatalogCache? cached = Volatile.Read(ref _catalog);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        await EnsureNativeInitializedAsync(ct).ConfigureAwait(false);
 
         await _initGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -741,13 +824,6 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
             _catalog = await Task.Run(() =>
             {
-                string payloadRoot = SosenPayloadLocator.ResolveDefaultPayloadRoot();
-                SosenInitResult init = _bridge.Initialize(payloadRoot);
-                if (!init.Success)
-                {
-                    throw new InvalidOperationException(init.ErrorMessage ?? "Sosen native initialization failed.");
-                }
-
                 IReadOnlyList<SosenModelEntry> rawModels = _bridge.ListCatalogModels();
                 IReadOnlyList<SosenCatalogEntry> entries = SosenSchemaMapper.BuildCatalog(_bridge, rawModels);
 
@@ -1093,16 +1169,60 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
     }
 
     private async Task<DriverSnapshot> ReadLiveSnapshotAndPreserveBufferAsync(
-        ResolvedModelContext modelCtx,
+        ResolvedModelContext? preloadedCtx,
         int channel,
         CancellationToken ct)
     {
+        if (preloadedCtx is null)
+        {
+            CatalogCache? cachedCatalog = Volatile.Read(ref _catalog);
+            DriverSnapshot autoSnapshot = await Task.Run(() =>
+            {
+                string rawName = _bridge.GetParameterString(0, 1).Trim();
+                string rawDesc = _bridge.GetParameterString(0, 2).Trim();
+                var (liveBuffer, tbId) = _bridge.GetModelBufferWithTbId();
+
+                SosenCatalogEntry? matched = cachedCatalog is not null
+                    ? MatchActiveModelToCatalog(cachedCatalog, rawName, rawDesc, tbId)
+                    : null;
+
+                string resolvedId = matched?.ModelId
+                    ?? (!string.IsNullOrWhiteSpace(rawName) ? rawName : "SOSEN-LIVE-DRIVER");
+
+                DriverSchema liveSchema = SosenSchemaMapper.BuildSchemaForCurrentModel(
+                    _bridge,
+                    resolvedId,
+                    matched,
+                    channel);
+
+                if (matched is null)
+                {
+                    _adHocModels[resolvedId] = new AdHocModelEntry(
+                        resolvedId,
+                        liveSchema,
+                        (byte[])liveBuffer.Clone(),
+                        rawName);
+                }
+
+                StorePreservedModelBuffer(resolvedId, liveBuffer);
+
+                return SosenSchemaMapper.ReadCurrentSnapshot(
+                    _bridge,
+                    liveSchema,
+                    isFromLiveRead: true,
+                    reportedHardwareModelId: resolvedId,
+                    channel: channel);
+            }, ct).ConfigureAwait(false);
+
+            return autoSnapshot;
+        }
+
         var (snapshot, reportedHwModel, liveBuffer) = await Task.Run(() =>
         {
-            string reported = ResolveReportedHardwareModel(modelCtx.ModelId, modelCtx.ExpectedNativeName);
+            string reported = ResolveReportedHardwareModel(preloadedCtx.ModelId, preloadedCtx.ExpectedNativeName);
             DriverSnapshot snap = SosenSchemaMapper.ReadCurrentSnapshot(
                 _bridge,
-                modelCtx.Schema,
+                preloadedCtx.Schema,
                 isFromLiveRead: true,
                 reportedHardwareModelId: reported,
                 channel: channel);
@@ -1110,19 +1230,19 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             return (snap, reported, buf);
         }, ct).ConfigureAwait(false);
 
-        if (string.Equals(reportedHwModel, modelCtx.ModelId, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(reportedHwModel, preloadedCtx.ModelId, StringComparison.OrdinalIgnoreCase))
         {
-            StorePreservedModelBuffer(modelCtx.ModelId, liveBuffer);
+            StorePreservedModelBuffer(preloadedCtx.ModelId, liveBuffer);
         }
         else
         {
-            ClearPreservedModelBuffer(modelCtx.ModelId);
+            ClearPreservedModelBuffer(preloadedCtx.ModelId);
         }
 
         return snapshot;
     }
 
-    private ResolvedModelContext LoadAndBuildModelContext(CatalogCache catalog, string modelId, int channel = 0) =>
+    private ResolvedModelContext LoadAndBuildModelContext(CatalogCache? catalog, string modelId, int channel = 0) =>
         ResolveModelContextCore(
             catalog,
             modelId,
@@ -1131,7 +1251,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             reportedHardwareModelId: null);
 
     private ResolvedModelContext LoadAndBuildModelContextForWrite(
-        CatalogCache catalog,
+        CatalogCache? catalog,
         DriverSnapshot snapshot,
         int channel = 0) =>
         ResolveModelContextCore(
@@ -1142,13 +1262,15 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             reportedHardwareModelId: snapshot.ReportedHardwareModelId);
 
     private ResolvedModelContext ResolveModelContextCore(
-        CatalogCache catalog,
+        CatalogCache? catalog,
         string modelId,
         int channel,
         bool usePreservedBuffer,
         string? reportedHardwareModelId)
     {
-        if (TryResolveCatalogEntry(catalog, modelId, out SosenCatalogEntry? entry) && entry is not null)
+        if (catalog is not null &&
+            TryResolveCatalogEntry(catalog, modelId, out SosenCatalogEntry? entry) &&
+            entry is not null)
         {
             bool isMismatchOverride = usePreservedBuffer && IsSnapshotModelMismatch(
                 reportedHardwareModelId,
@@ -1451,6 +1573,20 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         }
 
         return prop.GetString()!;
+    }
+
+    private static string? GetOptionalStringParam(JsonElement? @params, string propertyName)
+    {
+        if (@params is not JsonElement root ||
+            root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty(propertyName, out JsonElement prop) ||
+            prop.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        string? value = prop.GetString();
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     private static T RequireParam<T>(JsonElement? @params, string propertyName)

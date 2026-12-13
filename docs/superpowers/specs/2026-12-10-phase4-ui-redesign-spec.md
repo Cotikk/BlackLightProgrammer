@@ -1,7 +1,7 @@
 # BlackLightProgrammer — Faz 4 Arayüz Yeniden Tasarım Spesifikasyonu
 
-**Tarih:** 2026-12-10  
-**Durum:** Planlandı (Uygulama **Faz 4**'e ertelendi — Faz 2 Inventronics T4TP ve Faz 3 Inventronics Multi Programmer tamamlandıktan sonra uygulanacak)  
+**Tarih:** 2026-12-10 *(Revizyon: 2026-12-13)*  
+**Durum:** Arayüz kabuğu + Tembel Katalog + Otomatik Okuma uygulandı (Türkçe `tr-TR` dil paketi, toplu yazma ve profil klasörleri Faz 4'te eklenecek)  
 **Referans Görsel:** [`./assets/phase4-ui-mockup.jpg`](./assets/phase4-ui-mockup.jpg)
 
 ![Faz 4 Hedef Arayüz Tasarımı](./assets/phase4-ui-mockup.jpg)
@@ -10,9 +10,10 @@
 
 ## 1. Kapsam ve Zamanlama
 
-Bu doküman, kullanıcının paylaştığı hedef arayüz tasarımını (mockup) kayıt altına alır.  
-- **Şimdi kod değişikliği yapılmaz** (`src/` ve `tests/` korunur).
-- Faz 2 (**Inventronics T4TP**) ve Faz 3 (**Inventronics Multi Programmer**) adaptörleri çalışan çekirdek sözleşmeye eklendikten sonra, tüm marka özelliklerinin tek bir tutarlı yeni arayüzde birleştirilmesi için **Faz 4** içinde uygulanacaktır.
+Bu doküman, kullanıcının paylaştığı hedef arayüz tasarımını (mockup) ve 2026-12-13 tarihinde onaylanan sadeleştirme revizyonunu kayıt altına alır:  
+- Monokrom-modern 5 sekmeli görsel kabuk (`Programming`, `Model Catalog`, `Connection & Device`, `Logs`, `Settings`) ve **sol katalogsuz tam genişlikli `Programming` çalışma alanı** Sosen canlı testleri öncesi kullanıma alınmıştır.
+- Açılış hızını korumak için 1.023+ modelli katalog uygulama başlangıcında yüklenmez; yalnızca `Model Catalog` sekmesine geçildiğinde tembel (on-demand) yüklenir. Canlı bağlantıda `Read Driver` / `Read Programmer` doğrudan sürücünün gerçek modelini otomatik tanıyıp editörü yükler.
+- Faz 2 (**Inventronics T4TP**) ve Faz 3 (**Inventronics Multi Programmer**) adaptörleri Sosen donanım testleri onaylandıktan sonra eklenecektir; Türkçe yerelleştirme (`Strings.tr-TR.xaml`), `.blp.json` profil kitaplığı ve toplu yazma ise Faz 4 kapsamında tamamlanacaktır.
 
 ---
 

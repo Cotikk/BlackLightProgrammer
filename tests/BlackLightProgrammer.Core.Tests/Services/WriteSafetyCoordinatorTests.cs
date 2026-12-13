@@ -348,10 +348,10 @@ public class WriteSafetyCoordinatorTests
         public Task DisconnectAsync(CancellationToken ct = default) =>
             Task.CompletedTask;
 
-        public Task<DriverSnapshot> ReadDriverAsync(string modelId, TargetAddress? target = null, CancellationToken ct = default)
+        public Task<DriverSnapshot> ReadDriverAsync(string? modelId = null, TargetAddress? target = null, CancellationToken ct = default)
         {
             ReadDriverCallCount++;
-            return Task.FromResult(ReadbackOverride ?? LastWrittenSnapshot ?? CreateSnapshot(modelId: modelId, isFromLiveRead: true));
+            return Task.FromResult(ReadbackOverride ?? LastWrittenSnapshot ?? CreateSnapshot(modelId: modelId ?? "MOCK-CC-150W", isFromLiveRead: true));
         }
 
         public Task WriteDriverAsync(DriverSnapshot snapshot, TargetAddress? target = null, bool dryRun = false, CancellationToken ct = default)
@@ -362,7 +362,7 @@ public class WriteSafetyCoordinatorTests
             return Task.CompletedTask;
         }
 
-        public Task<DriverSnapshot> ReadProgrammerAsync(string modelId, CancellationToken ct = default) =>
+        public Task<DriverSnapshot> ReadProgrammerAsync(string? modelId = null, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task WriteProgrammerAsync(DriverSnapshot snapshot, bool dryRun = false, CancellationToken ct = default) =>

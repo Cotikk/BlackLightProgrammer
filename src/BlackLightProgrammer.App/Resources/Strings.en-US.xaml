@@ -5,12 +5,23 @@
     <!-- Application -->
     <sys:String x:Key="Str_AppTitle">BlackLightProgrammer</sys:String>
     <sys:String x:Key="Str_AppSubtitle">Unified LED Driver Programmer</sys:String>
+    <sys:String x:Key="Str_HeaderProductTitle">LED Driver Configurator</sys:String>
     <sys:String x:Key="Str_WindowTitleFormat">BlackLightProgrammer — {0}</sys:String>
+    <sys:String x:Key="Str_WinMinimize">Minimize</sys:String>
+    <sys:String x:Key="Str_WinMaximize">Maximize / Restore</sys:String>
+    <sys:String x:Key="Str_WinClose">Close</sys:String>
     <sys:String x:Key="Str_SplashStarting">Starting BlackLightProgrammer...</sys:String>
     <sys:String x:Key="Str_SplashLoadingCatalogFormat">Loading {0} model catalog...</sys:String>
     <sys:String x:Key="Str_SplashScanningPorts">Scanning COM &amp; USB ports...</sys:String>
     <sys:String x:Key="Str_SplashPreparingWorkspace">Preparing workspace...</sys:String>
     <sys:String x:Key="Str_SplashStartupErrorTitle">Startup Error</sys:String>
+
+    <!-- Navigation Tabs -->
+    <sys:String x:Key="Str_TabProgramming">Programming</sys:String>
+    <sys:String x:Key="Str_TabModelCatalog">Model Catalog</sys:String>
+    <sys:String x:Key="Str_TabConnectionDevice">Connection &amp; Device</sys:String>
+    <sys:String x:Key="Str_TabLogs">Logs</sys:String>
+    <sys:String x:Key="Str_TabSettings">Settings</sys:String>
 
     <!-- Device Bar -->
     <sys:String x:Key="Str_BrandLabel">Brand:</sys:String>
@@ -50,10 +61,54 @@
     <!-- Model Catalog -->
     <sys:String x:Key="Str_CatalogHeader">Model Catalog</sys:String>
     <sys:String x:Key="Str_CatalogSearchLabel">Search:</sys:String>
-    <sys:String x:Key="Str_CatalogSearchPlaceholder">Filter by model, series, or description...</sys:String>
+    <sys:String x:Key="Str_CatalogSearchPlaceholder">Search by model, series, or description...</sys:String>
     <sys:String x:Key="Str_CatalogTransportAll">All</sys:String>
+    <sys:String x:Key="Str_CatalogFavoritesFilter">★ Favorites</sys:String>
     <sys:String x:Key="Str_CatalogCountFormat">{0} / {1} models</sys:String>
+    <sys:String x:Key="Str_CatalogNotLoadedYet">Catalog loads on demand</sys:String>
+    <sys:String x:Key="Str_CatalogLoading">Loading model catalog...</sys:String>
+    <sys:String x:Key="Str_CatalogLazyHint">Catalog is loaded only when opened here to keep app startup fast on older PCs.</sys:String>
+    <sys:String x:Key="Str_CatalogLoadModel">Load into Programming</sys:String>
+    <sys:String x:Key="Str_CatalogToggleFavoriteTooltip">Toggle favorite model</sys:String>
     <sys:String x:Key="Str_CatalogEmpty">No driver models match the current filter.</sys:String>
+
+    <!-- Programming Empty State & Model Details -->
+    <sys:String x:Key="Str_EmptyStateTitle">No Driver Loaded Yet</sys:String>
+    <sys:String x:Key="Str_EmptyStateSubtitle">Connect a programmer and read directly from the connected LED driver — the model and settings load automatically without picking from a catalog.</sys:String>
+    <sys:String x:Key="Str_EmptyStateOpenCatalog">Browse Model Catalog...</sys:String>
+    <sys:String x:Key="Str_ModelDetails">Model Details</sys:String>
+    <sys:String x:Key="Str_ModelDetailsTitle">Model Details</sys:String>
+    <sys:String x:Key="Str_ModelDetailsBrand">Brand</sys:String>
+    <sys:String x:Key="Str_ModelDetailsModelId">Model ID</sys:String>
+    <sys:String x:Key="Str_ModelDetailsModelName">Model Name</sys:String>
+    <sys:String x:Key="Str_ModelDetailsSeries">Series</sys:String>
+    <sys:String x:Key="Str_ModelDetailsDescription">Description</sys:String>
+    <sys:String x:Key="Str_ModelDetailsTransports">Supported Transports</sys:String>
+    <sys:String x:Key="Str_ModelDetailsParamCount">Parameters</sys:String>
+    <sys:String x:Key="Str_ModelDetailsHardwareId">Reported HW Model</sys:String>
+    <sys:String x:Key="Str_ModelDetailsColProperty">Property</sys:String>
+    <sys:String x:Key="Str_ModelDetailsColValue">Value</sys:String>
+
+    <!-- Connection & Device Tab -->
+    <sys:String x:Key="Str_ConnPortsHeader">Discovered Ports &amp; Programmer Interfaces</sys:String>
+    <sys:String x:Key="Str_ConnPortsSubtitle">Passive port scan only — select a port and Bind/Unbind it to remember a brand mapping without probing unknown ports.</sys:String>
+    <sys:String x:Key="Str_ConnColPort">Port ID</sys:String>
+    <sys:String x:Key="Str_ConnColDescription">Device / Serial</sys:String>
+    <sys:String x:Key="Str_ConnColVidPid">VID / PID</sys:String>
+    <sys:String x:Key="Str_ConnColTransport">Transport</sys:String>
+    <sys:String x:Key="Str_ConnColBoundBrand">Bound Brand</sys:String>
+    <sys:String x:Key="Str_ConnTargetingHeader">Channel &amp; DALI Addressing</sys:String>
+    <sys:String x:Key="Str_ConnLeaseHeader">Active Transport Lease</sys:String>
+
+    <!-- Settings Tab -->
+    <sys:String x:Key="Str_SettingsGeneralHeader">General Preferences</sys:String>
+    <sys:String x:Key="Str_SettingsLanguageLabel">Interface Language:</sys:String>
+    <sys:String x:Key="Str_SettingsLanguageEn">English (en-US) — Active</sys:String>
+    <sys:String x:Key="Str_SettingsLanguageTrComingSoon">Türkçe (tr-TR) — Coming in Phase 4</sys:String>
+    <sys:String x:Key="Str_SettingsDefaultDryRun">Start in Dry-Run (Test) safety mode by default</sys:String>
+    <sys:String x:Key="Str_SettingsStorageHeader">Local Configuration Storage</sys:String>
+    <sys:String x:Key="Str_SettingsDataFolderLabel">Settings Folder:</sys:String>
+    <sys:String x:Key="Str_SettingsFavoritesCountFormat">Pinned Favorite Models: {0}</sys:String>
 
     <!-- Dynamic Parameter Panel -->
     <sys:String x:Key="Str_ParametersHeader">Driver Parameters</sys:String>
@@ -139,7 +194,12 @@
     <!-- Status & Dialogs -->
     <sys:String x:Key="Str_StatusReady">Ready</sys:String>
     <sys:String x:Key="Str_StatusInitializingFormat">Starting adapter '{0}'...</sys:String>
+    <sys:String x:Key="Str_StatusBrandReadyNoCatalogFormat">Adapter '{0}' ready ({1} port(s)). Connect to read driver or browse catalog.</sys:String>
     <sys:String x:Key="Str_StatusBrandLoadedFormat">Adapter '{0}' ready ({1} models, {2} ports).</sys:String>
+    <sys:String x:Key="Str_StatusBarActiveModelNone">No Model Loaded</sys:String>
+    <sys:String x:Key="Str_StatusBarActiveModelFormat">Model: {0}</sys:String>
+    <sys:String x:Key="Str_StatusBarTransferFormat">Active Transfer: {0}</sys:String>
+    <sys:String x:Key="Str_StatusBarTransferNone">None</sys:String>
     <sys:String x:Key="Str_StatusConnectedFormat">Connected to {0} via {1}{2}.</sys:String>
     <sys:String x:Key="Str_StatusDryRunSuffix"> [Dry-Run]</sys:String>
     <sys:String x:Key="Str_StatusDisconnectedMessage">Disconnected and transport lease released.</sys:String>

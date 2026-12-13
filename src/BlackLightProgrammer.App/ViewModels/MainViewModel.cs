@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Reflection;
 using BlackLightProgrammer.App.Services;
 using BlackLightProgrammer.Core.Models;
 using BlackLightProgrammer.Core.Services;
@@ -9,7 +10,51 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BlackLightProgrammer.App.ViewModels;
 
+public enum WorkspaceTab
+{
+    Programming = 0,
+    ModelCatalog = 1,
+    ConnectionAndDevice = 2,
+    Logs = 3,
+    Settings = 4
+}
+
 public sealed record TransportFilterOption(TransportKind? Transport, string DisplayText);
+
+public sealed partial class CatalogModelItemViewModel : ObservableObject
+{
+    public CatalogModelItemViewModel(DriverModelSummary summary, bool isFavorite)
+    {
+        Summary = summary ?? throw new ArgumentNullException(nameof(summary));
+        _isFavorite = isFavorite;
+    }
+
+    public DriverModelSummary Summary { get; }
+
+    public string ModelId => Summary.ModelId;
+
+    public string ModelName => Summary.ModelName;
+
+    public string Series => Summary.Series;
+
+    public string? Description => Summary.Description;
+
+    public IReadOnlyList<TransportKind> SupportedTransports => Summary.SupportedTransports;
+
+    public bool HasDistinctName =>
+        !string.IsNullOrWhiteSpace(ModelName) &&
+        !string.Equals(ModelId, ModelName, StringComparison.OrdinalIgnoreCase);
+
+    [ObservableProperty]
+    private bool _isFavorite;
+
+    public string FavoriteGlyph => IsFavorite ? "★" : "☆";
+
+    partial void OnIsFavoriteChanged(bool value)
+    {
+        OnPropertyChanged(nameof(FavoriteGlyph));
+    }
+}
 
 public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 {
@@ -20,22 +65,34 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly AdapterRegistry _adapterRegistry;
     private readonly WriteSafetyCoordinator _writeSafetyCoordinator;
     private readonly HashSet<AdapterProcessHost> _subscribedHosts = new();
+    private readonly HashSet<string> _favoriteModelIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _operationGate = new(1, 1);
 
     private AdapterProcessHost? _activeHost;
-    private long _schemaLoadGeneration;
+    private string? _loadedCatalogBrandId;
     private bool _suppressBrandChange;
-    private bool _suppressModelChange;
     private bool _initialized;
 
     [ObservableProperty]
-    private DriverModelSummary? _selectedModel;
+    private int _selectedTabIndex;
+
+    [ObservableProperty]
+    private CatalogModelItemViewModel? _selectedModel;
 
     [ObservableProperty]
     private string _catalogSearchText = string.Empty;
 
     [ObservableProperty]
+    private string _catalogFilterKey = "All";
+
+    [ObservableProperty]
     private TransportFilterOption? _selectedTransportFilter;
+
+    [ObservableProperty]
+    private bool _isCatalogLoaded;
+
+    [ObservableProperty]
+    private bool _isCatalogLoading;
 
     [ObservableProperty]
     private string _statusText;
@@ -44,7 +101,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private string _leaseStatusText;
 
     [ObservableProperty]
+    private string _activeTransferSummary;
+
+    [ObservableProperty]
     private bool _isBusy;
+
+    [ObservableProperty]
+    private bool _defaultDryRunSetting;
 
     public MainViewModel(
         AppSettingsService settingsService,
@@ -67,6 +130,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         _statusText = AppStrings.Get("Str_StatusReady");
         _leaseStatusText = AppStrings.Get("Str_LeaseNone");
+        _activeTransferSummary = AppStrings.Format("Str_StatusBarTransferFormat", AppStrings.Get("Str_StatusBarTransferNone"));
 
         TransportFilters = new ObservableCollection<TransportFilterOption>
         {
@@ -78,6 +142,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _selectedTransportFilter = TransportFilters[0];
 
         DeviceBar.PropertyChanged += OnDeviceBarPropertyChanged;
+        ParameterEditor.PropertyChanged += OnParameterEditorPropertyChanged;
     }
 
     public DeviceBarViewModel DeviceBar { get; }
@@ -86,15 +151,55 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public CaptureConsoleViewModel CaptureConsole { get; }
 
-    public ObservableCollection<DriverModelSummary> AllModels { get; } = new();
+    public ObservableCollection<CatalogModelItemViewModel> AllModels { get; } = new();
 
-    public ObservableCollection<DriverModelSummary> FilteredModels { get; } = new();
+    public ObservableCollection<CatalogModelItemViewModel> FilteredModels { get; } = new();
 
     public ObservableCollection<TransportFilterOption> TransportFilters { get; }
 
     public bool HasFilteredModels => FilteredModels.Count > 0;
 
-    public string CatalogCountText => AppStrings.Format("Str_CatalogCountFormat", FilteredModels.Count, AllModels.Count);
+    public bool IsProgrammingTabActive => SelectedTabIndex == (int)WorkspaceTab.Programming;
+    public bool IsModelCatalogTabActive => SelectedTabIndex == (int)WorkspaceTab.ModelCatalog;
+    public bool IsConnectionTabActive => SelectedTabIndex == (int)WorkspaceTab.ConnectionAndDevice;
+    public bool IsLogsTabActive => SelectedTabIndex == (int)WorkspaceTab.Logs;
+    public bool IsSettingsTabActive => SelectedTabIndex == (int)WorkspaceTab.Settings;
+
+    public bool IsFilterAll => string.Equals(CatalogFilterKey, "All", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterCom => string.Equals(CatalogFilterKey, "COM", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterNfc => string.Equals(CatalogFilterKey, "NFC", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterDali => string.Equals(CatalogFilterKey, "DALI", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterFavorites => string.Equals(CatalogFilterKey, "Favorites", StringComparison.OrdinalIgnoreCase);
+
+    public string CatalogCountText => IsCatalogLoaded
+        ? AppStrings.Format("Str_CatalogCountFormat", FilteredModels.Count, AllModels.Count)
+        : AppStrings.Get("Str_CatalogNotLoadedYet");
+
+    public string FavoritesCountText => AppStrings.Format("Str_SettingsFavoritesCountFormat", _favoriteModelIds.Count);
+
+    public string AppDataDirectory => _settingsService.BaseDirectory;
+
+    public string AppVersionText
+    {
+        get
+        {
+            var version = typeof(MainViewModel).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                .InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(version))
+            {
+                var plusIdx = version.IndexOf('+');
+                return "v" + (plusIdx > 0 ? version[..plusIdx] : version);
+            }
+
+            var asmVer = typeof(MainViewModel).Assembly.GetName().Version;
+            return asmVer is not null ? $"v{asmVer.Major}.{asmVer.Minor}.{asmVer.Build}" : "v1.0.0";
+        }
+    }
+
+    public string ActiveModelStatusText => ParameterEditor.Schema is { } schema
+        ? AppStrings.Format("Str_StatusBarActiveModelFormat", schema.ModelId)
+        : AppStrings.Get("Str_StatusBarActiveModelNone");
 
     public string WindowTitle => string.IsNullOrWhiteSpace(DeviceBar.SelectedBrandId)
         ? AppStrings.Get("Str_AppTitle")
@@ -102,9 +207,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public bool CanReadDriver =>
         !IsBusy &&
-        ParameterEditor.HasSchema &&
         DeviceBar.IsConnected &&
-        (DeviceBar.ActiveCapabilities?.SupportsDriverReadWrite ?? false);
+        (DeviceBar.ActiveCapabilities?.SupportsDriverReadWrite ?? false) &&
+        (!DeviceBar.DryRunEnabled || ParameterEditor.HasSchema);
 
     public bool CanWriteDriver =>
         !IsBusy &&
@@ -114,9 +219,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public bool CanReadProgrammer =>
         !IsBusy &&
-        ParameterEditor.HasSchema &&
         DeviceBar.IsConnected &&
-        (DeviceBar.ActiveCapabilities?.SupportsProgrammerMemory ?? false);
+        (DeviceBar.ActiveCapabilities?.SupportsProgrammerMemory ?? false) &&
+        (!DeviceBar.DryRunEnabled || ParameterEditor.HasSchema);
 
     public bool CanWriteProgrammer =>
         !IsBusy &&
@@ -126,9 +231,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public bool CanResetDefaults => !IsBusy && ParameterEditor.HasSchema;
 
-    public bool ShowDisconnectedActionHint => ParameterEditor.HasSchema && !DeviceBar.IsConnected && !DeviceBar.DryRunEnabled;
+    public bool CanLoadCatalogModel => !IsBusy && SelectedModel is not null;
+
+    public bool ShowDisconnectedActionHint => !DeviceBar.IsConnected && !DeviceBar.DryRunEnabled;
 
     public Func<WriteDiffViewModel, bool?>? ShowWriteDiffDialogHandler { get; set; }
+
+    public Action<ParameterEditorViewModel>? ShowModelDetailsHandler { get; set; }
 
     public Func<IReadOnlyList<string>, string?>? PickImportFilePathHandler { get; set; }
 
@@ -138,9 +247,39 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public Action<string>? CopyTextToClipboardHandler { get; set; }
 
+    partial void OnSelectedTabIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsProgrammingTabActive));
+        OnPropertyChanged(nameof(IsModelCatalogTabActive));
+        OnPropertyChanged(nameof(IsConnectionTabActive));
+        OnPropertyChanged(nameof(IsLogsTabActive));
+        OnPropertyChanged(nameof(IsSettingsTabActive));
+
+        if (value == (int)WorkspaceTab.ModelCatalog &&
+            !IsCatalogLoaded &&
+            !IsCatalogLoading &&
+            _initialized &&
+            _activeHost is not null)
+        {
+            _ = EnsureCatalogLoadedAsync();
+        }
+    }
+
     partial void OnCatalogSearchTextChanged(string value) => ApplyModelFilter();
 
+    partial void OnCatalogFilterKeyChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterCom));
+        OnPropertyChanged(nameof(IsFilterNfc));
+        OnPropertyChanged(nameof(IsFilterDali));
+        OnPropertyChanged(nameof(IsFilterFavorites));
+        ApplyModelFilter();
+    }
+
     partial void OnSelectedTransportFilterChanged(TransportFilterOption? value) => ApplyModelFilter();
+
+    partial void OnIsCatalogLoadedChanged(bool value) => OnPropertyChanged(nameof(CatalogCountText));
 
     partial void OnIsBusyChanged(bool value)
     {
@@ -148,23 +287,25 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         NotifyActionCommands();
     }
 
-    partial void OnSelectedModelChanged(DriverModelSummary? value)
+    partial void OnDefaultDryRunSettingChanged(bool value)
     {
-        if (_suppressModelChange || !_initialized)
+        if (!_initialized)
         {
             return;
         }
 
-        var generation = Interlocked.Increment(ref _schemaLoadGeneration);
-        if (value is not null)
+        if (!DeviceBar.IsConnected)
         {
-            _ = LoadModelSchemaAsync(value.ModelId, generation);
+            DeviceBar.DryRunEnabled = value;
         }
-        else
-        {
-            ParameterEditor.Clear();
-            NotifyActionCommands();
-        }
+
+        SaveCurrentSettings();
+    }
+
+    partial void OnSelectedModelChanged(CatalogModelItemViewModel? value)
+    {
+        LoadCatalogModelCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanLoadCatalogModel));
     }
 
     public async Task InitializeAsync()
@@ -175,8 +316,23 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         var settings = _settingsService.Load();
+        DefaultDryRunSetting = settings.DryRunEnabled;
         DeviceBar.DryRunEnabled = settings.DryRunEnabled;
         CaptureConsole.IsExpanded = settings.IsCaptureConsoleExpanded;
+
+        _favoriteModelIds.Clear();
+        if (settings.FavoriteModelIds is not null)
+        {
+            foreach (var fav in settings.FavoriteModelIds)
+            {
+                if (!string.IsNullOrWhiteSpace(fav))
+                {
+                    _favoriteModelIds.Add(fav.Trim());
+                }
+            }
+        }
+
+        OnPropertyChanged(nameof(FavoritesCountText));
 
         DeviceBar.Brands.Clear();
         foreach (var brand in _adapterRegistry.RegisteredBrands)
@@ -316,10 +472,91 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         });
     }
 
+    [RelayCommand]
+    private void SelectTab(object? tabParam)
+    {
+        if (tabParam is int intVal && intVal is >= 0 and <= 4)
+        {
+            SelectedTabIndex = intVal;
+        }
+        else if (tabParam is string strVal && int.TryParse(strVal, out var parsed) && parsed is >= 0 and <= 4)
+        {
+            SelectedTabIndex = parsed;
+        }
+    }
+
+    [RelayCommand]
+    private void OpenModelCatalog()
+    {
+        SelectedTabIndex = (int)WorkspaceTab.ModelCatalog;
+    }
+
+    [RelayCommand]
+    private void SelectCatalogFilter(string? filterKey)
+    {
+        if (!string.IsNullOrWhiteSpace(filterKey))
+        {
+            CatalogFilterKey = filterKey;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanLoadCatalogModel))]
+    private async Task LoadCatalogModelAsync(CatalogModelItemViewModel? item = null)
+    {
+        var target = item ?? SelectedModel;
+        if (target is null || _activeHost is null)
+        {
+            return;
+        }
+
+        SelectedModel = target;
+        await ExecuteSafeAsync(async () =>
+        {
+            await LoadModelSchemaInternalAsync(_activeHost, target.ModelId);
+            SelectedTabIndex = (int)WorkspaceTab.Programming;
+        });
+    }
+
+    [RelayCommand]
+    private void ToggleFavoriteModel(CatalogModelItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        var nextState = !item.IsFavorite;
+        item.IsFavorite = nextState;
+
+        if (nextState)
+        {
+            _favoriteModelIds.Add(item.ModelId);
+        }
+        else
+        {
+            _favoriteModelIds.Remove(item.ModelId);
+        }
+
+        OnPropertyChanged(nameof(FavoritesCountText));
+        SaveCurrentSettings();
+        ApplyModelFilter();
+    }
+
+    [RelayCommand]
+    private void ShowModelDetails()
+    {
+        if (!ParameterEditor.HasSchema)
+        {
+            return;
+        }
+
+        ShowModelDetailsHandler?.Invoke(ParameterEditor);
+    }
+
     [RelayCommand(CanExecute = nameof(CanReadDriver))]
     private async Task ReadDriverAsync()
     {
-        if (!CanReadDriver || ParameterEditor.Schema is null || _activeHost is null)
+        if (!CanReadDriver || _activeHost is null)
         {
             if (!DeviceBar.IsConnected)
             {
@@ -335,16 +572,30 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var modelId = ParameterEditor.Schema.ModelId;
+        var requestedModelId = DeviceBar.DryRunEnabled ? ParameterEditor.Schema?.ModelId : null;
         await ExecuteSafeAsync(async () =>
         {
-            var snapshot = await _activeHost.ReadDriverAsync(modelId, target);
-            var hwModel = snapshot.ReportedHardwareModelId ?? AppStrings.Get("Str_UnknownHardwareModel");
+            var snapshot = await _activeHost.ReadDriverAsync(requestedModelId, target);
+            var resolvedModelId = string.IsNullOrWhiteSpace(snapshot.ModelId)
+                ? snapshot.ReportedHardwareModelId
+                : snapshot.ModelId;
+
+            if (!string.IsNullOrWhiteSpace(resolvedModelId) &&
+                (ParameterEditor.Schema is null ||
+                 !string.Equals(ParameterEditor.Schema.ModelId, resolvedModelId, StringComparison.OrdinalIgnoreCase)))
+            {
+                var schema = await _activeHost.GetModelSchemaAsync(resolvedModelId);
+                ParameterEditor.LoadSchema(schema);
+                SyncCatalogSelection(resolvedModelId);
+            }
+
+            var hwModel = snapshot.ReportedHardwareModelId ?? resolvedModelId ?? AppStrings.Get("Str_UnknownHardwareModel");
             ParameterEditor.ApplySnapshot(
                 snapshot,
                 setAsLiveBaseline: true,
                 AppStrings.Format("Str_BaselineLiveReadFormat", hwModel));
-            StatusText = AppStrings.Format("Str_StatusReadDriverOkFormat", modelId);
+            NotifyActionCommands();
+            StatusText = AppStrings.Format("Str_StatusReadDriverOkFormat", resolvedModelId ?? hwModel);
         });
     }
 
@@ -434,21 +685,35 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand(CanExecute = nameof(CanReadProgrammer))]
     private async Task ReadProgrammerAsync()
     {
-        if (!CanReadProgrammer || ParameterEditor.Schema is null || _activeHost is null)
+        if (!CanReadProgrammer || _activeHost is null)
         {
             return;
         }
 
-        var modelId = ParameterEditor.Schema.ModelId;
+        var requestedModelId = DeviceBar.DryRunEnabled ? ParameterEditor.Schema?.ModelId : null;
         await ExecuteSafeAsync(async () =>
         {
-            var snapshot = await _activeHost.ReadProgrammerAsync(modelId);
-            var hwModel = snapshot.ReportedHardwareModelId ?? modelId;
+            var snapshot = await _activeHost.ReadProgrammerAsync(requestedModelId);
+            var resolvedModelId = string.IsNullOrWhiteSpace(snapshot.ModelId)
+                ? snapshot.ReportedHardwareModelId
+                : snapshot.ModelId;
+
+            if (!string.IsNullOrWhiteSpace(resolvedModelId) &&
+                (ParameterEditor.Schema is null ||
+                 !string.Equals(ParameterEditor.Schema.ModelId, resolvedModelId, StringComparison.OrdinalIgnoreCase)))
+            {
+                var schema = await _activeHost.GetModelSchemaAsync(resolvedModelId);
+                ParameterEditor.LoadSchema(schema);
+                SyncCatalogSelection(resolvedModelId);
+            }
+
+            var hwModel = snapshot.ReportedHardwareModelId ?? resolvedModelId ?? AppStrings.Get("Str_UnknownHardwareModel");
             ParameterEditor.ApplySnapshot(
                 snapshot,
                 setAsLiveBaseline: true,
                 AppStrings.Format("Str_BaselineProgrammerFormat", hwModel));
-            StatusText = AppStrings.Format("Str_StatusReadProgrammerOkFormat", modelId);
+            NotifyActionCommands();
+            StatusText = AppStrings.Format("Str_StatusReadProgrammerOkFormat", resolvedModelId ?? hwModel);
         });
     }
 
@@ -562,9 +827,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             if (matchingModel is not null)
             {
-                _suppressModelChange = true;
                 SelectedModel = matchingModel;
-                _suppressModelChange = false;
             }
 
             var schema = await _activeHost.GetModelSchemaAsync(vendorFile.ModelId);
@@ -574,6 +837,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 setAsLiveBaseline: false,
                 AppStrings.Format("Str_BaselineVendorFileFormat", Path.GetFileName(vendorFile.FilePath)));
 
+            SelectedTabIndex = (int)WorkspaceTab.Programming;
             NotifyActionCommands();
             StatusText = AppStrings.Format("Str_StatusImportOkFormat", Path.GetFileName(vendorFile.FilePath), vendorFile.ModelId);
         });
@@ -689,8 +953,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 LastBrandId = DeviceBar.SelectedBrandId,
                 LastPortId = DeviceBar.SelectedPort?.Port.PortId,
                 LastTransportKind = DeviceBar.SelectedPort?.Port.Kind,
-                DryRunEnabled = DeviceBar.DryRunEnabled,
-                IsCaptureConsoleExpanded = CaptureConsole.IsExpanded
+                DryRunEnabled = DefaultDryRunSetting || DeviceBar.DryRunEnabled,
+                IsCaptureConsoleExpanded = CaptureConsole.IsExpanded,
+                FavoriteModelIds = _favoriteModelIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray()
             });
         }
         catch
@@ -740,6 +1005,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    private void OnParameterEditorPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ParameterEditorViewModel.Schema) or nameof(ParameterEditorViewModel.HasSchema))
+        {
+            OnPropertyChanged(nameof(ActiveModelStatusText));
+            NotifyActionCommands();
+        }
+    }
+
     private async Task SwitchBrandAsync(string brandId, string? preferredPortId)
     {
         await ExecuteSafeAsync(async () =>
@@ -755,8 +1029,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             var host = await EnsureActiveHostAsync(brandId, setAsActiveHost: false);
             var capabilities = await host.GetCapabilitiesAsync();
-            StatusText = AppStrings.Format("Str_SplashLoadingCatalogFormat", capabilities.DisplayName);
-            var models = await host.ListModelsAsync();
             StatusText = AppStrings.Get("Str_SplashScanningPorts");
             var adapterPorts = await host.ListPortsAsync();
             var windowsPorts = await Task.Run(() => _portDiscoveryService.DiscoverPorts());
@@ -764,82 +1036,112 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             _activeHost = host;
             DeviceBar.ActiveCapabilities = capabilities;
-
-            AllModels.Clear();
-            foreach (var model in models)
-            {
-                AllModels.Add(model);
-            }
-
             DeviceBar.SetPorts(mergedPorts, preferredPortId);
 
-            _suppressModelChange = true;
-            ApplyModelFilter();
-            var initialModel = FilteredModels.FirstOrDefault() ?? AllModels.FirstOrDefault();
-            SelectedModel = initialModel;
-            _suppressModelChange = false;
-
             StatusText = AppStrings.Get("Str_SplashPreparingWorkspace");
-            if (initialModel is not null)
-            {
-                await LoadModelSchemaInternalAsync(host, initialModel.ModelId);
-            }
-            else
-            {
-                ParameterEditor.Clear();
-            }
+            ParameterEditor.Clear();
 
             StatusText = AppStrings.Format(
-                "Str_StatusBrandLoadedFormat",
+                "Str_StatusBrandReadyNoCatalogFormat",
                 capabilities.DisplayName,
-                AllModels.Count,
                 DeviceBar.Ports.Count);
             SaveCurrentSettings();
         });
     }
 
+    private async Task EnsureCatalogLoadedAsync()
+    {
+        if (_activeHost is null)
+        {
+            return;
+        }
+
+        var brandId = DeviceBar.SelectedBrandId;
+        if (IsCatalogLoaded && string.Equals(_loadedCatalogBrandId, brandId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        await ExecuteSafeAsync(async () =>
+        {
+            if (_activeHost is null)
+            {
+                return;
+            }
+
+            IsCatalogLoading = true;
+            try
+            {
+                var host = _activeHost;
+                var capabilities = DeviceBar.ActiveCapabilities ?? await host.GetCapabilitiesAsync();
+                StatusText = AppStrings.Format("Str_SplashLoadingCatalogFormat", capabilities.DisplayName);
+
+                var models = await host.ListModelsAsync();
+                if (!ReferenceEquals(_activeHost, host))
+                {
+                    return;
+                }
+
+                AllModels.Clear();
+                foreach (var model in models)
+                {
+                    var isFav = _favoriteModelIds.Contains(model.ModelId);
+                    AllModels.Add(new CatalogModelItemViewModel(model, isFav));
+                }
+
+                _loadedCatalogBrandId = brandId;
+                IsCatalogLoaded = true;
+                ApplyModelFilter();
+
+                if (ParameterEditor.Schema is { } activeSchema)
+                {
+                    SyncCatalogSelection(activeSchema.ModelId);
+                }
+
+                StatusText = AppStrings.Format(
+                    "Str_StatusBrandLoadedFormat",
+                    capabilities.DisplayName,
+                    AllModels.Count,
+                    DeviceBar.Ports.Count);
+            }
+            finally
+            {
+                IsCatalogLoading = false;
+            }
+        });
+    }
+
     private void ClearBrandSessionState()
     {
-        Interlocked.Increment(ref _schemaLoadGeneration);
         _activeHost = null;
+        _loadedCatalogBrandId = null;
+        IsCatalogLoaded = false;
+        IsCatalogLoading = false;
         DeviceBar.IsConnected = false;
         DeviceBar.ConnectedPortId = null;
         DeviceBar.ConnectedTransport = null;
         DeviceBar.ActiveCapabilities = null;
         DeviceBar.SetPorts(Array.Empty<DevicePortInfo>());
         AllModels.Clear();
-        _suppressModelChange = true;
         SelectedModel = null;
-        _suppressModelChange = false;
         ApplyModelFilter();
         ParameterEditor.Clear();
         NotifyActionCommands();
     }
 
-    private async Task LoadModelSchemaAsync(string modelId, long generation)
+    private void SyncCatalogSelection(string modelId)
     {
-        await ExecuteSafeAsync(async () =>
+        if (!IsCatalogLoaded || string.IsNullOrWhiteSpace(modelId))
         {
-            if (_activeHost is null ||
-                generation != Volatile.Read(ref _schemaLoadGeneration) ||
-                !string.Equals(SelectedModel?.ModelId, modelId, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
+            return;
+        }
 
-            var host = _activeHost;
-            var schema = await host.GetModelSchemaAsync(modelId);
-            if (!ReferenceEquals(_activeHost, host) ||
-                generation != Volatile.Read(ref _schemaLoadGeneration) ||
-                !string.Equals(SelectedModel?.ModelId, modelId, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-
-            ParameterEditor.LoadSchema(schema);
-            NotifyActionCommands();
-            StatusText = AppStrings.Format("Str_StatusSchemaLoadedFormat", schema.ModelName, schema.Parameters.Count);
-        });
+        var match = AllModels.FirstOrDefault(m =>
+            string.Equals(m.ModelId, modelId, StringComparison.OrdinalIgnoreCase));
+        if (match is not null)
+        {
+            SelectedModel = match;
+        }
     }
 
     private async Task LoadModelSchemaInternalAsync(AdapterProcessHost host, string modelId)
@@ -960,11 +1262,26 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         var previousSelectedId = SelectedModel?.ModelId;
         var query = CatalogSearchText.Trim();
-        var transportFilter = SelectedTransportFilter?.Transport;
+        TransportKind? transportFilter = CatalogFilterKey switch
+        {
+            "COM" => TransportKind.SerialCom,
+            "NFC" => TransportKind.FeigNfc,
+            "DALI" => TransportKind.DaliBus,
+            _ => SelectedTransportFilter?.Transport
+        };
+        var favoritesOnly = IsFilterFavorites;
 
         FilteredModels.Clear();
-        foreach (var model in AllModels)
+        IEnumerable<CatalogModelItemViewModel> ordered = AllModels
+            .OrderByDescending(m => m.IsFavorite);
+
+        foreach (var model in ordered)
         {
+            if (favoritesOnly && !model.IsFavorite)
+            {
+                continue;
+            }
+
             if (transportFilter.HasValue && !model.SupportedTransports.Contains(transportFilter.Value))
             {
                 continue;
@@ -995,9 +1312,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 string.Equals(m.ModelId, previousSelectedId, StringComparison.OrdinalIgnoreCase));
             if (matching is not null && !ReferenceEquals(SelectedModel, matching))
             {
-                _suppressModelChange = true;
                 SelectedModel = matching;
-                _suppressModelChange = false;
             }
         }
     }
@@ -1008,6 +1323,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         LeaseStatusText = lease is null
             ? AppStrings.Get("Str_LeaseNone")
             : AppStrings.Format("Str_LeaseActiveFormat", lease.BrandId, lease.PortId, FormatTransportKind(lease.Kind));
+
+        ActiveTransferSummary = lease is null
+            ? AppStrings.Format("Str_StatusBarTransferFormat", AppStrings.Get("Str_StatusBarTransferNone"))
+            : AppStrings.Format("Str_StatusBarTransferFormat", $"{lease.PortId} ({FormatTransportKind(lease.Kind)})");
     }
 
     private static string FormatTransportKind(TransportKind kind) => kind switch
@@ -1025,6 +1344,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(CanReadProgrammer));
         OnPropertyChanged(nameof(CanWriteProgrammer));
         OnPropertyChanged(nameof(CanResetDefaults));
+        OnPropertyChanged(nameof(CanLoadCatalogModel));
         OnPropertyChanged(nameof(ShowDisconnectedActionHint));
 
         RefreshPortsCommand.NotifyCanExecuteChanged();
@@ -1038,6 +1358,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ReadProgrammerCommand.NotifyCanExecuteChanged();
         WriteProgrammerCommand.NotifyCanExecuteChanged();
         ResetDefaultsCommand.NotifyCanExecuteChanged();
+        LoadCatalogModelCommand.NotifyCanExecuteChanged();
     }
 
     private async Task ExecuteSafeAsync(Func<Task> action)
