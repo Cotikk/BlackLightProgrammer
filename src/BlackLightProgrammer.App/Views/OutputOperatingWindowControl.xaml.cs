@@ -130,9 +130,10 @@ public partial class OutputOperatingWindowControl : UserControl
         double ToScreenY(double voltageV) =>
             PadTop + (1.0 - (voltageV - yAxis.Min) / (yAxis.Max - yAxis.Min)) * plotHeight;
 
-        DrawGridAndAxes(plotWidth, plotHeight, xAxis, yAxis, ToScreenX, ToScreenY);
+        var activeTags = PrepareActiveCrosshair(_boundVm, plotWidth, plotHeight, ToScreenX, ToScreenY);
+        DrawGridAndAxes(plotWidth, plotHeight, xAxis, yAxis, ToScreenX, ToScreenY, activeTags?.XSpan, activeTags?.YSpan);
         DrawOperatingWindowPolygon(_boundVm, ToScreenX, ToScreenY);
-        DrawActivePoint(_boundVm, plotWidth, plotHeight, ToScreenX, ToScreenY);
+        DrawActivePoint(_boundVm, plotWidth, plotHeight, activeTags);
     }
 
     private void DrawGridAndAxes(
@@ -141,7 +142,9 @@ public partial class OutputOperatingWindowControl : UserControl
         NiceAxis xAxis,
         NiceAxis yAxis,
         Func<double, double> toScreenX,
-        Func<double, double> toScreenY)
+        Func<double, double> toScreenY,
+        (double Left, double Right)? activeXSpan,
+        (double Top, double Bottom)? activeYSpan)
     {
         for (var i = 0; i < yAxis.Ticks.Count; i++)
         {
@@ -164,6 +167,11 @@ public partial class OutputOperatingWindowControl : UserControl
             }
 
             PlotCanvas.Children.Add(hLine);
+
+            if (activeYSpan.HasValue && (y - 7) < activeYSpan.Value.Bottom + 2 && (y + 7) > activeYSpan.Value.Top - 2)
+            {
+                continue;
+            }
 
             var yLabel = new TextBlock
             {
@@ -205,6 +213,11 @@ public partial class OutputOperatingWindowControl : UserControl
             xLabel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var labelW = xLabel.DesiredSize.Width;
             var left = Math.Clamp(x - labelW / 2.0, PadLeft - 10, PadLeft + plotWidth + 12 - labelW);
+            if (activeXSpan.HasValue && left < activeXSpan.Value.Right + 3 && left + labelW > activeXSpan.Value.Left - 3)
+            {
+                continue;
+            }
+
             Canvas.SetLeft(xLabel, left);
             Canvas.SetTop(xLabel, PadTop + plotHeight + 4);
             PlotCanvas.Children.Add(xLabel);
@@ -326,7 +339,19 @@ public partial class OutputOperatingWindowControl : UserControl
         }
     }
 
-    private void DrawActivePoint(
+    private sealed record ActiveCrosshairData(
+        double Px,
+        double Py,
+        Border XTag,
+        double XTagLeft,
+        double XTagTop,
+        Border YTag,
+        double YTagLeft,
+        double YTagTop,
+        (double Left, double Right) XSpan,
+        (double Top, double Bottom) YSpan);
+
+    private static ActiveCrosshairData? PrepareActiveCrosshair(
         OutputOperatingWindowViewModel vm,
         double plotWidth,
         double plotHeight,
@@ -335,13 +360,67 @@ public partial class OutputOperatingWindowControl : UserControl
     {
         if (!double.IsFinite(vm.CurrentMa) || !double.IsFinite(vm.ActivePointVoltageV))
         {
+            return null;
+        }
+
+        var px = Math.Clamp(toScreenX(vm.CurrentMa), PadLeft, PadLeft + plotWidth);
+        var py = Math.Clamp(toScreenY(vm.ActivePointVoltageV), PadTop, PadTop + plotHeight);
+        var tagBrush = vm.IsWithinWindow ? PowerLimitBrush : InvalidPointFillBrush;
+
+        var xTag = CreateCrosshairTag(vm.CurrentMa.ToString("0.##", CultureInfo.InvariantCulture), tagBrush);
+        var xTagLeft = Math.Clamp(px - xTag.DesiredSize.Width / 2.0, PadLeft, PadLeft + plotWidth - xTag.DesiredSize.Width);
+        var xTagTop = PadTop + plotHeight + 2;
+
+        var yTag = CreateCrosshairTag(vm.ActivePointVoltageV.ToString("0.#", CultureInfo.InvariantCulture), tagBrush);
+        var yTagLeft = Math.Max(2, PadLeft - yTag.DesiredSize.Width - 3);
+        var yTagTop = Math.Clamp(py - yTag.DesiredSize.Height / 2.0, PadTop, PadTop + plotHeight - yTag.DesiredSize.Height);
+
+        return new ActiveCrosshairData(
+            px,
+            py,
+            xTag,
+            xTagLeft,
+            xTagTop,
+            yTag,
+            yTagLeft,
+            yTagTop,
+            (xTagLeft, xTagLeft + xTag.DesiredSize.Width),
+            (yTagTop, yTagTop + yTag.DesiredSize.Height));
+    }
+
+    private static Border CreateCrosshairTag(string text, Brush background)
+    {
+        var tag = new Border
+        {
+            Background = background,
+            CornerRadius = new CornerRadius(3),
+            Padding = new Thickness(5, 1, 5, 1),
+            Child = new TextBlock
+            {
+                Text = text,
+                FontFamily = MonoFont,
+                FontSize = 9.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = PointBorderBrush
+            }
+        };
+        tag.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return tag;
+    }
+
+    private void DrawActivePoint(
+        OutputOperatingWindowViewModel vm,
+        double plotWidth,
+        double plotHeight,
+        ActiveCrosshairData? crosshair)
+    {
+        if (crosshair is null)
+        {
             return;
         }
 
-        var rawPx = toScreenX(vm.CurrentMa);
-        var rawPy = toScreenY(vm.ActivePointVoltageV);
-        var px = Math.Clamp(rawPx, PadLeft, PadLeft + plotWidth);
-        var py = Math.Clamp(rawPy, PadTop, PadTop + plotHeight);
+        var px = crosshair.Px;
+        var py = crosshair.Py;
         var snappedPx = Snap(px);
         var snappedPy = Snap(py);
 
@@ -391,48 +470,13 @@ public partial class OutputOperatingWindowControl : UserControl
         Canvas.SetTop(marker, py - coreDiameter / 2.0);
         PlotCanvas.Children.Add(marker);
 
-        var tagBrush = vm.IsWithinWindow ? PowerLimitBrush : InvalidPointFillBrush;
+        Canvas.SetLeft(crosshair.XTag, crosshair.XTagLeft);
+        Canvas.SetTop(crosshair.XTag, crosshair.XTagTop);
+        PlotCanvas.Children.Add(crosshair.XTag);
 
-        var xTag = new Border
-        {
-            Background = tagBrush,
-            CornerRadius = new CornerRadius(3),
-            Padding = new Thickness(5, 1, 5, 1),
-            Child = new TextBlock
-            {
-                Text = vm.CurrentMa.ToString("0.##", CultureInfo.InvariantCulture),
-                FontFamily = MonoFont,
-                FontSize = 9.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = PointBorderBrush
-            }
-        };
-        xTag.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var xTagLeft = Math.Clamp(px - xTag.DesiredSize.Width / 2.0, PadLeft, PadLeft + plotWidth - xTag.DesiredSize.Width);
-        Canvas.SetLeft(xTag, xTagLeft);
-        Canvas.SetTop(xTag, PadTop + plotHeight + 2);
-        PlotCanvas.Children.Add(xTag);
-
-        var yTag = new Border
-        {
-            Background = tagBrush,
-            CornerRadius = new CornerRadius(3),
-            Padding = new Thickness(5, 1, 5, 1),
-            Child = new TextBlock
-            {
-                Text = vm.ActivePointVoltageV.ToString("0.#", CultureInfo.InvariantCulture),
-                FontFamily = MonoFont,
-                FontSize = 9.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = PointBorderBrush
-            }
-        };
-        yTag.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var yTagLeft = Math.Max(2, PadLeft - yTag.DesiredSize.Width - 3);
-        var yTagTop = Math.Clamp(py - yTag.DesiredSize.Height / 2.0, PadTop, PadTop + plotHeight - yTag.DesiredSize.Height);
-        Canvas.SetLeft(yTag, yTagLeft);
-        Canvas.SetTop(yTag, yTagTop);
-        PlotCanvas.Children.Add(yTag);
+        Canvas.SetLeft(crosshair.YTag, crosshair.YTagLeft);
+        Canvas.SetTop(crosshair.YTag, crosshair.YTagTop);
+        PlotCanvas.Children.Add(crosshair.YTag);
     }
 
     private sealed record NiceAxis(double Min, double Max, double Step, IReadOnlyList<double> Ticks);

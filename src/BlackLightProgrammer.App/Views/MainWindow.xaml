@@ -578,6 +578,7 @@
                                      MouseDoubleClick="OnCatalogItemMouseDoubleClick">
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem">
+                                        <Setter Property="Background" Value="Transparent" />
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                         <Setter Property="Padding" Value="10,7" />
                                         <Setter Property="BorderBrush" Value="#F1F5F9" />
@@ -586,7 +587,7 @@
                                 </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <DockPanel>
+                                        <DockPanel Background="Transparent">
                                             <Button DockPanel.Dock="Right"
                                                     Content="{Binding FavoriteGlyph}"
                                                     ToolTip="{DynamicResource Str_CatalogToggleFavoriteTooltip}"

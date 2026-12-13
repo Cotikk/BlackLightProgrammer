@@ -21,7 +21,7 @@
                     Margin="0,0,0,6">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="175" />
+                        <ColumnDefinition Width="190" />
                         <ColumnDefinition Width="88" />
                         <ColumnDefinition Width="36" />
                         <ColumnDefinition Width="*" MinWidth="110" />
@@ -109,7 +109,7 @@
                     Margin="0,0,0,6">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="175" />
+                        <ColumnDefinition Width="190" />
                         <ColumnDefinition Width="220" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
@@ -145,7 +145,7 @@
                     Margin="0,0,0,6">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="175" />
+                        <ColumnDefinition Width="190" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
@@ -178,7 +178,7 @@
                     Margin="0,0,0,6">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="175" />
+                        <ColumnDefinition Width="190" />
                         <ColumnDefinition Width="220" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
@@ -214,7 +214,7 @@
                     Margin="0,0,0,6">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="175" />
+                        <ColumnDefinition Width="190" />
                         <ColumnDefinition Width="220" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
