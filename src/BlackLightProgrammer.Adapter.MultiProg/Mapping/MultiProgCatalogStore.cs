@@ -1,0 +1,271 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using BlackLightProgrammer.Core.Models;
+
+namespace BlackLightProgrammer.Adapter.MultiProg.Mapping;
+
+public sealed record MultiProgCatalogModel(
+    string ModelId,
+    string Family,
+    string SeriesName,
+    string ModelName,
+    int PowerW,
+    double MaxCurrentA,
+    double DefaultCurrentA,
+    double MaxVoltageV,
+    double SmallPer,
+    double LargePer,
+    double DropPer,
+    double OffsetPer,
+    string LedModeFlag,
+    string LedSeriesFlag,
+    int LedModeValue,
+    string IdentityHex,
+    string CpuChip,
+    bool IsDimEnabled,
+    bool PrgInterfaceEnabled,
+    bool NfcInterfaceEnabled,
+    bool OfflineEnabled,
+    IReadOnlyList<string> SupportFeatures,
+    IReadOnlyList<string> NoSupportFeatures)
+{
+    public bool SupportsFeature(string featureName)
+    {
+        if (string.IsNullOrWhiteSpace(featureName))
+        {
+            return false;
+        }
+
+        if (NoSupportFeatures.Any(f => string.Equals(f, featureName, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        return SupportFeatures.Any(f => string.Equals(f, featureName, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+public sealed record MultiProgTempEntry(
+    int TemValue,
+    int AdValue);
+
+public sealed class MultiProgCatalogStore
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    private MultiProgCatalogStore(
+        IReadOnlyList<MultiProgCatalogModel> models,
+        IReadOnlyList<MultiProgTempEntry> intTempTable)
+    {
+        Models = models;
+        IntTempTable = intTempTable;
+
+        var byModelId = new Dictionary<string, MultiProgCatalogModel>(StringComparer.OrdinalIgnoreCase);
+        var byIdentityHex = new Dictionary<string, List<MultiProgCatalogModel>>(StringComparer.OrdinalIgnoreCase);
+        var summaries = new List<DriverModelSummary>(models.Count);
+
+        foreach (var model in models)
+        {
+            byModelId.TryAdd(model.ModelId, model);
+
+            if (!string.IsNullOrWhiteSpace(model.IdentityHex))
+            {
+                var key = model.IdentityHex.Trim().ToUpperInvariant();
+                if (!byIdentityHex.TryGetValue(key, out var list))
+                {
+                    list = new List<MultiProgCatalogModel>(2);
+                    byIdentityHex[key] = list;
+                }
+
+                list.Add(model);
+            }
+
+            summaries.Add(ToModelSummary(model));
+        }
+
+        ByModelId = byModelId;
+        ByIdentityHex = byIdentityHex
+            .ToDictionary(
+                kvp => kvp.Key,
+                kvp => (IReadOnlyList<MultiProgCatalogModel>)kvp.Value
+                    .OrderByDescending(m => string.Equals(m.Family, "ConstantPower", StringComparison.OrdinalIgnoreCase))
+                    .ThenByDescending(m => m.PrgInterfaceEnabled)
+                    .ThenBy(m => m.ModelId, StringComparer.OrdinalIgnoreCase)
+                    .ToArray(),
+                StringComparer.OrdinalIgnoreCase);
+        Summaries = summaries;
+    }
+
+    public IReadOnlyList<MultiProgCatalogModel> Models { get; }
+
+    public IReadOnlyList<MultiProgTempEntry> IntTempTable { get; }
+
+    public IReadOnlyList<DriverModelSummary> Summaries { get; }
+
+    public IReadOnlyDictionary<string, MultiProgCatalogModel> ByModelId { get; }
+
+    public IReadOnlyDictionary<string, IReadOnlyList<MultiProgCatalogModel>> ByIdentityHex { get; }
+
+    public static MultiProgCatalogStore LoadFromFile(string catalogJsonPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(catalogJsonPath);
+        if (!File.Exists(catalogJsonPath))
+        {
+            throw new FileNotFoundException($"MultiProg catalog file not found: '{catalogJsonPath}'.", catalogJsonPath);
+        }
+
+        var json = File.ReadAllText(catalogJsonPath);
+        var raw = JsonSerializer.Deserialize<RawCatalogFile>(json, JsonOptions)
+            ?? throw new InvalidDataException($"Failed to parse MultiProg catalog JSON '{catalogJsonPath}'.");
+
+        var models = new List<MultiProgCatalogModel>(raw.Models?.Count ?? 0);
+        if (raw.Models is not null)
+        {
+            foreach (var r in raw.Models)
+            {
+                if (string.IsNullOrWhiteSpace(r.ModelId) || string.IsNullOrWhiteSpace(r.ModelName))
+                {
+                    continue;
+                }
+
+                models.Add(new MultiProgCatalogModel(
+                    ModelId: r.ModelId.Trim(),
+                    Family: r.Family?.Trim() ?? "ConstantPower",
+                    SeriesName: r.SeriesName?.Trim() ?? string.Empty,
+                    ModelName: r.ModelName.Trim(),
+                    PowerW: r.PowerW,
+                    MaxCurrentA: r.MaxCurrentA > 0 ? r.MaxCurrentA : 0.7,
+                    DefaultCurrentA: r.DefaultCurrentA > 0 ? r.DefaultCurrentA : (r.MaxCurrentA > 0 ? r.MaxCurrentA : 0.7),
+                    MaxVoltageV: r.MaxVoltageV > 0 ? r.MaxVoltageV : 100.0,
+                    SmallPer: r.SmallPer > 0 && r.SmallPer <= 100 ? r.SmallPer : 10.0,
+                    LargePer: r.LargePer > 0 ? r.LargePer : 70.0,
+                    DropPer: r.DropPer >= 0 ? r.DropPer : 30.0,
+                    OffsetPer: r.OffsetPer >= 0 ? r.OffsetPer : 10.0,
+                    LedModeFlag: r.LedModeFlag?.Trim() ?? string.Empty,
+                    LedSeriesFlag: r.LedSeriesFlag?.Trim() ?? string.Empty,
+                    LedModeValue: r.LedModeValue,
+                    IdentityHex: r.IdentityHex?.Trim().ToUpperInvariant() ?? string.Empty,
+                    CpuChip: r.CpuChip?.Trim() ?? string.Empty,
+                    IsDimEnabled: r.IsDimEnabled,
+                    PrgInterfaceEnabled: r.PrgInterfaceEnabled,
+                    NfcInterfaceEnabled: r.NfcInterfaceEnabled,
+                    OfflineEnabled: r.OfflineEnabled,
+                    SupportFeatures: r.SupportFeatures?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? Array.Empty<string>(),
+                    NoSupportFeatures: r.NoSupportFeatures?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? Array.Empty<string>()));
+            }
+        }
+
+        var temps = new List<MultiProgTempEntry>(raw.IntTempTable?.Count ?? 0);
+        if (raw.IntTempTable is not null)
+        {
+            foreach (var t in raw.IntTempTable)
+            {
+                temps.Add(new MultiProgTempEntry(t.TemValue, t.AdValue));
+            }
+        }
+
+        return new MultiProgCatalogStore(models, temps);
+    }
+
+    public MultiProgCatalogModel ResolveDefaultDryRunModel()
+    {
+        if (ByModelId.TryGetValue("EUM-150S105D(G/T/B/F/E)", out var exact))
+        {
+            return exact;
+        }
+
+        return Models.FirstOrDefault(m => m.ModelName.StartsWith("EUM-", StringComparison.OrdinalIgnoreCase))
+            ?? Models.FirstOrDefault()
+            ?? throw new InvalidOperationException("MultiProg catalog contains no models.");
+    }
+
+    public MultiProgCatalogModel? ResolveByIdentityHex(string identityHex, string? hintModelId = null)
+    {
+        if (!string.IsNullOrWhiteSpace(hintModelId) && ByModelId.TryGetValue(hintModelId.Trim(), out var hinted))
+        {
+            if (string.IsNullOrWhiteSpace(identityHex) ||
+                string.Equals(hinted.IdentityHex, identityHex.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return hinted;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(identityHex) &&
+            ByIdentityHex.TryGetValue(identityHex.Trim().ToUpperInvariant(), out var candidates) &&
+            candidates.Count > 0)
+        {
+            return candidates[0];
+        }
+
+        return null;
+    }
+
+    public static DriverModelSummary ToModelSummary(MultiProgCatalogModel model)
+    {
+        var transports = new List<TransportKind>(2) { TransportKind.SerialCom };
+        if (model.NfcInterfaceEnabled)
+        {
+            transports.Add(TransportKind.FeigNfc);
+        }
+
+        var maxMa = Math.Round(model.MaxCurrentA * 1000.0);
+        var minMa = Math.Max(10.0, Math.Round(maxMa * model.SmallPer / 100.0));
+        var desc = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{model.Family} | {model.PowerW} W | {minMa:0}-{maxMa:0} mA | <= {model.MaxVoltageV:0.#} V | ID {model.IdentityHex}");
+
+        return new DriverModelSummary(
+            ModelId: model.ModelId,
+            ModelName: model.ModelName,
+            Series: model.SeriesName,
+            SupportedTransports: transports,
+            Description: desc);
+    }
+
+    private sealed class RawCatalogFile
+    {
+        public int SchemaVersion { get; set; }
+        public List<RawCatalogModel>? Models { get; set; }
+        public List<RawTempEntry>? IntTempTable { get; set; }
+    }
+
+    private sealed class RawCatalogModel
+    {
+        public string? ModelId { get; set; }
+        public string? Family { get; set; }
+        public string? SeriesName { get; set; }
+        public string? ModelName { get; set; }
+        public int PowerW { get; set; }
+        public double MaxCurrentA { get; set; }
+        public double DefaultCurrentA { get; set; }
+        public double MaxVoltageV { get; set; }
+        public double SmallPer { get; set; }
+        public double LargePer { get; set; }
+        public double DropPer { get; set; }
+        public double OffsetPer { get; set; }
+        public string? LedModeFlag { get; set; }
+        public string? LedSeriesFlag { get; set; }
+        public int LedModeValue { get; set; }
+        public string? IdentityHex { get; set; }
+        public string? CpuChip { get; set; }
+        public bool IsDimEnabled { get; set; }
+        public bool PrgInterfaceEnabled { get; set; }
+        public bool NfcInterfaceEnabled { get; set; }
+        public bool OfflineEnabled { get; set; }
+        [JsonPropertyName("SupportFeatures")]
+        public List<string>? SupportFeatures { get; set; }
+        [JsonPropertyName("NoSupportFeatures")]
+        public List<string>? NoSupportFeatures { get; set; }
+    }
+
+    private sealed class RawTempEntry
+    {
+        public int TemValue { get; set; }
+        public int AdValue { get; set; }
+    }
+}

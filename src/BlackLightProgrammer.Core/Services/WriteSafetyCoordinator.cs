@@ -396,7 +396,10 @@ public sealed class WriteSafetyCoordinator
                     var span = descriptor.Min.HasValue && descriptor.Max.HasValue && descriptor.Max.Value > descriptor.Min.Value
                         ? descriptor.Max.Value - descriptor.Min.Value
                         : 0.0;
-                    var tolerance = Math.Max(4.0, span * 0.006);
+                    var ceiling = descriptor.Max.HasValue && descriptor.Max.Value > 0.0
+                        ? descriptor.Max.Value
+                        : span;
+                    var tolerance = Math.Max(4.0, Math.Max(span * 0.006, ceiling * 0.006));
                     if (Math.Abs(actualMa - expectedMa) <= tolerance)
                     {
                         quantizedAdjustments.Add(new ParameterDiffEntry(

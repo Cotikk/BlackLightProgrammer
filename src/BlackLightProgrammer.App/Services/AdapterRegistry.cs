@@ -8,6 +8,7 @@ public sealed class AdapterRegistry : IAsyncDisposable
     private static readonly TimeSpan DefaultRpcTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SosenRpcTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan T4tpRpcTimeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan MultiProgRpcTimeout = TimeSpan.FromSeconds(90);
 
     private readonly TransportLeaseManager _leaseManager;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
@@ -24,6 +25,7 @@ public sealed class AdapterRegistry : IAsyncDisposable
         {
             Register(CreateSosenAdapterSpec());
             Register(CreateT4tpAdapterSpec());
+            Register(CreateMultiProgAdapterSpec());
             Register(CreateMockAdapterSpec());
         }
     }
@@ -309,6 +311,65 @@ public sealed class AdapterRegistry : IAsyncDisposable
         return CreateLaunchSpecForTarget("t4tp", fallbackExe, environment);
     }
 
+    public static AdapterLaunchSpec CreateMultiProgAdapterSpec()
+    {
+        var baseDir = AppContext.BaseDirectory;
+        var vendorRoot = ResolveMultiProgVendorRoot(baseDir);
+
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["MULTIPROG_VENDOR_ROOT"] = vendorRoot
+        };
+
+        var standaloneCandidates = new[]
+        {
+            Path.Combine(baseDir, "adapters", "multiprog", "BlackLightProgrammer.Adapter.MultiProg.exe"),
+            Path.Combine(baseDir, "BlackLightProgrammer.Adapter.MultiProg.exe"),
+            Path.Combine(baseDir, "adapters", "multiprog", "BlackLightProgrammer.Adapter.MultiProg.dll"),
+            Path.Combine(baseDir, "BlackLightProgrammer.Adapter.MultiProg.dll")
+        };
+
+        foreach (var candidate in standaloneCandidates)
+        {
+            if (File.Exists(candidate))
+            {
+                return CreateLaunchSpecForTarget("multiprog", candidate, environment);
+            }
+        }
+
+        var isReleaseBuild = baseDir.Contains(
+            $"{Path.DirectorySeparatorChar}Release{Path.DirectorySeparatorChar}",
+            StringComparison.OrdinalIgnoreCase);
+        var configs = isReleaseBuild ? new[] { "Release", "Debug" } : new[] { "Debug", "Release" };
+
+        var devRelativeCandidates = new List<string>(8);
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.MultiProg", "bin", config, "net8.0", "BlackLightProgrammer.Adapter.MultiProg.dll"));
+        }
+
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.MultiProg", "bin", config, "net8.0", "BlackLightProgrammer.Adapter.MultiProg.exe"));
+        }
+
+        var current = new DirectoryInfo(baseDir);
+        for (var depth = 0; depth < 8 && current is not null; depth++, current = current.Parent)
+        {
+            foreach (var relative in devRelativeCandidates)
+            {
+                var fullPath = Path.Combine(current.FullName, relative);
+                if (File.Exists(fullPath))
+                {
+                    return CreateLaunchSpecForTarget("multiprog", fullPath, environment);
+                }
+            }
+        }
+
+        var fallbackExe = Path.Combine(baseDir, "adapters", "multiprog", "BlackLightProgrammer.Adapter.MultiProg.exe");
+        return CreateLaunchSpecForTarget("multiprog", fallbackExe, environment);
+    }
+
     public static AdapterLaunchSpec CreateMockAdapterSpec()
     {
         var baseDir = AppContext.BaseDirectory;
@@ -366,7 +427,40 @@ public sealed class AdapterRegistry : IAsyncDisposable
             return T4tpRpcTimeout;
         }
 
+        if (string.Equals(brandId, "multiprog", StringComparison.OrdinalIgnoreCase))
+        {
+            return MultiProgRpcTimeout;
+        }
+
         return DefaultRpcTimeout;
+    }
+
+    private static string ResolveMultiProgVendorRoot(string baseDir)
+    {
+        var probeRoots = new List<string>(8);
+        var current = new DirectoryInfo(baseDir);
+        for (var depth = 0; depth < 8 && current is not null; depth++, current = current.Parent)
+        {
+            probeRoots.Add(Path.Combine(current.FullName, "vendors", "multiprog"));
+        }
+
+        foreach (var candidate in probeRoots)
+        {
+            if (File.Exists(Path.Combine(candidate, "multiprog-catalog.json")))
+            {
+                return candidate;
+            }
+        }
+
+        foreach (var candidate in probeRoots)
+        {
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return Path.Combine(baseDir, "vendors", "multiprog");
     }
 
     private static string ResolveT4tpVendorRoot(string baseDir)

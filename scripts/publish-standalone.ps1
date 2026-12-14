@@ -133,13 +133,16 @@ if (Test-Path -LiteralPath $resolvedOutput) {
 $appProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.App\BlackLightProgrammer.App.csproj'
 $sosenProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.Sosen\BlackLightProgrammer.Adapter.Sosen.csproj'
 $t4tpProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.T4TP\BlackLightProgrammer.Adapter.T4TP.csproj'
+$multiProgProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.MultiProg\BlackLightProgrammer.Adapter.MultiProg.csproj'
 $mockProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.Mock\BlackLightProgrammer.Adapter.Mock.csproj'
 
 $sosenOutput = Join-Path $resolvedOutput 'adapters\sosen'
 $t4tpOutput = Join-Path $resolvedOutput 'adapters\t4tp'
+$multiProgOutput = Join-Path $resolvedOutput 'adapters\multiprog'
 $mockOutput = Join-Path $resolvedOutput 'adapters\mock'
 $sosenVendorOutput = Join-Path $resolvedOutput 'vendors\sosen'
 $t4tpVendorOutput = Join-Path $resolvedOutput 'vendors\t4tp'
+$multiProgVendorOutput = Join-Path $resolvedOutput 'vendors\multiprog'
 
 Write-Output "Publishing BlackLightProgrammer.App ($Configuration, win-x64, self-contained)..."
 dotnet publish $appProject -c $Configuration -r win-x64 --self-contained true -o $resolvedOutput
@@ -159,6 +162,13 @@ Write-Output "Publishing BlackLightProgrammer.Adapter.T4TP ($Configuration, win-
 dotnet publish $t4tpProject -c $Configuration -r win-x86 --self-contained true -o $t4tpOutput
 if ($LASTEXITCODE -ne 0) {
     [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.T4TP (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
+Write-Output "Publishing BlackLightProgrammer.Adapter.MultiProg ($Configuration, win-x64, self-contained)..."
+dotnet publish $multiProgProject -c $Configuration -r win-x64 --self-contained true -o $multiProgOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.MultiProg (exit code $LASTEXITCODE).")
     exit $LASTEXITCODE
 }
 
@@ -197,6 +207,20 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+$multiProgStageScript = Join-Path $normalizedRepoRoot 'scripts\stage-multiprog-vendor.ps1'
+if (-not (Test-Path -LiteralPath $multiProgStageScript -PathType Leaf)) {
+    [Console]::Error.WriteLine("ERROR: MultiProg vendor staging script not found: '$multiProgStageScript'")
+    exit 1
+}
+
+Write-Output "Staging MultiProg vendor runtime into '$multiProgVendorOutput'..."
+$global:LASTEXITCODE = 0
+& $multiProgStageScript -TargetDir $multiProgVendorOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: stage-multiprog-vendor.ps1 failed (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
 $requiredOutputs = @(
     'BlackLightProgrammer.App.exe',
     'coreclr.dll',
@@ -204,6 +228,8 @@ $requiredOutputs = @(
     'adapters\sosen\coreclr.dll',
     'adapters\t4tp\BlackLightProgrammer.Adapter.T4TP.exe',
     'adapters\t4tp\coreclr.dll',
+    'adapters\multiprog\BlackLightProgrammer.Adapter.MultiProg.exe',
+    'adapters\multiprog\coreclr.dll',
     'adapters\mock\BlackLightProgrammer.Adapter.Mock.exe',
     'adapters\mock\coreclr.dll',
     'vendors\sosen\Programmer3.dll',
@@ -213,7 +239,8 @@ $requiredOutputs = @(
     'vendors\t4tp\onprem\data\ddstoredatabase.db',
     'vendors\t4tp\onprem\t4tapi\t4tapi.dll',
     'vendors\t4tp\onprem\ddstoreapi\DDStoreApi.dll',
-    'vendors\t4tp\onprem\ddf2ffconverter\python.exe'
+    'vendors\t4tp\onprem\ddf2ffconverter\python.exe',
+    'vendors\multiprog\multiprog-catalog.json'
 )
 
 foreach ($relPath in $requiredOutputs) {
