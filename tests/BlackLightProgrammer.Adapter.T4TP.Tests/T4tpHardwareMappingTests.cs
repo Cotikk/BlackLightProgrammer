@@ -1,0 +1,64 @@
+using BlackLightProgrammer.Adapter.T4TP.Native;
+using BlackLightProgrammer.Core.Models;
+using Xunit;
+
+namespace BlackLightProgrammer.Adapter.T4TP.Tests;
+
+public class T4tpHardwareMappingTests
+{
+    [Fact]
+    public void ResolveInterface_CoversOtProgrammerPrgMul2DaliAndFeigNfc()
+    {
+        var ot = T4tpInterfaceResolver.ResolveInterface(
+            TransportKind.SerialCom, "COM5", "otprog", isOfflineProgrammerTarget: false);
+        Assert.Equal(T4tpInterfaceResolver.InterfaceTypeOsrSer, ot.InterfaceTypeValue);
+        Assert.Equal("COM5", ot.InterfaceName);
+
+        var prgDriver = T4tpInterfaceResolver.ResolveInterface(
+            TransportKind.SerialCom, "COM7", "inv", isOfflineProgrammerTarget: false);
+        Assert.Equal(T4tpInterfaceResolver.InterfaceTypePrgMul2_1To10, prgDriver.InterfaceTypeValue);
+        Assert.Equal("COM7", prgDriver.InterfaceName);
+
+        var prgOffline = T4tpInterfaceResolver.ResolveInterface(
+            TransportKind.SerialCom, "COM7", "inv", isOfflineProgrammerTarget: true);
+        Assert.Equal(T4tpInterfaceResolver.InterfaceTypePrgMul2_1To10Offline, prgOffline.InterfaceTypeValue);
+        Assert.Equal("COM7", prgOffline.InterfaceName);
+
+        var prgDali = T4tpInterfaceResolver.ResolveInterface(
+            TransportKind.DaliBus, "COM7", "inv;nfc", isOfflineProgrammerTarget: false);
+        Assert.Equal(T4tpInterfaceResolver.InterfaceTypePrgMul2Dali, prgDali.InterfaceTypeValue);
+        Assert.Equal("COM7", prgDali.InterfaceName);
+
+        var daliMagic = T4tpInterfaceResolver.ResolveInterface(
+            TransportKind.DaliBus, "DALIMAGIC1", "dali", isOfflineProgrammerTarget: false);
+        Assert.Equal(T4tpInterfaceResolver.InterfaceTypeDali, daliMagic.InterfaceTypeValue);
+        Assert.Equal("DALIMAGIC1", daliMagic.InterfaceName);
+
+        var nfc = T4tpInterfaceResolver.ResolveInterface(
+            TransportKind.FeigNfc, "1FE27FEC", "nfc", isOfflineProgrammerTarget: false);
+        Assert.Equal(T4tpInterfaceResolver.InterfaceTypeNfc, nfc.InterfaceTypeValue);
+        Assert.Equal("1FE27FEC", nfc.InterfaceName);
+    }
+
+    [Fact]
+    public void FormatReturnCode_MapsAllCriticalHardwareFailures()
+    {
+        Assert.Contains("Wrong", T4tpErrorCodes.FormatReturnCode(303), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("protected", T4tpErrorCodes.FormatReturnCode(304), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("NFC", T4tpErrorCodes.FormatReturnCode(314), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("interface", T4tpErrorCodes.FormatReturnCode(200), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("connected", T4tpErrorCodes.FormatReturnCode(500), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Success", T4tpErrorCodes.FormatReturnCode(0), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void T4tpHardwareBridge_LoadsRealProgrammingApiDllInProcess()
+    {
+        var paths = T4tpPayloadLocator.Resolve();
+        using var bridge = new T4tpHardwareBridge(paths);
+
+        Assert.False(string.IsNullOrWhiteSpace(bridge.ApiVersion));
+        var interfaces = bridge.DiscoverInterfaces();
+        Assert.NotNull(interfaces);
+    }
+}
