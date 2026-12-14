@@ -240,14 +240,14 @@
                             <DataGridTextColumn Binding="{Binding BaselineDisplay}" Width="*">
                                 <DataGridTextColumn.HeaderTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{DynamicResource Str_WriteDiffColBaseline}" />
+                                        <TextBlock Text="{DynamicResource Str_WriteDiffColActualReadback}" />
                                     </DataTemplate>
                                 </DataGridTextColumn.HeaderTemplate>
                             </DataGridTextColumn>
                             <DataGridTextColumn Binding="{Binding ProposedDisplay}" Width="*">
                                 <DataGridTextColumn.HeaderTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{DynamicResource Str_WriteDiffColProposed}" />
+                                        <TextBlock Text="{DynamicResource Str_WriteDiffColExpected}" />
                                     </DataTemplate>
                                 </DataGridTextColumn.HeaderTemplate>
                             </DataGridTextColumn>

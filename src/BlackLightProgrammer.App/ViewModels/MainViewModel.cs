@@ -647,8 +647,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                         }
                         else
                         {
-                            var hwModel = liveBaseline?.ReportedHardwareModelId ?? schema.ModelId;
-                            var newBaseline = proposed with
+                            var hwModel = result.ReadbackSnapshot?.ReportedHardwareModelId
+                                ?? liveBaseline?.ReportedHardwareModelId
+                                ?? schema.ModelId;
+                            var newBaseline = (result.ReadbackSnapshot ?? proposed) with
                             {
                                 ReportedHardwareModelId = hwModel,
                                 IsFromLiveRead = result.VerifiedByReadback
@@ -772,12 +774,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     }
 
                     var readback = await host.ReadProgrammerAsync(schema.ModelId, ct);
-                    var mismatches = CompareSnapshotMismatches(schema, proposed, readback);
-                    if (mismatches.Count > 0)
+                    var comparison = _writeSafetyCoordinator.CompareReadback(schema, proposed, readback);
+                    if (comparison.Mismatches.Count > 0)
                     {
-                        var failMsg = AppStrings.Format("Str_WriteDiffResultMismatchHeaderFormat", mismatches.Count);
+                        var failMsg = AppStrings.Format("Str_WriteDiffResultMismatchHeaderFormat", comparison.Mismatches.Count);
                         StatusText = AppStrings.Format("Str_StatusWriteFailedFormat", failMsg);
-                        return new WriteExecutionResult(false, false, false, mismatches, failMsg);
+                        return new WriteExecutionResult(
+                            Succeeded: false,
+                            WasDryRun: false,
+                            VerifiedByReadback: false,
+                            ReadbackMismatches: comparison.Mismatches,
+                            ErrorMessage: failMsg,
+                            ReadbackSnapshot: readback,
+                            QuantizedAdjustments: comparison.QuantizedAdjustments);
                     }
 
                     ParameterEditor.ApplySnapshot(
@@ -785,7 +794,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                         setAsLiveBaseline: true,
                         AppStrings.Format("Str_BaselineProgrammerFormat", readback.ReportedHardwareModelId ?? schema.ModelId));
                     StatusText = AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", schema.ModelId);
-                    return new WriteExecutionResult(true, false, true, Array.Empty<ParameterDiffEntry>(), null);
+                    return new WriteExecutionResult(
+                        Succeeded: true,
+                        WasDryRun: false,
+                        VerifiedByReadback: true,
+                        ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
+                        ErrorMessage: null,
+                        ReadbackSnapshot: readback,
+                        QuantizedAdjustments: comparison.QuantizedAdjustments);
                 }
                 catch (AdapterCrashedException ex)
                 {
@@ -1396,48 +1412,5 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         CaptureConsole.AppendDiagnostic(brand, ex.Message, isError: true);
         StatusText = AppStrings.Format("Str_StatusAdapterCrashedFormat", brand, ex.Message);
-    }
-
-    private static IReadOnlyList<ParameterDiffEntry> CompareSnapshotMismatches(
-        DriverSchema schema,
-        DriverSnapshot expected,
-        DriverSnapshot actual)
-    {
-        var mismatches = new List<ParameterDiffEntry>();
-        foreach (var descriptor in schema.Parameters)
-        {
-            if (descriptor.ReadOnly || descriptor.Kind == ParameterKind.ReadOnly)
-            {
-                continue;
-            }
-
-            if (!expected.Values.TryGetValue(descriptor.Key, out var expectedVal))
-            {
-                continue;
-            }
-
-            if (!actual.Values.TryGetValue(descriptor.Key, out var actualVal))
-            {
-                mismatches.Add(new ParameterDiffEntry(
-                    descriptor.Key,
-                    descriptor.Label,
-                    descriptor.Unit,
-                    ParameterValue.FromReadOnly(string.Empty),
-                    expectedVal));
-                continue;
-            }
-
-            if (!expectedVal.ValueEquals(actualVal))
-            {
-                mismatches.Add(new ParameterDiffEntry(
-                    descriptor.Key,
-                    descriptor.Label,
-                    descriptor.Unit,
-                    actualVal,
-                    expectedVal));
-            }
-        }
-
-        return mismatches;
     }
 }

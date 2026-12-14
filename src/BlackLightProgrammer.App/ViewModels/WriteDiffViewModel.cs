@@ -136,9 +136,22 @@ public sealed partial class WriteDiffViewModel : ObservableObject
                     return AppStrings.Get("Str_WriteDiffResultDryRun");
                 }
 
-                return ExecutionResult.VerifiedByReadback
-                    ? AppStrings.Get("Str_WriteDiffResultVerified")
-                    : AppStrings.Get("Str_WriteDiffResultUnverified");
+                if (!ExecutionResult.VerifiedByReadback)
+                {
+                    return AppStrings.Get("Str_WriteDiffResultUnverified");
+                }
+
+                if (ExecutionResult.QuantizedAdjustments is { Count: > 0 } adjustments)
+                {
+                    var details = string.Join("; ", adjustments.Select(a =>
+                    {
+                        var unitSuffix = string.IsNullOrWhiteSpace(a.Unit) ? string.Empty : $" {a.Unit}";
+                        return $"{a.Label}: {a.Proposed.ToDisplayString()}{unitSuffix} -> {a.Baseline.ToDisplayString()}{unitSuffix}";
+                    }));
+                    return AppStrings.Format("Str_WriteDiffResultVerifiedQuantizedFormat", details);
+                }
+
+                return AppStrings.Get("Str_WriteDiffResultVerified");
             }
 
             return AppStrings.Get("Str_WriteDiffResultErrorPrefix") + (ExecutionResult.ErrorMessage ?? string.Empty);

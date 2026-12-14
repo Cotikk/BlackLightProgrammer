@@ -158,6 +158,8 @@
     <sys:String x:Key="Str_WriteDiffColKey">Key</sys:String>
     <sys:String x:Key="Str_WriteDiffColBaseline">Baseline</sys:String>
     <sys:String x:Key="Str_WriteDiffColProposed">Proposed</sys:String>
+    <sys:String x:Key="Str_WriteDiffColActualReadback">Actual (Readback)</sys:String>
+    <sys:String x:Key="Str_WriteDiffColExpected">Expected</sys:String>
     <sys:String x:Key="Str_WriteDiffColUnit">Unit</sys:String>
     <sys:String x:Key="Str_WriteDiffCancel">Cancel</sys:String>
     <sys:String x:Key="Str_WriteDiffConfirm">Confirm Write</sys:String>
@@ -167,6 +169,7 @@
     <sys:String x:Key="Str_WriteDiffResultHeader">Write &amp; Verification Summary</sys:String>
     <sys:String x:Key="Str_WriteDiffResultDryRun">Dry-Run completed cleanly. No hardware memory was modified.</sys:String>
     <sys:String x:Key="Str_WriteDiffResultVerified">Write succeeded and was verified by automatic readback.</sys:String>
+    <sys:String x:Key="Str_WriteDiffResultVerifiedQuantizedFormat">Write succeeded and was verified by automatic readback (hardware step adjustment: {0}).</sys:String>
     <sys:String x:Key="Str_WriteDiffResultUnverified">Write succeeded (readback verification is not supported by this adapter).</sys:String>
     <sys:String x:Key="Str_WriteDiffResultMismatchHeaderFormat">Readback Verification Mismatches ({0}):</sys:String>
     <sys:String x:Key="Str_WriteDiffResultErrorPrefix">Write failed: </sys:String>

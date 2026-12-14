@@ -299,6 +299,177 @@ public class WriteSafetyCoordinatorTests
         Assert.Contains(preflight.ValidationIssues, i => i.Key == "dimming_curve");
     }
 
+    [Fact]
+    public async Task ReadbackVerify_AcceptsDerivedVoltageAndHardwareQuantizedCurrent_WhenVoltageEditingDisabled()
+    {
+        var coordinator = new WriteSafetyCoordinator();
+        var schema = new DriverSchema(
+            BrandId: "sosen",
+            ModelId: "SS-75VH-E108B (OTP_LOCK)",
+            ModelName: "SS-75VH-E108B (OTP_LOCK)",
+            SupportedTransports: new[] { TransportKind.SerialCom },
+            Parameters: new[]
+            {
+                new ParameterDescriptor(
+                    Key: "output_current_ma",
+                    Label: "Output Current",
+                    Group: "Output",
+                    Kind: ParameterKind.Numeric,
+                    Unit: "mA",
+                    Min: 400,
+                    Max: 1050,
+                    Step: 1,
+                    EnumOptions: null,
+                    ReadOnly: false,
+                    DefaultValue: ParameterValue.FromNumber(701)),
+                new ParameterDescriptor(
+                    Key: "output_voltage_v",
+                    Label: "Output Voltage",
+                    Group: "Output",
+                    Kind: ParameterKind.Numeric,
+                    Unit: "V",
+                    Min: 54,
+                    Max: 108,
+                    Step: 0.001,
+                    EnumOptions: null,
+                    ReadOnly: false,
+                    DefaultValue: ParameterValue.FromNumber(106.934)),
+                new ParameterDescriptor(
+                    Key: "output_voltage_editable",
+                    Label: "Allow Voltage Editing",
+                    Group: "Output",
+                    Kind: ParameterKind.Boolean,
+                    Unit: null,
+                    Min: null,
+                    Max: null,
+                    Step: null,
+                    EnumOptions: null,
+                    ReadOnly: false,
+                    DefaultValue: ParameterValue.FromBool(false))
+            });
+
+        DriverSnapshot BuildSnapshot(double currentMa, double voltageV, bool isLive) =>
+            new(
+                BrandId: "sosen",
+                ModelId: "SS-75VH-E108B (OTP_LOCK)",
+                ReportedHardwareModelId: "SS-75VH-E108B (OTP_LOCK)",
+                Values: new Dictionary<string, ParameterValue>
+                {
+                    ["output_current_ma"] = ParameterValue.FromNumber(currentMa),
+                    ["output_voltage_v"] = ParameterValue.FromNumber(voltageV),
+                    ["output_voltage_editable"] = ParameterValue.FromBool(false)
+                },
+                IsFromLiveRead: isLive);
+
+        var liveBaseline = BuildSnapshot(701, 106.934, isLive: true);
+        var proposed = BuildSnapshot(859, 106.934, isLive: false);
+        var client = new FakeAdapterClient("sosen")
+        {
+            ReadbackOverride = BuildSnapshot(857, 87.491, isLive: true)
+        };
+
+        var result = await coordinator.ExecuteWriteAsync(
+            client,
+            schema,
+            proposed,
+            liveBaseline,
+            dryRun: false,
+            forceModelMismatchOverride: false);
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.VerifiedByReadback);
+        Assert.Empty(result.ReadbackMismatches);
+        Assert.NotNull(result.ReadbackSnapshot);
+        Assert.Equal(857, result.ReadbackSnapshot!.Values["output_current_ma"].NumberValue);
+        Assert.Equal(87.491, result.ReadbackSnapshot.Values["output_voltage_v"].NumberValue);
+        var adjustment = Assert.Single(result.QuantizedAdjustments!);
+        Assert.Equal("output_current_ma", adjustment.Key);
+        Assert.Equal(857, adjustment.Baseline.NumberValue);
+        Assert.Equal(859, adjustment.Proposed.NumberValue);
+    }
+
+    [Fact]
+    public async Task ReadbackVerify_RejectsVoltageMismatch_WhenVoltageEditingEnabled()
+    {
+        var coordinator = new WriteSafetyCoordinator();
+        var schema = new DriverSchema(
+            BrandId: "sosen",
+            ModelId: "SS-75VH-E108B (OTP_LOCK)",
+            ModelName: "SS-75VH-E108B (OTP_LOCK)",
+            SupportedTransports: new[] { TransportKind.SerialCom },
+            Parameters: new[]
+            {
+                new ParameterDescriptor(
+                    Key: "output_current_ma",
+                    Label: "Output Current",
+                    Group: "Output",
+                    Kind: ParameterKind.Numeric,
+                    Unit: "mA",
+                    Min: 400,
+                    Max: 1050,
+                    Step: 1,
+                    EnumOptions: null,
+                    ReadOnly: false,
+                    DefaultValue: ParameterValue.FromNumber(701)),
+                new ParameterDescriptor(
+                    Key: "output_voltage_v",
+                    Label: "Output Voltage",
+                    Group: "Output",
+                    Kind: ParameterKind.Numeric,
+                    Unit: "V",
+                    Min: 54,
+                    Max: 108,
+                    Step: 0.001,
+                    EnumOptions: null,
+                    ReadOnly: false,
+                    DefaultValue: ParameterValue.FromNumber(106.934)),
+                new ParameterDescriptor(
+                    Key: "output_voltage_editable",
+                    Label: "Allow Voltage Editing",
+                    Group: "Output",
+                    Kind: ParameterKind.Boolean,
+                    Unit: null,
+                    Min: null,
+                    Max: null,
+                    Step: null,
+                    EnumOptions: null,
+                    ReadOnly: false,
+                    DefaultValue: ParameterValue.FromBool(false))
+            });
+
+        DriverSnapshot BuildSnapshot(double currentMa, double voltageV, bool isLive) =>
+            new(
+                BrandId: "sosen",
+                ModelId: "SS-75VH-E108B (OTP_LOCK)",
+                ReportedHardwareModelId: "SS-75VH-E108B (OTP_LOCK)",
+                Values: new Dictionary<string, ParameterValue>
+                {
+                    ["output_current_ma"] = ParameterValue.FromNumber(currentMa),
+                    ["output_voltage_v"] = ParameterValue.FromNumber(voltageV),
+                    ["output_voltage_editable"] = ParameterValue.FromBool(true)
+                },
+                IsFromLiveRead: isLive);
+
+        var liveBaseline = BuildSnapshot(701, 106.934, isLive: true);
+        var proposed = BuildSnapshot(859, 95.0, isLive: false);
+        var client = new FakeAdapterClient("sosen")
+        {
+            ReadbackOverride = BuildSnapshot(859, 87.491, isLive: true)
+        };
+
+        var result = await coordinator.ExecuteWriteAsync(
+            client,
+            schema,
+            proposed,
+            liveBaseline,
+            dryRun: false,
+            forceModelMismatchOverride: false);
+
+        Assert.False(result.Succeeded);
+        Assert.False(result.VerifiedByReadback);
+        Assert.Contains(result.ReadbackMismatches, m => m.Key == "output_voltage_v");
+    }
+
     private sealed class FakeAdapterClient : IAdapterClient
     {
         public FakeAdapterClient(string brandId)

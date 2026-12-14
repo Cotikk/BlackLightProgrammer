@@ -24,12 +24,18 @@ public sealed record WritePreflightReport(
     IReadOnlyList<ParameterDiffEntry> Diffs,
     bool DiffBaselineIsLiveRead);
 
+public sealed record ReadbackComparisonResult(
+    IReadOnlyList<ParameterDiffEntry> Mismatches,
+    IReadOnlyList<ParameterDiffEntry> QuantizedAdjustments);
+
 public sealed record WriteExecutionResult(
     bool Succeeded,
     bool WasDryRun,
     bool VerifiedByReadback,
     IReadOnlyList<ParameterDiffEntry> ReadbackMismatches,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    DriverSnapshot? ReadbackSnapshot = null,
+    IReadOnlyList<ParameterDiffEntry>? QuantizedAdjustments = null);
 
 public sealed class WriteSafetyCoordinator
 {
@@ -146,15 +152,17 @@ public sealed class WriteSafetyCoordinator
         }
 
         var readback = await client.ReadDriverAsync(schema.ModelId, target, ct).ConfigureAwait(false);
-        var mismatches = CompareReadback(schema, proposed, readback);
-        if (mismatches.Count > 0)
+        var comparison = CompareReadback(schema, proposed, readback);
+        if (comparison.Mismatches.Count > 0)
         {
             return new WriteExecutionResult(
                 Succeeded: false,
                 WasDryRun: false,
                 VerifiedByReadback: false,
-                ReadbackMismatches: mismatches,
-                ErrorMessage: $"Readback verification detected {mismatches.Count} mismatched parameter(s).");
+                ReadbackMismatches: comparison.Mismatches,
+                ErrorMessage: $"Readback verification detected {comparison.Mismatches.Count} mismatched parameter(s).",
+                ReadbackSnapshot: readback,
+                QuantizedAdjustments: comparison.QuantizedAdjustments);
         }
 
         return new WriteExecutionResult(
@@ -162,7 +170,9 @@ public sealed class WriteSafetyCoordinator
             WasDryRun: false,
             VerifiedByReadback: true,
             ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
-            ErrorMessage: null);
+            ErrorMessage: null,
+            ReadbackSnapshot: readback,
+            QuantizedAdjustments: comparison.QuantizedAdjustments);
     }
 
     private static void ValidateParameter(
@@ -329,16 +339,32 @@ public sealed class WriteSafetyCoordinator
         }
     }
 
-    private static IReadOnlyList<ParameterDiffEntry> CompareReadback(
+    public ReadbackComparisonResult CompareReadback(
         DriverSchema schema,
         DriverSnapshot proposed,
         DriverSnapshot readback)
     {
         var mismatches = new List<ParameterDiffEntry>();
+        var quantizedAdjustments = new List<ParameterDiffEntry>();
+
+        var isVoltageEditable = true;
+        if (proposed.Values.TryGetValue("output_voltage_editable", out var editableValue) && editableValue.BoolValue.HasValue)
+        {
+            isVoltageEditable = editableValue.BoolValue.Value;
+        }
+        else if (readback.Values.TryGetValue("output_voltage_editable", out editableValue) && editableValue.BoolValue.HasValue)
+        {
+            isVoltageEditable = editableValue.BoolValue.Value;
+        }
 
         foreach (var descriptor in schema.Parameters)
         {
             if (descriptor.ReadOnly || descriptor.Kind == ParameterKind.ReadOnly)
+            {
+                continue;
+            }
+
+            if (!isVoltageEditable && string.Equals(descriptor.Key, "output_voltage_v", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -361,6 +387,28 @@ public sealed class WriteSafetyCoordinator
 
             if (!expectedValue.ValueEquals(actualValue))
             {
+                if (string.Equals(descriptor.Key, "output_current_ma", StringComparison.Ordinal) &&
+                    expectedValue.NumberValue is double expectedMa &&
+                    actualValue.NumberValue is double actualMa &&
+                    double.IsFinite(expectedMa) &&
+                    double.IsFinite(actualMa))
+                {
+                    var span = descriptor.Min.HasValue && descriptor.Max.HasValue && descriptor.Max.Value > descriptor.Min.Value
+                        ? descriptor.Max.Value - descriptor.Min.Value
+                        : 0.0;
+                    var tolerance = Math.Max(4.0, span * 0.006);
+                    if (Math.Abs(actualMa - expectedMa) <= tolerance)
+                    {
+                        quantizedAdjustments.Add(new ParameterDiffEntry(
+                            descriptor.Key,
+                            descriptor.Label,
+                            descriptor.Unit,
+                            actualValue,
+                            expectedValue));
+                        continue;
+                    }
+                }
+
                 mismatches.Add(new ParameterDiffEntry(
                     descriptor.Key,
                     descriptor.Label,
@@ -370,6 +418,6 @@ public sealed class WriteSafetyCoordinator
             }
         }
 
-        return mismatches;
+        return new ReadbackComparisonResult(mismatches, quantizedAdjustments);
     }
 }
