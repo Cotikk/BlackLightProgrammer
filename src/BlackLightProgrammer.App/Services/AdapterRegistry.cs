@@ -7,6 +7,7 @@ public sealed class AdapterRegistry : IAsyncDisposable
 {
     private static readonly TimeSpan DefaultRpcTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SosenRpcTimeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan T4tpRpcTimeout = TimeSpan.FromSeconds(90);
 
     private readonly TransportLeaseManager _leaseManager;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
@@ -22,6 +23,7 @@ public sealed class AdapterRegistry : IAsyncDisposable
         if (registerBuiltInAdapters)
         {
             Register(CreateSosenAdapterSpec());
+            Register(CreateT4tpAdapterSpec());
             Register(CreateMockAdapterSpec());
         }
     }
@@ -230,6 +232,83 @@ public sealed class AdapterRegistry : IAsyncDisposable
         return CreateLaunchSpecForTarget("sosen", fallbackExe, environment);
     }
 
+    public static AdapterLaunchSpec CreateT4tpAdapterSpec()
+    {
+        var baseDir = AppContext.BaseDirectory;
+        var vendorRoot = ResolveT4tpVendorRoot(baseDir);
+
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["T4TP_VENDOR_ROOT"] = vendorRoot
+        };
+
+        var x86Root = ResolveX86DotnetRoot();
+        if (!string.IsNullOrWhiteSpace(x86Root))
+        {
+            environment["DOTNET_ROOT_X86"] = x86Root;
+            environment["DOTNET_ROOT(x86)"] = x86Root;
+        }
+
+        // Prefer win-x86 apphost .exe over .dll fallback so 32-bit ProgrammingAPI.dll loads cleanly.
+        var standaloneCandidates = new[]
+        {
+            Path.Combine(baseDir, "adapters", "t4tp", "BlackLightProgrammer.Adapter.T4TP.exe"),
+            Path.Combine(baseDir, "BlackLightProgrammer.Adapter.T4TP.exe"),
+            Path.Combine(baseDir, "adapters", "t4tp", "BlackLightProgrammer.Adapter.T4TP.dll"),
+            Path.Combine(baseDir, "BlackLightProgrammer.Adapter.T4TP.dll")
+        };
+
+        foreach (var candidate in standaloneCandidates)
+        {
+            if (File.Exists(candidate))
+            {
+                return CreateLaunchSpecForTarget("t4tp", candidate, environment);
+            }
+        }
+
+        var isReleaseBuild = baseDir.Contains(
+            $"{Path.DirectorySeparatorChar}Release{Path.DirectorySeparatorChar}",
+            StringComparison.OrdinalIgnoreCase);
+        var configs = isReleaseBuild ? new[] { "Release", "Debug" } : new[] { "Debug", "Release" };
+
+        var devRelativeCandidates = new List<string>(8);
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.T4TP", "bin", config, "net8.0-windows", "win-x86", "BlackLightProgrammer.Adapter.T4TP.exe"));
+        }
+
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.T4TP", "bin", config, "net8.0-windows", "BlackLightProgrammer.Adapter.T4TP.exe"));
+        }
+
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.T4TP", "bin", config, "net8.0-windows", "win-x86", "BlackLightProgrammer.Adapter.T4TP.dll"));
+        }
+
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.T4TP", "bin", config, "net8.0-windows", "BlackLightProgrammer.Adapter.T4TP.dll"));
+        }
+
+        var current = new DirectoryInfo(baseDir);
+        for (var depth = 0; depth < 8 && current is not null; depth++, current = current.Parent)
+        {
+            foreach (var relative in devRelativeCandidates)
+            {
+                var fullPath = Path.Combine(current.FullName, relative);
+                if (File.Exists(fullPath))
+                {
+                    return CreateLaunchSpecForTarget("t4tp", fullPath, environment);
+                }
+            }
+        }
+
+        var fallbackExe = Path.Combine(baseDir, "adapters", "t4tp", "BlackLightProgrammer.Adapter.T4TP.exe");
+        return CreateLaunchSpecForTarget("t4tp", fallbackExe, environment);
+    }
+
     public static AdapterLaunchSpec CreateMockAdapterSpec()
     {
         var baseDir = AppContext.BaseDirectory;
@@ -275,10 +354,48 @@ public sealed class AdapterRegistry : IAsyncDisposable
         return CreateLaunchSpecForTarget("mock", fallbackDll);
     }
 
-    internal static TimeSpan ResolveRpcTimeout(string brandId) =>
-        string.Equals(brandId, "sosen", StringComparison.OrdinalIgnoreCase)
-            ? SosenRpcTimeout
-            : DefaultRpcTimeout;
+    internal static TimeSpan ResolveRpcTimeout(string brandId)
+    {
+        if (string.Equals(brandId, "sosen", StringComparison.OrdinalIgnoreCase))
+        {
+            return SosenRpcTimeout;
+        }
+
+        if (string.Equals(brandId, "t4tp", StringComparison.OrdinalIgnoreCase))
+        {
+            return T4tpRpcTimeout;
+        }
+
+        return DefaultRpcTimeout;
+    }
+
+    private static string ResolveT4tpVendorRoot(string baseDir)
+    {
+        var probeRoots = new List<string>(8);
+        var current = new DirectoryInfo(baseDir);
+        for (var depth = 0; depth < 8 && current is not null; depth++, current = current.Parent)
+        {
+            probeRoots.Add(Path.Combine(current.FullName, "vendors", "t4tp"));
+        }
+
+        foreach (var candidate in probeRoots)
+        {
+            if (File.Exists(Path.Combine(candidate, "prog", "ProgrammingAPI.dll")))
+            {
+                return candidate;
+            }
+        }
+
+        foreach (var candidate in probeRoots)
+        {
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return Path.Combine(baseDir, "vendors", "t4tp");
+    }
 
     private static string ResolveSosenVendorRoot(string baseDir)
     {
@@ -316,7 +433,9 @@ public sealed class AdapterRegistry : IAsyncDisposable
         var workingDir = Path.GetDirectoryName(targetPath);
         if (targetPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
         {
-            var dotnetExe = string.Equals(brandId, "sosen", StringComparison.OrdinalIgnoreCase)
+            var isX86Brand = string.Equals(brandId, "sosen", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(brandId, "t4tp", StringComparison.OrdinalIgnoreCase);
+            var dotnetExe = isX86Brand
                 ? ResolveX86DotnetExecutable()
                 : ResolveDotnetExecutable();
 

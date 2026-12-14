@@ -132,11 +132,14 @@ if (Test-Path -LiteralPath $resolvedOutput) {
 
 $appProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.App\BlackLightProgrammer.App.csproj'
 $sosenProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.Sosen\BlackLightProgrammer.Adapter.Sosen.csproj'
+$t4tpProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.T4TP\BlackLightProgrammer.Adapter.T4TP.csproj'
 $mockProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.Mock\BlackLightProgrammer.Adapter.Mock.csproj'
 
 $sosenOutput = Join-Path $resolvedOutput 'adapters\sosen'
+$t4tpOutput = Join-Path $resolvedOutput 'adapters\t4tp'
 $mockOutput = Join-Path $resolvedOutput 'adapters\mock'
 $sosenVendorOutput = Join-Path $resolvedOutput 'vendors\sosen'
+$t4tpVendorOutput = Join-Path $resolvedOutput 'vendors\t4tp'
 
 Write-Output "Publishing BlackLightProgrammer.App ($Configuration, win-x64, self-contained)..."
 dotnet publish $appProject -c $Configuration -r win-x64 --self-contained true -o $resolvedOutput
@@ -149,6 +152,13 @@ Write-Output "Publishing BlackLightProgrammer.Adapter.Sosen ($Configuration, win
 dotnet publish $sosenProject -c $Configuration -r win-x86 --self-contained true -o $sosenOutput
 if ($LASTEXITCODE -ne 0) {
     [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.Sosen (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
+Write-Output "Publishing BlackLightProgrammer.Adapter.T4TP ($Configuration, win-x86, self-contained)..."
+dotnet publish $t4tpProject -c $Configuration -r win-x86 --self-contained true -o $t4tpOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.T4TP (exit code $LASTEXITCODE).")
     exit $LASTEXITCODE
 }
 
@@ -173,16 +183,37 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+$t4tpStageScript = Join-Path $normalizedRepoRoot 'scripts\stage-t4tp-vendor.ps1'
+if (-not (Test-Path -LiteralPath $t4tpStageScript -PathType Leaf)) {
+    [Console]::Error.WriteLine("ERROR: T4TP vendor staging script not found: '$t4tpStageScript'")
+    exit 1
+}
+
+Write-Output "Staging T4TP vendor runtime into '$t4tpVendorOutput'..."
+$global:LASTEXITCODE = 0
+& $t4tpStageScript -TargetDir $t4tpVendorOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: stage-t4tp-vendor.ps1 failed (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
 $requiredOutputs = @(
     'BlackLightProgrammer.App.exe',
     'coreclr.dll',
     'adapters\sosen\BlackLightProgrammer.Adapter.Sosen.exe',
     'adapters\sosen\coreclr.dll',
+    'adapters\t4tp\BlackLightProgrammer.Adapter.T4TP.exe',
+    'adapters\t4tp\coreclr.dll',
     'adapters\mock\BlackLightProgrammer.Adapter.Mock.exe',
     'adapters\mock\coreclr.dll',
     'vendors\sosen\Programmer3.dll',
     'vendors\sosen\Config\CfgFeig.ini',
-    'vendors\sosen\DllExport\DBase\DBase_N1.db'
+    'vendors\sosen\DllExport\DBase\DBase_N1.db',
+    'vendors\t4tp\prog\ProgrammingAPI.dll',
+    'vendors\t4tp\onprem\data\ddstoredatabase.db',
+    'vendors\t4tp\onprem\t4tapi\t4tapi.dll',
+    'vendors\t4tp\onprem\ddstoreapi\DDStoreApi.dll',
+    'vendors\t4tp\onprem\ddf2ffconverter\python.exe'
 )
 
 foreach ($relPath in $requiredOutputs) {
@@ -191,6 +222,12 @@ foreach ($relPath in $requiredOutputs) {
         [Console]::Error.WriteLine("ERROR: Post-publish verification failed; missing expected file '$fullPath'.")
         exit 1
     }
+}
+
+$excludedT4tFe = Join-Path $resolvedOutput 'vendors\t4tp\onprem\t4tfe'
+if (Test-Path -LiteralPath $excludedT4tFe) {
+    [Console]::Error.WriteLine("ERROR: Post-publish verification failed; excluded t4tfe directory found at '$excludedT4tFe'.")
+    exit 1
 }
 
 Write-Output "Standalone publish succeeded: '$resolvedOutput'"

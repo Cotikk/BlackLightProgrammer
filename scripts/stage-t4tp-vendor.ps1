@@ -355,7 +355,11 @@ try {
     foreach ($dirName in $onPremItems) {
         $srcItem = Join-Path $onPremSource $dirName
         if (Test-Path -LiteralPath $srcItem -PathType Container) {
-            $onPremCount += Copy-FilteredTree -SrcDir $srcItem -DstDir (Join-Path $targetOnPrem $dirName)
+            $excludedSubdirs = if ($dirName -eq 'ddf2ffconverter') { @('tests', '__pycache__') } else { @() }
+            $onPremCount += Copy-FilteredTree `
+                -SrcDir $srcItem `
+                -DstDir (Join-Path $targetOnPrem $dirName) `
+                -ExcludedSubdirNames $excludedSubdirs
         }
     }
 
