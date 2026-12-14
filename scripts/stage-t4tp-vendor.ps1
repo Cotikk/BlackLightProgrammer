@@ -371,6 +371,9 @@ finally {
     }
 }
 
+Get-ChildItem -LiteralPath $resolvedTarget -Recurse -File -Include '*.dll','*.exe','*.pyd' |
+    Unblock-File -ErrorAction SilentlyContinue
+
 $requiredStagedFiles = @(
     'prog\ProgrammingAPI.dll',
     'onprem\data\ddstoredatabase.db',
