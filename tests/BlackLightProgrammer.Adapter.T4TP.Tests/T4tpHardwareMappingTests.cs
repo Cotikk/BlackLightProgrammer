@@ -1,3 +1,4 @@
+using System.Reflection;
 using BlackLightProgrammer.Adapter.T4TP.Native;
 using BlackLightProgrammer.Core.Models;
 using Xunit;
@@ -60,5 +61,72 @@ public class T4tpHardwareMappingTests
         Assert.False(string.IsNullOrWhiteSpace(bridge.ApiVersion));
         var interfaces = bridge.DiscoverInterfaces();
         Assert.NotNull(interfaces);
+    }
+
+    [Fact]
+    public void T4tpHardwareBridge_ResolvesWindowsSystemIoPortsAndManagementImplementations()
+    {
+        var paths = T4tpPayloadLocator.Resolve();
+        using var bridge = new T4tpHardwareBridge(paths);
+
+        var portsAsm = bridge.LoadContext.LoadFromAssemblyName(new AssemblyName("System.IO.Ports"));
+        var portsLoc = portsAsm.Location.Replace('\\', '/');
+        Assert.Contains("/runtimes/win", portsLoc, StringComparison.OrdinalIgnoreCase);
+
+        var serialPortType = portsAsm.GetType("System.IO.Ports.SerialPort", throwOnError: true)!;
+        var getPortNames = serialPortType.GetMethod("GetPortNames", BindingFlags.Public | BindingFlags.Static)!;
+        var portNames = Assert.IsType<string[]>(getPortNames.Invoke(null, null));
+        Assert.NotNull(portNames);
+
+        var mgmtAsm = bridge.LoadContext.LoadFromAssemblyName(new AssemblyName("System.Management"));
+        var mgmtLoc = mgmtAsm.Location.Replace('\\', '/');
+        Assert.Contains("/runtimes/win", mgmtLoc, StringComparison.OrdinalIgnoreCase);
+
+        var searcherType = mgmtAsm.GetType("System.Management.ManagementObjectSearcher", throwOnError: true)!;
+        using var searcher = (IDisposable)Activator.CreateInstance(
+            searcherType,
+            "SELECT Name FROM Win32_PnPEntity")!;
+        Assert.NotNull(searcher);
+    }
+
+    [Fact]
+    public async Task T4tpHardwareBridge_ReadbackOnMissingComPort_DoesNotThrowPlatformNotSupported()
+    {
+        var paths = T4tpPayloadLocator.Resolve();
+        using var bridge = new T4tpHardwareBridge(paths);
+
+        var iface = T4tpInterfaceResolver.ResolveInterface(
+            TransportKind.SerialCom,
+            "COM99",
+            "inv",
+            isOfflineProgrammerTarget: false);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            var bytes = await bridge.ReadbackDriverAsync(iface, cts.Token);
+            Assert.NotNull(bytes);
+        }
+        catch (Exception ex)
+        {
+            AssertNoPlatformNotSupported(ex);
+        }
+    }
+
+    private static void AssertNoPlatformNotSupported(Exception ex)
+    {
+        for (Exception? current = ex; current is not null; current = current.InnerException)
+        {
+            Assert.IsNotType<PlatformNotSupportedException>(current);
+            Assert.DoesNotContain("only supported on Windows", current.Message, StringComparison.OrdinalIgnoreCase);
+
+            if (current is AggregateException agg)
+            {
+                foreach (var inner in agg.Flatten().InnerExceptions)
+                {
+                    AssertNoPlatformNotSupported(inner);
+                }
+            }
+        }
     }
 }

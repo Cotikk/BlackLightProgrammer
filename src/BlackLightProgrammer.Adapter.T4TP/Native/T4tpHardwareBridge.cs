@@ -1,16 +1,22 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Loader;
 using BlackLightProgrammer.Core.Models;
 
 namespace BlackLightProgrammer.Adapter.T4TP.Native;
 
 public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
 {
+    private static readonly ConcurrentDictionary<string, T4tpProgrammingLoadContext> LoadContexts =
+        new(StringComparer.OrdinalIgnoreCase);
+
     private readonly T4tpPayloadPaths _paths;
     private readonly Action<string>? _diagnosticLog;
     private readonly SemaphoreSlim _hwLock = new(1, 1);
+    private readonly T4tpProgrammingLoadContext _loadContext;
 
     private readonly Assembly _apiAssembly;
     private readonly Type _apiType;
@@ -27,9 +33,10 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         _diagnosticLog = diagnosticLog;
 
         EnsureNativeSearchPath(_paths.ProgDir);
-        RegisterAssemblyResolver(_paths.ProgDir);
+        var fullProgDir = Path.GetFullPath(_paths.ProgDir);
+        _loadContext = LoadContexts.GetOrAdd(fullProgDir, static dir => new T4tpProgrammingLoadContext(dir));
 
-        _apiAssembly = Assembly.LoadFrom(_paths.ProgrammingApiPath);
+        _apiAssembly = _loadContext.LoadFromAssemblyPath(Path.GetFullPath(_paths.ProgrammingApiPath));
         _apiType = _apiAssembly.GetType("ProgrammingAPI.ProgrammingAPI", throwOnError: true)!;
         _interfaceTypeEnum = _apiAssembly.GetType("ProgrammingAPI.Helper+InterfaceType", throwOnError: true)!;
         _driverInfoType = _apiAssembly.GetType("ProgrammingAPI.DriverInfo", throwOnError: true)!;
@@ -40,6 +47,8 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         ApiVersion = versionProp?.GetValue(null) as string ?? "unknown";
     }
 
+    internal AssemblyLoadContext LoadContext => _loadContext;
+
     public string ApiVersion { get; }
 
     public IReadOnlyList<DevicePortInfo> DiscoverInterfaces()
@@ -47,8 +56,12 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         var ports = new List<DevicePortInfo>();
+        _hwLock.Wait();
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            using var _ = PushBaseDirectory(_paths.ProgDir);
+
             var rawList = InvokeStatic("GetInterfaceList") as IEnumerable;
             if (rawList is null)
             {
@@ -109,6 +122,10 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         {
             _diagnosticLog?.Invoke($"ProgrammingAPI.GetInterfaceList failed: {ex.Message}");
         }
+        finally
+        {
+            _hwLock.Release();
+        }
 
         return ports;
     }
@@ -122,6 +139,7 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            using var baseDirScope = PushBaseDirectory(_paths.ProgDir);
 
             return await Task.Run(() =>
             {
@@ -175,6 +193,7 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            using var baseDirScope = PushBaseDirectory(_paths.ProgDir);
             DisableCloudAndResultUpdates();
 
             var ifaceEnum = Enum.ToObject(_interfaceTypeEnum, iface.InterfaceTypeValue);
@@ -212,6 +231,7 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            using var baseDirScope = PushBaseDirectory(_paths.ProgDir);
 
             DisableCloudAndResultUpdates();
             InvokeStatic("ConfigureFamilyProgramming", !allowFamilyProgramming);
@@ -415,24 +435,137 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         SetDllDirectoryW(progDir);
     }
 
-    private static void RegisterAssemblyResolver(string progDir)
+    private static BaseDirectoryScope PushBaseDirectory(string targetBaseDir)
     {
-        AppDomain.CurrentDomain.AssemblyResolve += (_, e) =>
-        {
-            var simpleName = new AssemblyName(e.Name).Name;
-            if (string.IsNullOrWhiteSpace(simpleName))
-            {
-                return null;
-            }
-
-            var candidate = Path.Combine(progDir, simpleName + ".dll");
-            return File.Exists(candidate) ? Assembly.LoadFrom(candidate) : null;
-        };
+        return new BaseDirectoryScope(targetBaseDir);
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetDllDirectoryW(string lpPathName);
+
+    private readonly struct BaseDirectoryScope : IDisposable
+    {
+        private readonly string _previousBaseDirectory;
+
+        public BaseDirectoryScope(string targetBaseDirectory)
+        {
+            _previousBaseDirectory = AppContext.BaseDirectory;
+            AppDomain.CurrentDomain.SetData("APP_CONTEXT_BASE_DIRECTORY", Path.GetFullPath(targetBaseDirectory));
+        }
+
+        public void Dispose()
+        {
+            AppDomain.CurrentDomain.SetData("APP_CONTEXT_BASE_DIRECTORY", _previousBaseDirectory);
+        }
+    }
+
+    private sealed class T4tpProgrammingLoadContext : AssemblyLoadContext
+    {
+        private readonly string _progDir;
+        private readonly AssemblyDependencyResolver? _depsResolver;
+        private readonly string[] _runtimeLibProbeDirs;
+
+        public T4tpProgrammingLoadContext(string progDir)
+            : base(name: $"T4TP:{progDir}", isCollectible: false)
+        {
+            _progDir = Path.GetFullPath(progDir);
+
+            var t4tCmdDll = Path.Combine(_progDir, "T4T-cmd.dll");
+            var t4tProdDll = Path.Combine(_progDir, "T4Tproduction.dll");
+            var hostDll = File.Exists(t4tCmdDll)
+                ? t4tCmdDll
+                : (File.Exists(t4tProdDll) ? t4tProdDll : null);
+
+            if (hostDll is not null)
+            {
+                _depsResolver = new AssemblyDependencyResolver(hostDll);
+            }
+
+            _runtimeLibProbeDirs =
+            [
+                Path.Combine(_progDir, "runtimes", "win-x86", "lib", "net8.0"),
+                Path.Combine(_progDir, "runtimes", "win", "lib", "net8.0"),
+                Path.Combine(_progDir, "runtimes", "win-x86", "lib", "netstandard2.0"),
+                Path.Combine(_progDir, "runtimes", "win", "lib", "netstandard2.0")
+            ];
+
+            Resolving += OnResolving;
+        }
+
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            var simpleName = assemblyName.Name;
+            if (string.IsNullOrWhiteSpace(simpleName))
+            {
+                return null;
+            }
+
+            foreach (var dir in _runtimeLibProbeDirs)
+            {
+                var candidate = Path.Combine(dir, simpleName + ".dll");
+                if (File.Exists(candidate))
+                {
+                    return LoadFromAssemblyPath(candidate);
+                }
+            }
+
+            var resolvedPath = _depsResolver?.ResolveAssemblyToPath(assemblyName);
+            if (!string.IsNullOrWhiteSpace(resolvedPath) && File.Exists(resolvedPath))
+            {
+                return LoadFromAssemblyPath(resolvedPath);
+            }
+
+            return null;
+        }
+
+        protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
+        {
+            var resolvedPath = _depsResolver?.ResolveUnmanagedDllToPath(unmanagedDllName);
+            if (!string.IsNullOrWhiteSpace(resolvedPath) && File.Exists(resolvedPath))
+            {
+                return LoadUnmanagedDllFromPath(resolvedPath);
+            }
+
+            var directCandidate = Path.Combine(_progDir, unmanagedDllName);
+            if (File.Exists(directCandidate))
+            {
+                return LoadUnmanagedDllFromPath(directCandidate);
+            }
+
+            if (!unmanagedDllName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            {
+                var dllCandidate = Path.Combine(_progDir, unmanagedDllName + ".dll");
+                if (File.Exists(dllCandidate))
+                {
+                    return LoadUnmanagedDllFromPath(dllCandidate);
+                }
+            }
+
+            return IntPtr.Zero;
+        }
+
+        private Assembly? OnResolving(AssemblyLoadContext context, AssemblyName assemblyName)
+        {
+            var simpleName = assemblyName.Name;
+            if (string.IsNullOrWhiteSpace(simpleName))
+            {
+                return null;
+            }
+
+            foreach (var dir in _runtimeLibProbeDirs)
+            {
+                var runtimeCandidate = Path.Combine(dir, simpleName + ".dll");
+                if (File.Exists(runtimeCandidate))
+                {
+                    return LoadFromAssemblyPath(runtimeCandidate);
+                }
+            }
+
+            var fallbackCandidate = Path.Combine(_progDir, simpleName + ".dll");
+            return File.Exists(fallbackCandidate) ? LoadFromAssemblyPath(fallbackCandidate) : null;
+        }
+    }
 
     private sealed class ProgressCallbackSink
     {

@@ -871,6 +871,16 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
 
     private static string FindSelfContainedRunnerExecutable()
     {
+        var assemblyDir = Path.GetDirectoryName(typeof(T4tpOnPremEngine).Assembly.Location);
+        if (!string.IsNullOrWhiteSpace(assemblyDir))
+        {
+            var assemblyRelativeCandidate = Path.Combine(assemblyDir, "BlackLightProgrammer.Adapter.T4TP.exe");
+            if (File.Exists(assemblyRelativeCandidate))
+            {
+                return assemblyRelativeCandidate;
+            }
+        }
+
         var candidate = Path.Combine(AppContext.BaseDirectory, "BlackLightProgrammer.Adapter.T4TP.exe");
         if (File.Exists(candidate))
         {
