@@ -29,15 +29,21 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
     private const int Ddf2FfPort = 5005;
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);
 
+    private sealed record CachedProjectSlot(string ModelId, string XmlRef, long ProjectId, long DriverId);
+    private sealed record CachedOsrtupPayload(string CacheKey, byte[] Bytes);
+
     private readonly T4tpPayloadPaths _paths;
     private readonly Action<string>? _diagnosticLog;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+    private readonly SemaphoreSlim _projectGate = new(1, 1);
     private readonly List<Process> _processes = new();
     private readonly List<int> _spawnedProcessIds = new();
     private readonly ConcurrentQueue<string> _logBuffer = new();
     private readonly HttpClient _http;
 
     private WindowsJobObject? _jobObject;
+    private CachedProjectSlot? _cachedProject;
+    private CachedOsrtupPayload? _lastBuiltOsrtup;
     private string? _t4tBaseUrl;
     private bool _started;
     private bool _disposed;
@@ -174,92 +180,181 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
 
         await EnsureStartedAsync(ct).ConfigureAwait(false);
 
-        long? projectId = null;
-        try
+        if (!string.IsNullOrWhiteSpace(existingOsrtupPath) && File.Exists(existingOsrtupPath))
         {
-            long driverId;
-            if (!string.IsNullOrWhiteSpace(existingOsrtupPath) && File.Exists(existingOsrtupPath))
+            long? projectId = null;
+            try
             {
                 projectId = await UploadImportProjectAsync(existingOsrtupPath, "blp-edit", ct).ConfigureAwait(false);
-                (driverId, _, _, _) = await GetPrimaryDriverAsync(projectId.Value, ct).ConfigureAwait(false);
-            }
-            else
-            {
-                projectId = await CreateEmptyProjectAsync("blp-new", ct).ConfigureAwait(false);
-                driverId = await AddDriverFromXmlRefAsync(projectId.Value, entry.XmlRef, ct).ConfigureAwait(false);
-            }
-
-            if (values.TryGetValue(T4tpFeaSchemaMapper.OperatingModeKey, out var requestedModeValue) &&
-                !string.IsNullOrWhiteSpace(requestedModeValue.StringValue))
-            {
-                await ApplyOperatingModeIfNeededAsync(projectId.Value, driverId, requestedModeValue.StringValue, ct)
+                var (driverId, _, _, _) = await GetPrimaryDriverAsync(projectId.Value, ct).ConfigureAwait(false);
+                return await PatchAndGenerateProductionFileAsync(projectId.Value, driverId, parsedSchema, values, ct)
                     .ConfigureAwait(false);
             }
-
-            var currentRawProps = await GetPropertiesMapAsync(projectId.Value, driverId, ct).ConfigureAwait(false);
-            var descriptorsByKey = parsedSchema.Schema.Parameters
-                .ToDictionary(p => p.Key, p => p, StringComparer.OrdinalIgnoreCase);
-
-            var updates = new List<object>();
-            foreach (var kvp in values)
+            finally
             {
-                var key = kvp.Key;
-                if (string.Equals(key, T4tpFeaSchemaMapper.OperatingModeKey, StringComparison.OrdinalIgnoreCase))
+                if (projectId.HasValue)
                 {
-                    continue;
+                    await DeleteProjectBestEffortAsync(projectId.Value).ConfigureAwait(false);
                 }
+            }
+        }
 
-                if (!descriptorsByKey.TryGetValue(key, out var descriptor) || descriptor.ReadOnly)
-                {
-                    continue;
-                }
-
-                if (!parsedSchema.PropertiesByKey.TryGetValue(key, out var meta) || meta.IsReadOnly)
-                {
-                    continue;
-                }
-
-                if (!currentRawProps.TryGetValue(key, out var currentRawValue))
-                {
-                    continue;
-                }
-
-                var targetApiValue = ConvertToApiPropertyString(kvp.Value, descriptor, meta, currentRawValue);
-                if (targetApiValue is null)
-                {
-                    continue;
-                }
-
-                if (AreApiValuesEquivalent(targetApiValue, currentRawValue))
-                {
-                    continue;
-                }
-
-                updates.Add(new { name = key, value = targetApiValue });
+        var cacheKey = BuildProductionCacheKey(entry, values);
+        await _projectGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_lastBuiltOsrtup is { } cached &&
+                string.Equals(cached.CacheKey, cacheKey, StringComparison.Ordinal))
+            {
+                return cached.Bytes.ToArray();
             }
 
-            if (updates.Count > 0)
+            if (_cachedProject is not null &&
+                string.Equals(_cachedProject.ModelId, entry.ModelId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(_cachedProject.XmlRef, entry.XmlRef, StringComparison.OrdinalIgnoreCase))
             {
-                await PatchNamedPropertiesAsync(projectId.Value, driverId, updates, ct).ConfigureAwait(false);
+                var reusedSlot = _cachedProject;
+                try
+                {
+                    var reusedBytes = await PatchAndGenerateProductionFileAsync(
+                            reusedSlot.ProjectId,
+                            reusedSlot.DriverId,
+                            parsedSchema,
+                            values,
+                            ct)
+                        .ConfigureAwait(false);
+                    _lastBuiltOsrtup = new CachedOsrtupPayload(cacheKey, reusedBytes.ToArray());
+                    return reusedBytes;
+                }
+                catch (Exception ex) when (
+                    !ct.IsCancellationRequested &&
+                    !ex.Message.Contains("validation failed", StringComparison.OrdinalIgnoreCase))
+                {
+                    _cachedProject = null;
+                    await DeleteProjectBestEffortAsync(reusedSlot.ProjectId).ConfigureAwait(false);
+                }
+            }
+            else if (_cachedProject is { } staleSlot)
+            {
+                _cachedProject = null;
+                await DeleteProjectBestEffortAsync(staleSlot.ProjectId).ConfigureAwait(false);
             }
 
-            var downloadId = await GenerateProductionFileAsync(projectId.Value, ct).ConfigureAwait(false);
-            var fileBytes = await DownloadProductionFileAsync(projectId.Value, downloadId, ct).ConfigureAwait(false);
-
-            if (fileBytes.Length < 4 || fileBytes[0] != (byte)'P' || fileBytes[1] != (byte)'K')
+            var newProjectId = await CreateEmptyProjectAsync("blp-new", ct).ConfigureAwait(false);
+            long newDriverId;
+            try
             {
-                throw new InvalidDataException("Generated .osrtup payload is not a valid ZIP archive.");
+                newDriverId = await AddDriverFromXmlRefAsync(newProjectId, entry.XmlRef, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                await DeleteProjectBestEffortAsync(newProjectId).ConfigureAwait(false);
+                throw;
             }
 
+            var slot = new CachedProjectSlot(entry.ModelId, entry.XmlRef, newProjectId, newDriverId);
+            _cachedProject = slot;
+
+            var fileBytes = await PatchAndGenerateProductionFileAsync(
+                    slot.ProjectId,
+                    slot.DriverId,
+                    parsedSchema,
+                    values,
+                    ct)
+                .ConfigureAwait(false);
+            _lastBuiltOsrtup = new CachedOsrtupPayload(cacheKey, fileBytes.ToArray());
             return fileBytes;
         }
         finally
         {
-            if (projectId.HasValue)
-            {
-                await DeleteProjectBestEffortAsync(projectId.Value).ConfigureAwait(false);
-            }
+            _projectGate.Release();
         }
+    }
+
+    private async Task<byte[]> PatchAndGenerateProductionFileAsync(
+        long projectId,
+        long driverId,
+        T4tpParsedFeaSchema parsedSchema,
+        IReadOnlyDictionary<string, ParameterValue> values,
+        CancellationToken ct)
+    {
+        if (values.TryGetValue(T4tpFeaSchemaMapper.OperatingModeKey, out var requestedModeValue) &&
+            !string.IsNullOrWhiteSpace(requestedModeValue.StringValue))
+        {
+            await ApplyOperatingModeIfNeededAsync(projectId, driverId, requestedModeValue.StringValue, ct)
+                .ConfigureAwait(false);
+        }
+
+        var currentRawProps = await GetPropertiesMapAsync(projectId, driverId, ct).ConfigureAwait(false);
+        var descriptorsByKey = parsedSchema.Schema.Parameters
+            .ToDictionary(p => p.Key, p => p, StringComparer.OrdinalIgnoreCase);
+
+        var updates = new List<object>();
+        foreach (var kvp in values)
+        {
+            var key = kvp.Key;
+            if (string.Equals(key, T4tpFeaSchemaMapper.OperatingModeKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!descriptorsByKey.TryGetValue(key, out var descriptor) || descriptor.ReadOnly)
+            {
+                continue;
+            }
+
+            if (!parsedSchema.PropertiesByKey.TryGetValue(key, out var meta) || meta.IsReadOnly)
+            {
+                continue;
+            }
+
+            if (!currentRawProps.TryGetValue(key, out var currentRawValue))
+            {
+                continue;
+            }
+
+            var targetApiValue = ConvertToApiPropertyString(kvp.Value, descriptor, meta, currentRawValue);
+            if (targetApiValue is null)
+            {
+                continue;
+            }
+
+            if (AreApiValuesEquivalent(targetApiValue, currentRawValue))
+            {
+                continue;
+            }
+
+            updates.Add(new { name = key, value = targetApiValue });
+        }
+
+        if (updates.Count > 0)
+        {
+            await PatchNamedPropertiesAsync(projectId, driverId, updates, ct).ConfigureAwait(false);
+        }
+
+        var downloadId = await GenerateProductionFileAsync(projectId, ct).ConfigureAwait(false);
+        var fileBytes = await DownloadProductionFileAsync(projectId, downloadId, ct).ConfigureAwait(false);
+
+        if (fileBytes.Length < 4 || fileBytes[0] != (byte)'P' || fileBytes[1] != (byte)'K')
+        {
+            throw new InvalidDataException("Generated .osrtup payload is not a valid ZIP archive.");
+        }
+
+        return fileBytes;
+    }
+
+    private static string BuildProductionCacheKey(
+        T4tpCatalogEntry entry,
+        IReadOnlyDictionary<string, ParameterValue> values)
+    {
+        var sb = new StringBuilder();
+        sb.Append(entry.ModelId).Append('|').Append(entry.XmlRef);
+        foreach (var kvp in values.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            sb.Append(';').Append(kvp.Key).Append('=').Append((int)kvp.Value.Kind).Append(':').Append(kvp.Value.ToDisplayString());
+        }
+
+        return sb.ToString();
     }
 
     public async ValueTask DisposeAsync()
@@ -270,8 +365,11 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
         }
 
         _disposed = true;
+        _cachedProject = null;
+        _lastBuiltOsrtup = null;
         await StopChildrenAsync().ConfigureAwait(false);
         _http.Dispose();
+        _projectGate.Dispose();
         _lifecycleLock.Dispose();
     }
 

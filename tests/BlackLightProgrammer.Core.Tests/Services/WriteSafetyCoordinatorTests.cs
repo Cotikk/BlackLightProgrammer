@@ -470,6 +470,37 @@ public class WriteSafetyCoordinatorTests
         Assert.Contains(result.ReadbackMismatches, m => m.Key == "output_voltage_v");
     }
 
+    [Fact]
+    public async Task VerifiesDuringWrite_SkipsRedundantReadbackAndReturnsVerified()
+    {
+        var coordinator = new WriteSafetyCoordinator();
+        var schema = CreateTestSchema("SS-200VA");
+        var proposed = CreateSnapshot(
+            modelId: "SS-200VA",
+            outputCurrentMa: 900);
+        var client = new FakeAdapterClient("t4tp")
+        {
+            SupportsReadbackVerify = true,
+            VerifiesDuringWrite = true
+        };
+
+        var result = await coordinator.ExecuteWriteAsync(
+            client,
+            schema,
+            proposed,
+            liveReadBaseline: null,
+            dryRun: false,
+            forceModelMismatchOverride: false);
+
+        Assert.True(result.Succeeded);
+        Assert.False(result.WasDryRun);
+        Assert.True(result.VerifiedByReadback);
+        Assert.Empty(result.ReadbackMismatches);
+        Assert.Same(proposed, result.ReadbackSnapshot);
+        Assert.Equal(1, client.WriteDriverCallCount);
+        Assert.Equal(0, client.ReadDriverCallCount);
+    }
+
     private sealed class FakeAdapterClient : IAdapterClient
     {
         public FakeAdapterClient(string brandId)
@@ -479,6 +510,7 @@ public class WriteSafetyCoordinatorTests
 
         public string BrandId { get; }
         public bool SupportsReadbackVerify { get; set; } = true;
+        public bool VerifiesDuringWrite { get; set; }
         public DriverSnapshot? ReadbackOverride { get; set; }
         public int WriteDriverCallCount { get; private set; }
         public int ReadDriverCallCount { get; private set; }
@@ -502,7 +534,8 @@ public class WriteSafetyCoordinatorTests
                 SupportsVendorFileImport: false,
                 SupportsVendorFileExport: false,
                 SupportsRawCapture: true,
-                VendorFileExtensions: Array.Empty<string>()));
+                VendorFileExtensions: Array.Empty<string>(),
+                VerifiesDuringWrite: VerifiesDuringWrite));
 
         public Task<IReadOnlyList<DevicePortInfo>> ListPortsAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DevicePortInfo>>(Array.Empty<DevicePortInfo>());

@@ -107,21 +107,39 @@ public class T4tpOnPremEngineTests
             var values = BuildDefaultValues(parsedSchema);
             values["cur.0"] = ParameterValue.FromNumber(850);
 
-            var bytes = await engine.BuildProductionFileAsync(
+            var bytes1 = await engine.BuildProductionFileAsync(
                 entry,
                 parsedSchema,
                 values,
                 existingOsrtupPath: null);
-            await File.WriteAllBytesAsync(tempOut, bytes);
+            var bytes1Repeat = await engine.BuildProductionFileAsync(
+                entry,
+                parsedSchema,
+                values,
+                existingOsrtupPath: null);
+            Assert.Equal(bytes1, bytes1Repeat);
 
-            using var archive = ZipFile.OpenRead(tempOut);
-            var reportEntry = archive.Entries.FirstOrDefault(e =>
-                string.Equals(e.Name, "report.rpt", StringComparison.OrdinalIgnoreCase));
-            Assert.NotNull(reportEntry);
+            values["cur.0"] = ParameterValue.FromNumber(700);
+            var bytes2 = await engine.BuildProductionFileAsync(
+                entry,
+                parsedSchema,
+                values,
+                existingOsrtupPath: null);
+            await File.WriteAllBytesAsync(tempOut, bytes2);
 
-            using var reader = new StreamReader(reportEntry!.Open());
-            var reportText = await reader.ReadToEndAsync();
-            Assert.Contains("850", reportText);
+            using (var archive = ZipFile.OpenRead(tempOut))
+            {
+                var reportEntry = archive.Entries.FirstOrDefault(e =>
+                    string.Equals(e.Name, "report.rpt", StringComparison.OrdinalIgnoreCase));
+                Assert.NotNull(reportEntry);
+
+                using var reader = new StreamReader(reportEntry!.Open());
+                var reportText = await reader.ReadToEndAsync();
+                Assert.Contains("700", reportText);
+            }
+
+            var reimported = await engine.ImportFileAsync(tempOut);
+            Assert.Equal("700", reimported.RawProperties["cur.0"]);
         }
         finally
         {

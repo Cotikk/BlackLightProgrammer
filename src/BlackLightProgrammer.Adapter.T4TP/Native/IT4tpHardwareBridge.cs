@@ -114,4 +114,6 @@ public interface IT4tpHardwareBridge : IDisposable
         bool allowFamilyProgramming,
         Action<int, string>? onProgress = null,
         CancellationToken ct = default);
+
+    void InvalidateCachedSession() { }
 }

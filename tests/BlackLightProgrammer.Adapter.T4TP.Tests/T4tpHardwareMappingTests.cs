@@ -59,6 +59,7 @@ public class T4tpHardwareMappingTests
         using var bridge = new T4tpHardwareBridge(paths);
 
         Assert.False(string.IsNullOrWhiteSpace(bridge.ApiVersion));
+        Assert.True(bridge.SupportsFastReload);
         var interfaces = bridge.DiscoverInterfaces();
         Assert.NotNull(interfaces);
     }

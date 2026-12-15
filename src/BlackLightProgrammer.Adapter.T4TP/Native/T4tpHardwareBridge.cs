@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
 using BlackLightProgrammer.Core.Models;
 
 namespace BlackLightProgrammer.Adapter.T4TP.Native;
@@ -24,7 +25,12 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
     private readonly Type _driverInfoType;
     private readonly EventInfo? _progressChangedEvent;
     private readonly EventInfo? _programmingStatusChangedEvent;
+    private readonly FieldInfo? _currentOptionsField;
+    private readonly MethodInfo? _loadConfigurationMethod;
 
+    private (int InterfaceTypeValue, string InterfaceName)? _lastLoadedIfaceKey;
+    private string? _lastLoadedOsrtupSha256;
+    private object? _cachedCurrentOptions;
     private bool _disposed;
 
     public T4tpHardwareBridge(T4tpPayloadPaths paths, Action<string>? diagnosticLog = null)
@@ -42,6 +48,13 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         _driverInfoType = _apiAssembly.GetType("ProgrammingAPI.DriverInfo", throwOnError: true)!;
         _progressChangedEvent = _apiType.GetEvent("ProgressChanged", BindingFlags.Public | BindingFlags.Static);
         _programmingStatusChangedEvent = _apiType.GetEvent("ProgrammingStatusChanged", BindingFlags.Public | BindingFlags.Static);
+        _currentOptionsField = _apiType.GetField("currentOptions", BindingFlags.NonPublic | BindingFlags.Static);
+        _loadConfigurationMethod = _apiType.GetMethod(
+            "LoadConfiguration",
+            BindingFlags.NonPublic | BindingFlags.Static,
+            binder: null,
+            types: [typeof(string)],
+            modifiers: null);
 
         var versionProp = _apiType.GetProperty("Version", BindingFlags.Public | BindingFlags.Static);
         ApiVersion = versionProp?.GetValue(null) as string ?? "unknown";
@@ -49,7 +62,32 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
 
     internal AssemblyLoadContext LoadContext => _loadContext;
 
+    internal bool SupportsFastReload => _currentOptionsField is not null && _loadConfigurationMethod is not null;
+
     public string ApiVersion { get; }
+
+    public void InvalidateCachedSession()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _hwLock.Wait();
+        try
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            ClearSessionCache();
+        }
+        finally
+        {
+            _hwLock.Release();
+        }
+    }
 
     public IReadOnlyList<DevicePortInfo> DiscoverInterfaces()
     {
@@ -237,8 +275,7 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
             InvokeStatic("ConfigureFamilyProgramming", !allowFamilyProgramming);
 
             var ifaceEnum = Enum.ToObject(_interfaceTypeEnum, iface.InterfaceTypeValue);
-            var loadResult = InvokeStatic("LoadProductionFile", osrtupPath, ifaceEnum, iface.InterfaceName);
-            var loadCode = loadResult is not null ? Convert.ToInt32(loadResult) : 1;
+            var loadCode = PrepareProductionSession(osrtupPath, iface, ifaceEnum);
             if (loadCode != 0)
             {
                 return new T4tpProgramResult(
@@ -287,6 +324,10 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
                     ?? throw new InvalidOperationException("ProgramAsync task does not expose Result property.");
                 var rawEnumResult = resultProp.GetValue(taskObj);
                 var code = rawEnumResult is not null ? Convert.ToInt32(rawEnumResult) : 1;
+                if (code is >= 200 and <= 206)
+                {
+                    ClearSessionCache();
+                }
 
                 return new T4tpProgramResult(
                     code,
@@ -320,7 +361,68 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         }
 
         _disposed = true;
+        ClearSessionCache();
         _hwLock.Dispose();
+    }
+
+    private int PrepareProductionSession(string osrtupPath, T4tpResolvedInterface iface, object ifaceEnum)
+    {
+        var osrtupHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(osrtupPath)));
+        var ifaceKey = (iface.InterfaceTypeValue, iface.InterfaceName.Trim().ToUpperInvariant());
+        var sameInterface = _lastLoadedIfaceKey.HasValue && _lastLoadedIfaceKey.Value == ifaceKey;
+
+        if (sameInterface &&
+            _cachedCurrentOptions is not null &&
+            string.Equals(_lastLoadedOsrtupSha256, osrtupHash, StringComparison.Ordinal))
+        {
+            _currentOptionsField?.SetValue(null, _cachedCurrentOptions);
+            return 0;
+        }
+
+        if (sameInterface &&
+            _cachedCurrentOptions is not null &&
+            _loadConfigurationMethod is not null)
+        {
+            try
+            {
+                var configResult = _loadConfigurationMethod.Invoke(null, [osrtupPath]);
+                var configCode = configResult is not null ? Convert.ToInt32(configResult) : 1;
+                if (configCode == 0)
+                {
+                    _currentOptionsField?.SetValue(null, _cachedCurrentOptions);
+                    _lastLoadedOsrtupSha256 = osrtupHash;
+                    return 0;
+                }
+            }
+            catch (TargetInvocationException tie) when (tie.InnerException is not null)
+            {
+                _diagnosticLog?.Invoke($"LoadConfiguration fast reload fallback: {tie.InnerException.Message}");
+            }
+            catch (Exception ex)
+            {
+                _diagnosticLog?.Invoke($"LoadConfiguration fast reload fallback: {ex.Message}");
+            }
+        }
+
+        var loadResult = InvokeStatic("LoadProductionFile", osrtupPath, ifaceEnum, iface.InterfaceName);
+        var loadCode = loadResult is not null ? Convert.ToInt32(loadResult) : 1;
+        if (loadCode != 0)
+        {
+            ClearSessionCache();
+            return loadCode;
+        }
+
+        _cachedCurrentOptions = _currentOptionsField?.GetValue(null);
+        _lastLoadedIfaceKey = ifaceKey;
+        _lastLoadedOsrtupSha256 = osrtupHash;
+        return 0;
+    }
+
+    private void ClearSessionCache()
+    {
+        _lastLoadedIfaceKey = null;
+        _lastLoadedOsrtupSha256 = null;
+        _cachedCurrentOptions = null;
     }
 
     private void DisableCloudAndResultUpdates()

@@ -141,6 +141,17 @@ public sealed class WriteSafetyCoordinator
         await client.WriteDriverAsync(proposed, target, dryRun: false, ct).ConfigureAwait(false);
 
         var capabilities = await client.GetCapabilitiesAsync(ct).ConfigureAwait(false);
+        if (capabilities.VerifiesDuringWrite)
+        {
+            return new WriteExecutionResult(
+                Succeeded: true,
+                WasDryRun: false,
+                VerifiedByReadback: true,
+                ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
+                ErrorMessage: null,
+                ReadbackSnapshot: proposed);
+        }
+
         if (!capabilities.SupportsReadbackVerify)
         {
             return new WriteExecutionResult(

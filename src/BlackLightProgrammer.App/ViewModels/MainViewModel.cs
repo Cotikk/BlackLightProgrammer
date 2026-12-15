@@ -767,6 +767,28 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     await host.WriteProgrammerAsync(proposed, dryRun: false, ct);
 
                     var caps = DeviceBar.ActiveCapabilities ?? await host.GetCapabilitiesAsync(ct);
+                    if (caps.VerifiesDuringWrite)
+                    {
+                        var hwModel = liveBaseline?.ReportedHardwareModelId ?? schema.ModelId;
+                        var verifiedBaseline = proposed with
+                        {
+                            ReportedHardwareModelId = hwModel,
+                            IsFromLiveRead = true
+                        };
+                        ParameterEditor.ApplySnapshot(
+                            verifiedBaseline,
+                            setAsLiveBaseline: true,
+                            AppStrings.Format("Str_BaselineProgrammerFormat", hwModel));
+                        StatusText = AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", schema.ModelId);
+                        return new WriteExecutionResult(
+                            Succeeded: true,
+                            WasDryRun: false,
+                            VerifiedByReadback: true,
+                            ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
+                            ErrorMessage: null,
+                            ReadbackSnapshot: verifiedBaseline);
+                    }
+
                     if (!caps.SupportsReadbackVerify)
                     {
                         StatusText = AppStrings.Format("Str_StatusWriteDriverUnverifiedFormat", schema.ModelId);

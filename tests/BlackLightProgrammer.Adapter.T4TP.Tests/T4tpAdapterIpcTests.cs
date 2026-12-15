@@ -63,6 +63,7 @@ public class T4tpAdapterIpcTests
         Assert.True(caps.SupportsVendorFileExport);
         Assert.True(caps.SupportsDriverReadWrite);
         Assert.True(caps.SupportsProgrammerMemory);
+        Assert.True(caps.VerifiesDuringWrite);
         Assert.Contains(".osrtup", caps.VendorFileExtensions);
         Assert.Contains(".osrtur", caps.VendorFileExtensions);
 

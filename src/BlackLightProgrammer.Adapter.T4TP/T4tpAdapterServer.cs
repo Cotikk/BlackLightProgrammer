@@ -35,7 +35,8 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         SupportsVendorFileImport: true,
         SupportsVendorFileExport: true,
         SupportsRawCapture: true,
-        VendorFileExtensions: [".osrtup", ".osrtur"]);
+        VendorFileExtensions: [".osrtup", ".osrtur"],
+        VerifiesDuringWrite: true);
 
     private readonly JsonRpcLineChannel _channel;
     private readonly Func<T4tpPayloadPaths, Action<string>, IT4tpHardwareBridge> _bridgeFactory;
@@ -146,6 +147,8 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             // Ignore capture pump teardown exceptions.
         }
 
+        _shutdownCts.Cancel();
+
         if (_onPremEngine is not null)
         {
             try
@@ -163,7 +166,6 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         _bridge?.Dispose();
         _bridge = null;
 
-        _shutdownCts.Cancel();
         _shutdownCts.Dispose();
         _initGate.Dispose();
     }
@@ -247,6 +249,11 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             $"Connected port={_connectedPortId} transport={transport} dryRun={dryRun}");
         await FlushCapturesAsync(ct).ConfigureAwait(false);
 
+        if (!dryRun)
+        {
+            _ = PrewarmOnPremSafeAsync();
+        }
+
         return JsonRpcResponse.Success(request.Id, new { connected = true });
     }
 
@@ -258,6 +265,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         _isConnected = false;
         _connectedPortId = null;
         _connectedDryRun = false;
+        _bridge?.InvalidateCachedSession();
 
         QueueCaptureFrame(
             CaptureDirection.Info,
@@ -457,10 +465,22 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             hintEntry?.InterfaceTypeRaw,
             isOfflineProgrammerTarget);
 
-        var bridge = await EnsureBridgeAsync(ct).ConfigureAwait(false);
-        var rawBytes = await bridge.ReadbackDriverAsync(iface, ct).ConfigureAwait(false);
+        var onPremTask = StartOnPremInBackgroundAsync(ct);
+        byte[] rawBytes;
+        try
+        {
+            var bridge = await EnsureBridgeAsync(ct).ConfigureAwait(false);
+            rawBytes = await bridge.ReadbackDriverAsync(iface, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            ObserveInBackground(onPremTask);
+            throw;
+        }
+
         if (rawBytes.Length == 0)
         {
+            ObserveInBackground(onPremTask);
             throw new InvalidOperationException(
                 $"No readback payload returned from {iface.DisplayLabel}.");
         }
@@ -469,7 +489,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         try
         {
             await File.WriteAllBytesAsync(tempPath, rawBytes, ct).ConfigureAwait(false);
-            var engine = await EnsureOnPremEngineAsync(ct).ConfigureAwait(false);
+            var engine = await onPremTask.ConfigureAwait(false);
             var imported = await engine.ImportFileAsync(tempPath, ct).ConfigureAwait(false);
 
             var (resolvedEntry, parsedSchema) = await ResolveEntryFromImportedProjectAsync(imported, ct)
@@ -865,10 +885,57 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         }
 
         await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
-        _onPremEngine ??= new T4tpOnPremEngine(
-            _paths!,
-            msg => QueueCaptureFrame(CaptureDirection.Info, "OnPrem", msg));
-        return _onPremEngine;
+        await _initGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _onPremEngine ??= new T4tpOnPremEngine(
+                _paths!,
+                msg => QueueCaptureFrame(CaptureDirection.Info, "OnPrem", msg));
+            return _onPremEngine;
+        }
+        finally
+        {
+            _initGate.Release();
+        }
+    }
+
+    private async Task<T4tpOnPremEngine> StartOnPremInBackgroundAsync(CancellationToken ct)
+    {
+        var engine = await EnsureOnPremEngineAsync(ct).ConfigureAwait(false);
+        await engine.EnsureStartedAsync(ct).ConfigureAwait(false);
+        return engine;
+    }
+
+    private async Task PrewarmOnPremSafeAsync()
+    {
+        try
+        {
+            var token = _shutdownCts.Token;
+            var engine = await EnsureOnPremEngineAsync(token).ConfigureAwait(false);
+            await engine.EnsureStartedAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown during pre-warm.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Normal shutdown during pre-warm.
+        }
+        catch (Exception ex)
+        {
+            QueueCaptureFrame(CaptureDirection.Error, "OnPrem", $"Background pre-warm failed: {ex.Message}");
+        }
+    }
+
+    private static void ObserveInBackground(Task task)
+    {
+        _ = task.ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private async Task<IT4tpHardwareBridge> EnsureBridgeAsync(CancellationToken ct)
