@@ -101,6 +101,8 @@ public class MultiProgProtocolAndIniTests
         var schema = MultiProgSchemaBuilder.BuildSchema(model);
 
         var fake = new FakeEumSerialTransport("COM5", model, codec, initialCurrentPct: 67, simulateHalfDuplexEcho: true);
+        fake.Registers[MultiProgSerialProtocol.RegMinDim] = [0x00];
+        fake.Registers[MultiProgSerialProtocol.RegDimMode] = [0x41];
         var protocol = new MultiProgSerialProtocol(catalog);
         var logs = new List<(CaptureDirection Dir, string Summary)>();
 
@@ -112,6 +114,8 @@ public class MultiProgProtocolAndIniTests
         Assert.Equal(model.ModelId, readSnapshot.ModelId);
         Assert.True(readSnapshot.IsFromLiveRead);
         Assert.Equal(704, readSnapshot.Values[MultiProgSchemaBuilder.KeyOutputCurrentMa].NumberValue);
+        Assert.Equal(0, readSnapshot.Values[MultiProgSchemaBuilder.KeyMinDimLevelPct].NumberValue);
+        Assert.Equal("1-10V", readSnapshot.Values[MultiProgSchemaBuilder.KeyDimmingMode].StringValue);
         Assert.Contains(logs, l => l.Dir == CaptureDirection.Info && l.Summary.Contains("echo skipped", StringComparison.OrdinalIgnoreCase));
 
         var updatedValues = new Dictionary<string, ParameterValue>(readSnapshot.Values, StringComparer.OrdinalIgnoreCase)
@@ -130,6 +134,8 @@ public class MultiProgProtocolAndIniTests
         Assert.True(fake.Unlocked);
         Assert.True(fake.WriteMarked);
         Assert.Equal(81, fake.Registers[MultiProgSerialProtocol.RegOutputCurrentPct][0]);
+        Assert.Equal(0x00, fake.Registers[MultiProgSerialProtocol.RegMinDim][0]);
+        Assert.Equal(0x41, fake.Registers[MultiProgSerialProtocol.RegDimMode][0]);
 
         var readbackSnapshot = await protocol.ReadDriverAsync(
             fake,
@@ -141,6 +147,61 @@ public class MultiProgProtocolAndIniTests
         Assert.Empty(comparison.Mismatches);
         Assert.Single(comparison.QuantizedAdjustments);
         Assert.Equal(850, readbackSnapshot.Values[MultiProgSchemaBuilder.KeyOutputCurrentMa].NumberValue);
+    }
+
+    [Fact]
+    public async Task SerialProtocol_PrgMul2Dali2_Nfm680S270Gx_AutoFallbackReadWriteAndReadbackVerifyPass()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var catalog = MultiProgCatalogStore.LoadFromFile(paths.CatalogJsonPath);
+        var model = catalog.ByModelId["NFM-680S270Gx"];
+        var schema = MultiProgSchemaBuilder.BuildSchema(model);
+
+        var fake = new FakeDali2MultiProgTransport("COM5", initialCurrentPct: 80, eolEnabled: true);
+        var protocol = new MultiProgSerialProtocol(catalog);
+        var logs = new List<(CaptureDirection Dir, string Summary)>();
+
+        var readSnapshot = await protocol.ReadDriverAsync(
+            fake,
+            hintModelId: null,
+            (dir, _, summary, _) => logs.Add((dir, summary)));
+
+        Assert.Equal("NFM-680S270Gx", readSnapshot.ModelId);
+        Assert.True(readSnapshot.IsFromLiveRead);
+        Assert.Equal("4S", readSnapshot.Values[MultiProgSchemaBuilder.KeyCpuChip].StringValue);
+        Assert.Equal("1CF244010E01", readSnapshot.Values[MultiProgSchemaBuilder.KeyHardwareIdentityHex].StringValue);
+        Assert.Equal(2160, readSnapshot.Values[MultiProgSchemaBuilder.KeyOutputCurrentMa].NumberValue);
+        Assert.True(readSnapshot.Values[MultiProgSchemaBuilder.KeyEolEnabled].BoolValue);
+        Assert.Contains(logs, l => l.Dir == CaptureDirection.Info && l.Summary.Contains("DALI bus (0x04)", StringComparison.OrdinalIgnoreCase));
+
+        var updatedValues = new Dictionary<string, ParameterValue>(readSnapshot.Values, StringComparer.OrdinalIgnoreCase)
+        {
+            [MultiProgSchemaBuilder.KeyOutputCurrentMa] = ParameterValue.FromNumber(2000),
+            [MultiProgSchemaBuilder.KeyEolEnabled] = ParameterValue.FromBool(false)
+        };
+        var writeSnapshot = readSnapshot with { Values = updatedValues };
+
+        await protocol.WriteDriverAsync(
+            fake,
+            model,
+            schema,
+            writeSnapshot,
+            (dir, _, summary, _) => logs.Add((dir, summary)));
+
+        Assert.Equal(74, fake.ReadBankByte(MultiProgSerialProtocol.DaliBankConfig, MultiProgSerialProtocol.DaliOffsetCurrent));
+        Assert.Equal(0, fake.ReadBankByte(MultiProgSerialProtocol.DaliBankConfig, MultiProgSerialProtocol.DaliOffsetEol));
+
+        var readbackSnapshot = await protocol.ReadDriverAsync(
+            fake,
+            model.ModelId,
+            logFrame: null);
+
+        var coordinator = new WriteSafetyCoordinator();
+        var comparison = coordinator.CompareReadback(schema, writeSnapshot, readbackSnapshot);
+        Assert.Empty(comparison.Mismatches);
+        Assert.Single(comparison.QuantizedAdjustments);
+        Assert.Equal(1998, readbackSnapshot.Values[MultiProgSchemaBuilder.KeyOutputCurrentMa].NumberValue);
+        Assert.False(readbackSnapshot.Values[MultiProgSchemaBuilder.KeyEolEnabled].BoolValue);
     }
 
     [Fact]
@@ -329,6 +390,197 @@ public class MultiProgProtocolAndIniTests
             }
 
             var frame = MultiProgSerialProtocol.BuildWriteFrame(respCmd, addrLo, respPayload);
+            foreach (var b in frame)
+            {
+                _rxQueue.Enqueue(b);
+            }
+        }
+
+        public void Dispose() => IsOpen = false;
+    }
+
+    private sealed class FakeDali2MultiProgTransport : IMultiProgTransport
+    {
+        private readonly Queue<byte> _rxQueue = new();
+        private readonly Dictionary<byte, Dictionary<byte, byte>> _banks = new();
+        private readonly Dictionary<byte, byte> _dali1Regs = new();
+        private byte _activeBus;
+        private byte _dtr0;
+        private byte _dtr1;
+        private int _enableWriteCount;
+        private bool _bankUnlocked;
+
+        public FakeDali2MultiProgTransport(string portName, byte initialCurrentPct, bool eolEnabled)
+        {
+            PortName = portName;
+
+            _dali1Regs[0x12] = (byte)'4';
+            _dali1Regs[0x13] = (byte)'S';
+
+            _banks[MultiProgSerialProtocol.DaliBankIdentity] = new Dictionary<byte, byte>
+            {
+                [0x0E] = 0x1C,
+                [0x0F] = 0xF2,
+                [0x10] = 0x44,
+                [0x11] = 0x01,
+                [0x12] = 0x0E,
+                [0x14] = 0x01
+            };
+
+            _banks[MultiProgSerialProtocol.DaliBankConfig] = new Dictionary<byte, byte>
+            {
+                [MultiProgSerialProtocol.DaliOffsetCurrent] = initialCurrentPct,
+                [MultiProgSerialProtocol.DaliOffsetEol] = eolEnabled ? (byte)1 : (byte)0
+            };
+        }
+
+        public bool IsOpen { get; private set; }
+
+        public string PortName { get; }
+
+        public byte ReadBankByte(byte bank, byte offset) =>
+            _banks.TryGetValue(bank, out var map) && map.TryGetValue(offset, out var val) ? val : (byte)0;
+
+        public void Open() => IsOpen = true;
+
+        public void DiscardInBuffer() => _rxQueue.Clear();
+
+        public int ReadByteWithTimeout(int timeoutMs)
+        {
+            if (_rxQueue.Count == 0)
+            {
+                throw new TimeoutException("No simulated DALI bytes available.");
+            }
+
+            return _rxQueue.Dequeue();
+        }
+
+        public void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (buffer.Length < 7 || buffer[0] != MultiProgSerialProtocol.FrameStart)
+            {
+                return;
+            }
+
+            var cmd = buffer[1];
+            var addrLo = buffer[2];
+            var len = buffer[3];
+            var data = buffer.Slice(4, len);
+
+            if (cmd == MultiProgSerialProtocol.CmdVersionProbe && addrLo == 0 && len == 1 && data[0] == 0x01)
+            {
+                return;
+            }
+
+            if (cmd == MultiProgSerialProtocol.CmdSelectInterface && addrLo == 0 && len == 1 && data[0] == 0x02)
+            {
+                _activeBus = 0;
+                return;
+            }
+
+            if (cmd == MultiProgSerialProtocol.CmdVersionProbe)
+            {
+                EnqueueFrame(cmd, addrLo, [0xA0]);
+                return;
+            }
+
+            if (cmd == MultiProgSerialProtocol.CmdSelectInterface)
+            {
+                _activeBus = data[0];
+                EnqueueFrame(0x22, 0x00, [0x55]);
+                return;
+            }
+
+            if (_activeBus == MultiProgSerialProtocol.Interface1To10V)
+            {
+                // Reproduce 680w_log_fail.log: 1-10V bus echoes TX frame, then no driver replies.
+                foreach (var b in buffer)
+                {
+                    _rxQueue.Enqueue(b);
+                }
+
+                return;
+            }
+
+            if (_activeBus != MultiProgSerialProtocol.InterfaceDali)
+            {
+                return;
+            }
+
+            if (len < 2)
+            {
+                return;
+            }
+
+            var hi = data[0];
+            var lo = data[1];
+
+            // Echo TX frame on half-duplex DALI bus.
+            foreach (var b in buffer)
+            {
+                _rxQueue.Enqueue(b);
+            }
+
+            if (cmd == MultiProgSerialProtocol.CmdWriteLow)
+            {
+                if (hi == 0xC3)
+                {
+                    _dtr1 = lo;
+                    _bankUnlocked = false;
+                }
+                else if (hi == 0xA3)
+                {
+                    _dtr0 = lo;
+                }
+                else if (hi == 0xFF && lo == 0x81)
+                {
+                    _enableWriteCount++;
+                }
+                else if (hi == 0xFF && lo == 0x23)
+                {
+                    _enableWriteCount = 0;
+                    _bankUnlocked = false;
+                }
+
+                return;
+            }
+
+            if (cmd == MultiProgSerialProtocol.CmdReadLow)
+            {
+                byte reply = 0x00;
+                if (hi == 0xFF && lo == 0x9D)
+                {
+                    reply = _dali1Regs.TryGetValue(_dtr1, out var v) ? v : (byte)0;
+                }
+                else if (hi == 0xFF && lo == 0xC5)
+                {
+                    reply = ReadBankByte(_dtr1, _dtr0);
+                    _dtr0 = unchecked((byte)(_dtr0 + 1));
+                }
+                else if (hi == 0xC7)
+                {
+                    if (_dtr1 == MultiProgSerialProtocol.DaliBankConfig && _enableWriteCount >= 2)
+                    {
+                        if (_dtr0 == 0x02 && lo == 0x88)
+                        {
+                            _bankUnlocked = true;
+                            reply = 0x88;
+                        }
+                        else if (_bankUnlocked)
+                        {
+                            _banks[MultiProgSerialProtocol.DaliBankConfig][_dtr0] = lo;
+                            reply = lo;
+                        }
+                    }
+                }
+
+                EnqueueFrame(0x36, 0x00, [reply]);
+            }
+        }
+
+        private void EnqueueFrame(byte cmd, byte addrLo, byte[] payload)
+        {
+            var frame = MultiProgSerialProtocol.BuildWriteFrame(cmd, addrLo, payload);
             foreach (var b in frame)
             {
                 _rxQueue.Enqueue(b);

@@ -100,7 +100,10 @@ public sealed class MultiProgRegisterCodec
         return 1;
     }
 
-    public static string DecodeDimmingMode(byte rawValue) => rawValue switch
+    public static byte EncodeDimmingModePreservingUpperBits(string modeLabel, byte existingRaw) =>
+        (byte)((existingRaw & 0xF0) | (EncodeDimmingMode(modeLabel) & 0x0F));
+
+    public static string DecodeDimmingMode(byte rawValue) => (rawValue & 0x0F) switch
     {
         0 => "0-10V",
         1 => "1-10V",

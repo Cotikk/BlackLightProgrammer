@@ -29,7 +29,8 @@ public sealed record MultiProgCatalogModel(
     bool NfcInterfaceEnabled,
     bool OfflineEnabled,
     IReadOnlyList<string> SupportFeatures,
-    IReadOnlyList<string> NoSupportFeatures)
+    IReadOnlyList<string> NoSupportFeatures,
+    bool PrgDaliInterfaceEnabled = false)
 {
     public bool SupportsFeature(string featureName)
     {
@@ -156,7 +157,8 @@ public sealed class MultiProgCatalogStore
                     NfcInterfaceEnabled: r.NfcInterfaceEnabled,
                     OfflineEnabled: r.OfflineEnabled,
                     SupportFeatures: r.SupportFeatures?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? Array.Empty<string>(),
-                    NoSupportFeatures: r.NoSupportFeatures?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? Array.Empty<string>()));
+                    NoSupportFeatures: r.NoSupportFeatures?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? Array.Empty<string>(),
+                    PrgDaliInterfaceEnabled: r.PrgDaliInterfaceEnabled));
             }
         }
 
@@ -186,23 +188,172 @@ public sealed class MultiProgCatalogStore
 
     public MultiProgCatalogModel? ResolveByIdentityHex(string identityHex, string? hintModelId = null)
     {
+        if (string.IsNullOrWhiteSpace(identityHex))
+        {
+            return !string.IsNullOrWhiteSpace(hintModelId) && ByModelId.TryGetValue(hintModelId.Trim(), out var hintedOnly)
+                ? hintedOnly
+                : null;
+        }
+
+        try
+        {
+            var bytes = Convert.FromHexString(identityHex.Trim());
+            return ResolveByIdentityBytes(bytes, hintModelId, preferDali: false);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    public MultiProgCatalogModel? ResolveByIdentityBytes(
+        ReadOnlySpan<byte> identityBytes,
+        string? hintModelId = null,
+        bool preferDali = false)
+    {
         if (!string.IsNullOrWhiteSpace(hintModelId) && ByModelId.TryGetValue(hintModelId.Trim(), out var hinted))
         {
-            if (string.IsNullOrWhiteSpace(identityHex) ||
-                string.Equals(hinted.IdentityHex, identityHex.Trim(), StringComparison.OrdinalIgnoreCase))
+            if (identityBytes.IsEmpty || MatchesHardwareIdentity(hinted, identityBytes))
             {
                 return hinted;
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(identityHex) &&
-            ByIdentityHex.TryGetValue(identityHex.Trim().ToUpperInvariant(), out var candidates) &&
-            candidates.Count > 0)
+        var hex = identityBytes.IsEmpty ? string.Empty : Convert.ToHexString(identityBytes).ToUpperInvariant();
+        if (!string.IsNullOrEmpty(hex) &&
+            ByIdentityHex.TryGetValue(hex, out var exactCandidates) &&
+            exactCandidates.Count > 0)
         {
-            return candidates[0];
+            return OrderCandidates(exactCandidates, preferDali, identityBytes.Length >= 6).First();
         }
 
-        return null;
+        if (identityBytes.Length < 5)
+        {
+            return null;
+        }
+
+        var decoded = DecodeHardwareIdentity(identityBytes);
+        var hasExtendedFlag = (identityBytes[1] & 0xF0) == 0xF0;
+        var hasSixByteSeries = identityBytes.Length >= 6;
+        var fuzzyMatches = Models
+            .Where(m => MatchesDecodedIdentity(m, decoded, hasExtendedFlag, hasSixByteSeries))
+            .ToArray();
+
+        return fuzzyMatches.Length > 0
+            ? OrderCandidates(fuzzyMatches, preferDali, hasSixByteSeries).First()
+            : null;
+    }
+
+    public static bool MatchesHardwareIdentity(MultiProgCatalogModel model, ReadOnlySpan<byte> identityBytes)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (identityBytes.IsEmpty)
+        {
+            return false;
+        }
+
+        var hex = Convert.ToHexString(identityBytes).ToUpperInvariant();
+        if (!string.IsNullOrWhiteSpace(model.IdentityHex) &&
+            string.Equals(model.IdentityHex, hex, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (identityBytes.Length < 5)
+        {
+            return false;
+        }
+
+        var decoded = DecodeHardwareIdentity(identityBytes);
+        var hasExtendedFlag = (identityBytes[1] & 0xF0) == 0xF0;
+        return MatchesDecodedIdentity(model, decoded, hasExtendedFlag, hasSixByteSeries: identityBytes.Length >= 6);
+    }
+
+    public static (byte ModeFlag, byte SeriesFlag, int PowerW, int ModeValue) DecodeHardwareIdentity(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 5)
+        {
+            throw new ArgumentException("Hardware identity must contain at least 5 bytes.", nameof(bytes));
+        }
+
+        var modeFlag = bytes[0];
+        byte seriesFlag;
+        int powerW;
+
+        if ((bytes[1] & 0xF0) == 0xF0)
+        {
+            seriesFlag = bytes.Length > 5 ? bytes[5] : (byte)(bytes[1] & 0xF8);
+            var mantissa = ((bytes[1] & 0x01) * 256) + bytes[2];
+            var exponent = (bytes[1] & 0x06) >> 1;
+            powerW = (int)Math.Round(mantissa * Math.Pow(10, exponent));
+        }
+        else
+        {
+            seriesFlag = (byte)(bytes[1] & 0xF8);
+            powerW = ((bytes[1] & 0x07) * 256) + bytes[2];
+        }
+
+        if (modeFlag == 0xFF && seriesFlag == 0 && powerW == 60)
+        {
+            seriesFlag = 0x60;
+            modeFlag = 0x04;
+        }
+        else if (modeFlag == 0xFF)
+        {
+            modeFlag = 0x00;
+        }
+
+        var modeValue = (bytes[3] * 256) + bytes[4];
+        return (modeFlag, seriesFlag, powerW, modeValue);
+    }
+
+    private static bool MatchesDecodedIdentity(
+        MultiProgCatalogModel model,
+        (byte ModeFlag, byte SeriesFlag, int PowerW, int ModeValue) decoded,
+        bool hasExtendedFlag,
+        bool hasSixByteSeries)
+    {
+        if (model.PowerW != decoded.PowerW || model.LedModeValue != decoded.ModeValue)
+        {
+            return false;
+        }
+
+        if (!TryParseHexByte(model.LedModeFlag, out var expectedModeFlag) || expectedModeFlag != decoded.ModeFlag)
+        {
+            return false;
+        }
+
+        if (hasExtendedFlag && !hasSixByteSeries)
+        {
+            return true;
+        }
+
+        return TryParseHexByte(model.LedSeriesFlag, out var expectedSeriesFlag) &&
+               expectedSeriesFlag == decoded.SeriesFlag;
+    }
+
+    private static IEnumerable<MultiProgCatalogModel> OrderCandidates(
+        IEnumerable<MultiProgCatalogModel> candidates,
+        bool preferDali,
+        bool preferIntelligent)
+    {
+        return candidates
+            .OrderByDescending(m => preferDali ? m.PrgDaliInterfaceEnabled : m.PrgInterfaceEnabled)
+            .ThenByDescending(m => preferIntelligent
+                ? string.Equals(m.Family, "IntelligentDriver", StringComparison.OrdinalIgnoreCase)
+                : string.Equals(m.Family, "ConstantPower", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(m => m.ModelId, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static bool TryParseHexByte(string? hex, out byte value)
+    {
+        value = 0;
+        if (string.IsNullOrWhiteSpace(hex))
+        {
+            return false;
+        }
+
+        return byte.TryParse(hex.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
     }
 
     public static DriverModelSummary ToModelSummary(MultiProgCatalogModel model)
@@ -255,6 +406,7 @@ public sealed class MultiProgCatalogStore
         public string? CpuChip { get; set; }
         public bool IsDimEnabled { get; set; }
         public bool PrgInterfaceEnabled { get; set; }
+        public bool PrgDaliInterfaceEnabled { get; set; }
         public bool NfcInterfaceEnabled { get; set; }
         public bool OfflineEnabled { get; set; }
         [JsonPropertyName("SupportFeatures")]

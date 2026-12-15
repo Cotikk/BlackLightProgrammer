@@ -119,12 +119,15 @@ public static class MultiProgSchemaBuilder
                 ratedPowerW)
         };
 
-        if (model.IsDimEnabled ||
-            model.SupportsFeature("OneTenDim") ||
-            model.SupportsFeature("TenDimming") ||
-            model.SupportsFeature("PWMDimming") ||
-            model.SupportsFeature("Timer") ||
-            model.SupportsFeature("MinDimValue"))
+        var isConstantPower = string.Equals(model.Family, "ConstantPower", StringComparison.OrdinalIgnoreCase);
+
+        if (isConstantPower &&
+            (model.IsDimEnabled ||
+             model.SupportsFeature("OneTenDim") ||
+             model.SupportsFeature("TenDimming") ||
+             model.SupportsFeature("PWMDimming") ||
+             model.SupportsFeature("Timer") ||
+             model.SupportsFeature("MinDimValue")))
         {
             parameters.Add(new ParameterDescriptor(
                 Key: KeyDimmingMode,
@@ -144,7 +147,7 @@ public static class MultiProgSchemaBuilder
                 "Min Dimming Level",
                 "Dimming",
                 "%",
-                min: 1.0,
+                min: 0.0,
                 max: 100.0,
                 step: 1.0,
                 readOnly: false,
@@ -181,7 +184,7 @@ public static class MultiProgSchemaBuilder
             }
         }
 
-        if (model.SupportsFeature("IntTrigger"))
+        if (isConstantPower && model.SupportsFeature("IntTrigger"))
         {
             parameters.Add(NumericParam(
                 KeyOtpIntTriggerC,

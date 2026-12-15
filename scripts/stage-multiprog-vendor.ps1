@@ -183,9 +183,25 @@ $connType = $sqliteAsm.GetType('System.Data.SQLite.SQLiteConnection')
 function Read-SafeDouble {
     param([object]$Raw, [double]$Fallback = 0.0)
     if ($null -eq $Raw -or $Raw -is [DBNull]) { return $Fallback }
+    if ($Raw -is [double] -or $Raw -is [float] -or $Raw -is [decimal] -or
+        $Raw -is [byte] -or $Raw -is [int16] -or $Raw -is [int32] -or $Raw -is [int64]) {
+        $num = [Convert]::ToDouble($Raw, $inv)
+        if (-not [double]::IsNaN($num) -and -not [double]::IsInfinity($num)) {
+            return $num
+        }
+        return $Fallback
+    }
     $s = ($Raw.ToString()).Trim()
     if ([string]::IsNullOrWhiteSpace($s)) { return $Fallback }
-    $first = ($s -split '[;,]')[0].Trim()
+    $first = ($s -split ';')[0].Trim()
+    if ($first -match ',' -and $first -notmatch '\.') {
+        $commaParts = $first -split ','
+        if ($commaParts.Count -eq 2 -and $commaParts[1].Length -le 4) {
+            $first = "$($commaParts[0]).$($commaParts[1])"
+        } else {
+            $first = $commaParts[0].Trim()
+        }
+    }
     $val = 0.0
     if ([double]::TryParse($first, [System.Globalization.NumberStyles]::Float, $inv, [ref]$val) -and -not [double]::IsNaN($val) -and -not [double]::IsInfinity($val)) {
         return $val
@@ -210,11 +226,50 @@ function Compute-IdentityHex {
         if ($mf.Length -gt 2) { $mf = $mf.Substring(0, 2) }
         $sf = if ([string]::IsNullOrWhiteSpace($SeriesFlag)) { '00' } else { $SeriesFlag.Trim() }
         $sfInt = [Convert]::ToInt32($sf, 16)
+        $valHex = [Convert]::ToString([Math]::Max(0, $ModeVal), 16).PadLeft(4, '0').ToUpperInvariant()
+        if ($valHex.Length -gt 4) { $valHex = $valHex.Substring($valHex.Length - 4, 4) }
+
+        if ((($sfInt -band 0x07) -ne 0) -or $PowerW -gt 2047) {
+            $chosenExp = -1
+            $chosenMant = 0
+            $pow10 = 1
+            for ($e = 0; $e -le 3; $e++) {
+                if ($PowerW -eq 0) {
+                    $chosenExp = 0; $chosenMant = 0; break
+                }
+                if (($PowerW % $pow10) -eq 0) {
+                    $m = [int]($PowerW / $pow10)
+                    if ($m -le 511) {
+                        $chosenExp = $e
+                        $chosenMant = $m
+                        break
+                    }
+                }
+                $pow10 *= 10
+            }
+            if ($chosenExp -lt 0) {
+                $pow10 = 10
+                for ($e = 1; $e -le 3; $e++) {
+                    $m = [int][Math]::Round($PowerW / $pow10)
+                    if ($m -le 511) {
+                        $chosenExp = $e
+                        $chosenMant = $m
+                        break
+                    }
+                    $pow10 *= 10
+                }
+            }
+            if ($chosenExp -ge 0) {
+                $b1 = 0xF0 -bor (($chosenExp -band 0x03) -shl 1) -bor (($chosenMant -shr 8) -band 0x01)
+                $b2 = $chosenMant -band 0xFF
+                $sfHex = ($sfInt -band 0xFF).ToString('X2')
+                return ($mf + $b1.ToString('X2') + $b2.ToString('X2') + $valHex + $sfHex).ToUpperInvariant()
+            }
+        }
+
         $powHex = [Convert]::ToString([Math]::Max(0, $PowerW), 16).PadLeft(3, '0').ToUpperInvariant()
         if ($powHex.Length -gt 3) { $powHex = $powHex.Substring($powHex.Length - 3, 3) }
         $b1 = $sfInt + [Convert]::ToInt32($powHex.Substring(0, 1), 16)
-        $valHex = [Convert]::ToString([Math]::Max(0, $ModeVal), 16).PadLeft(4, '0').ToUpperInvariant()
-        if ($valHex.Length -gt 4) { $valHex = $valHex.Substring($valHex.Length - 4, 4) }
         return ($mf + $b1.ToString('X2') + $powHex.Substring(1, 2) + $valHex).ToUpperInvariant()
     } catch {
         return ''
@@ -251,7 +306,8 @@ SELECT
     d.NfcInterfaceEn,
     d.OffLineEn,
     COALESCE(f.LEDSupportFun, '') AS SupportFun,
-    COALESCE(f.LEDNOSupportFun, '') AS NoSupportFun
+    COALESCE(f.LEDNOSupportFun, '') AS NoSupportFun,
+    0 AS PrgDaliInterfaceEn
 FROM LEDModel m
 INNER JOIN LEDDriver d ON d.LEDDriver = m.LEDDriver
 LEFT JOIN LEDFun f ON f.LEDNAME = m.LEDDriver
@@ -284,12 +340,50 @@ SELECT
     d.NfcInterfaceEn,
     d.OffLineEn,
     COALESCE(f.LEDFunction, '') AS SupportFun,
-    '' AS NoSupportFun
+    '' AS NoSupportFun,
+    1 AS PrgDaliInterfaceEn
 FROM LEDModel m
 INNER JOIN LEDDriver d ON d.LEDDriver = m.LEDDriver
 LEFT JOIN LEDFun f ON f.LEDDriver = m.LEDDriver
 WHERE m.IsEnable = '1' AND d.IsEnable = '1'
 ORDER BY m.LEDDriver, m.LEDModel
+"@
+        LoadTemp = $false
+    },
+    @{
+        Family = 'IntelligentDriver'
+        RelPath = 'ProductName\Intelligent Driver\NxMConfig.db'
+        Sql = @"
+SELECT
+    m.SUFFIX_NAME AS ModelName,
+    m.SERIESNAME AS SeriesName,
+    m.MAXCURRENT AS MaxCurrent,
+    m.DEFAULTCUR AS DefaultCurrent,
+    m.MAXVOLTAGE AS MaxVoltage,
+    m.CURRENT_VALUE AS ModelValRaw,
+    d.DEVPOWER AS LEDPower,
+    d.SUFFIX_IDENTIFY AS ModeFlagRaw,
+    d.SERIESFLAG AS LEDSeriesFlag,
+    m.SMALLPCT AS SmallPer,
+    m.LARGEPCT AS LargePer,
+    m.DROPPCT AS DropPer,
+    m.OFFSETPCT AS OffsetPer,
+    d.CPUCHIP AS CPUchip,
+    1 AS DimEnRaw,
+    COALESCE(il.PRGINTERFACE, 0) AS PrgInterfaceEn,
+    COALESCE(il.PRGDALIINTERFACE, 0) AS PrgDaliInterfaceEn,
+    COALESCE(il.NFCINTERFACE, 0) AS NfcInterfaceEn,
+    COALESCE(d.ISOFFLINE, 0) AS OffLineEn,
+    COALESCE(f.SUPPORTFUN, '') || ';' || COALESCE(df.SUPPORTFUN, '') AS SupportFun,
+    COALESCE(f.NOSUPPORTFUN, '') || ';' || COALESCE(df.NOSUPPORTFUN, '') AS NoSupportFun
+FROM InventModel m
+INNER JOIN InventDriver d ON d.SERIESNAME = m.SERIESNAME
+LEFT JOIN INTERFACELINK il ON il.CFGINDEX = d.INTERFACECFG
+LEFT JOIN LEDFun f ON f.SERIESNAME = m.SERIESNAME
+LEFT JOIN DALILedFun df ON df.SERIESNAME = m.SERIESNAME
+WHERE CAST(m.ENABLE AS TEXT) IN ('1', 'True', 'true')
+  AND CAST(d.ENABLE AS TEXT) IN ('1', 'True', 'true')
+ORDER BY m.SERIESNAME, m.SUFFIX_NAME
 "@
         LoadTemp = $false
     }
@@ -375,6 +469,7 @@ foreach ($cfg in $dbConfigs) {
                 CpuChip = $rd['CPUchip'].ToString().Trim()
                 IsDimEnabled = Read-SafeBool $rd['DimEnRaw'] $true
                 PrgInterfaceEnabled = Read-SafeBool $rd['PrgInterfaceEn'] $true
+                PrgDaliInterfaceEnabled = Read-SafeBool $rd['PrgDaliInterfaceEn'] ($cfg.Family -eq 'DaliConstantPower')
                 NfcInterfaceEnabled = Read-SafeBool $rd['NfcInterfaceEn'] $false
                 OfflineEnabled = Read-SafeBool $rd['OffLineEn'] $false
                 SupportFeatures = $supList
@@ -389,7 +484,7 @@ foreach ($cfg in $dbConfigs) {
 
 $payload = [PSCustomObject]@{
     SchemaVersion = 1
-    Families = @('ConstantPower', 'DaliConstantPower')
+    Families = @('ConstantPower', 'DaliConstantPower', 'IntelligentDriver')
     ModelCount = $models.Count
     Models = $models
     IntTempTable = $intTempList

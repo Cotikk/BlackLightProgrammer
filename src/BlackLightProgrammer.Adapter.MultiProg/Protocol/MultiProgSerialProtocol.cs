@@ -22,6 +22,18 @@ public sealed class MultiProgSerialProtocol
     public const byte CmdWriteLow = 0x37;
     public const byte CmdWriteHigh = 0x57;
 
+    public const byte Interface1To10V = 0x03;
+    public const byte InterfaceDali = 0x04;
+    public const byte DaliBroadcastAddr = 0xFF;
+    public const byte DaliBankIdentity = 0x50;
+    public const byte DaliBankConfig = 0x33;
+    public const byte DaliOffsetCurrent = 0x03;
+    public const byte DaliOffsetEol = 0x0A;
+
+    public const ushort RegOutputCurrent4S = 0x0200;
+    public const ushort RegOutputCurrent5S = 0x0500;
+    public const ushort RegOutputCurrent6S = 0x0400;
+
     public const ushort RegUnlock = 0x0000;
     public const ushort RegIdentity = 0x000B;
     public const ushort RegChipMarker = 0x0010;
@@ -149,133 +161,51 @@ public sealed class MultiProgSerialProtocol
         var hadError = false;
         try
         {
-            await OpenOnlineSessionAsync(transport, logFrame, ct).ConfigureAwait(false);
+            var hintModel = !string.IsNullOrWhiteSpace(hintModelId) &&
+                            _catalog.ByModelId.TryGetValue(hintModelId.Trim(), out var resolvedHint)
+                ? resolvedHint
+                : null;
+            var preferDaliFirst = hintModel is not null &&
+                                  hintModel.PrgDaliInterfaceEnabled &&
+                                  !hintModel.PrgInterfaceEnabled;
 
-            var chipMarker = await ReadRegisterAsync(transport, RegChipMarker, 1, logFrame, ct).ConfigureAwait(false);
-            if (chipMarker.Length == 0 || (chipMarker[0] != 0xB9 && chipMarker[0] != 0x72))
+            var initialInterface = preferDaliFirst ? InterfaceDali : Interface1To10V;
+            var prgVersion = await OpenOnlineSessionAsync(transport, initialInterface, logFrame, ct).ConfigureAwait(false);
+
+            if (preferDaliFirst)
             {
-                var got = chipMarker.Length > 0 ? $"0x{chipMarker[0]:X2}" : "<empty>";
-                throw new InvalidOperationException($"Unexpected driver chip marker {got} (expected 0xB9 or 0x72).");
-            }
-
-            var cpuBytes = await ReadRegisterAsync(transport, RegCpuChip, 2, logFrame, ct).ConfigureAwait(false);
-            var cpuChip = DecodeCpuChip(cpuBytes);
-
-            var identityBytes = await ReadRegisterAsync(transport, RegIdentity, 5, logFrame, ct).ConfigureAwait(false);
-            var identityHex = Convert.ToHexString(identityBytes).ToUpperInvariant();
-            if (identityBytes.Length >= 2 && (identityBytes[1] & 0xF0) == 0xF0)
-            {
-                _ = await ReadRegisterAsync(transport, RegIdentityExt, 1, logFrame, ct).ConfigureAwait(false);
-            }
-
-            var catalogModel = _catalog.ResolveByIdentityHex(identityHex, hintModelId);
-            if (catalogModel is null && !string.IsNullOrWhiteSpace(hintModelId))
-            {
-                _catalog.ByModelId.TryGetValue(hintModelId.Trim(), out catalogModel);
-            }
-
-            if (catalogModel is null)
-            {
-                throw new InvalidOperationException(
-                    $"Unrecognized Inventronics driver hardware identity '{identityHex}' (CPU='{cpuChip}').");
-            }
-
-            var schema = MultiProgSchemaBuilder.BuildSchema(catalogModel);
-            var values = schema.Parameters.ToDictionary(
-                p => p.Key,
-                p => p.DefaultValue,
-                StringComparer.OrdinalIgnoreCase);
-
-            values[MultiProgSchemaBuilder.KeyHardwareIdentityHex] = ParameterValue.FromReadOnly(identityHex);
-            if (!string.IsNullOrWhiteSpace(cpuChip))
-            {
-                values[MultiProgSchemaBuilder.KeyCpuChip] = ParameterValue.FromReadOnly(cpuChip);
-            }
-
-            var curRaw = await ReadRegisterAsync(transport, RegOutputCurrentPct, 1, logFrame, ct).ConfigureAwait(false);
-            if (curRaw.Length >= 1)
-            {
-                var currentMa = MultiProgRegisterCodec.DecodeCurrentMa(catalogModel, curRaw[0]);
-                values[MultiProgSchemaBuilder.KeyOutputCurrentMa] = ParameterValue.FromNumber(currentMa);
-                if (catalogModel.PowerW > 0 && currentMa > 0)
+                try
                 {
-                    var minV = values.TryGetValue("output_voltage_min_v", out var minVVal) && minVVal.NumberValue.HasValue
-                        ? minVVal.NumberValue.Value
-                        : 10.0;
-                    var maxV = catalogModel.MaxVoltageV > 0 ? catalogModel.MaxVoltageV : 100.0;
-                    var estV = Math.Clamp(Math.Round(catalogModel.PowerW / (currentMa / 1000.0), 1), minV, maxV);
-                    values[MultiProgSchemaBuilder.KeyOutputVoltageV] = ParameterValue.FromNumber(estV);
+                    return await ReadDriverDaliAsync(transport, hintModelId, logFrame, ct).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    logFrame?.Invoke(
+                        CaptureDirection.Info,
+                        transport.PortName,
+                        "DALI (0x04) timed out; switching PRG-MUL2 to 1-10V bus (0x03).",
+                        null);
+                    await SwitchInterfaceAsync(transport, Interface1To10V, prgVersion, logFrame, ct).ConfigureAwait(false);
+                    var probe1To10 = await ProbeIdentity1To10VAsync(transport, logFrame, ct, probeTimeoutMs: 1500).ConfigureAwait(false);
+                    return await ReadDriver1To10VAsync(transport, hintModelId, probe1To10, logFrame, ct).ConfigureAwait(false);
                 }
             }
 
-            if (values.ContainsKey(MultiProgSchemaBuilder.KeyMinDimLevelPct))
+            try
             {
-                var minDimRaw = await ReadRegisterAsync(transport, RegMinDim, 1, logFrame, ct).ConfigureAwait(false);
-                if (minDimRaw.Length >= 1)
-                {
-                    values[MultiProgSchemaBuilder.KeyMinDimLevelPct] =
-                        ParameterValue.FromNumber(Math.Clamp((int)minDimRaw[0], 1, 100));
-                }
+                var probe1To10 = await ProbeIdentity1To10VAsync(transport, logFrame, ct, probeTimeoutMs: 1200).ConfigureAwait(false);
+                return await ReadDriver1To10VAsync(transport, hintModelId, probe1To10, logFrame, ct).ConfigureAwait(false);
             }
-
-            if (values.ContainsKey(MultiProgSchemaBuilder.KeyDimmingMode))
+            catch (TimeoutException)
             {
-                var dimModeRaw = await ReadRegisterAsync(transport, RegDimMode, 1, logFrame, ct).ConfigureAwait(false);
-                if (dimModeRaw.Length >= 1)
-                {
-                    values[MultiProgSchemaBuilder.KeyDimmingMode] =
-                        ParameterValue.FromEnum(MultiProgRegisterCodec.DecodeDimmingMode(dimModeRaw[0]));
-                }
+                logFrame?.Invoke(
+                    CaptureDirection.Info,
+                    transport.PortName,
+                    "1-10V (0x03) timed out; switching PRG-MUL2 to DALI bus (0x04).",
+                    null);
+                await SwitchInterfaceAsync(transport, InterfaceDali, prgVersion, logFrame, ct).ConfigureAwait(false);
+                return await ReadDriverDaliAsync(transport, hintModelId, logFrame, ct).ConfigureAwait(false);
             }
-
-            if (values.ContainsKey(MultiProgSchemaBuilder.KeyDimmingLogic))
-            {
-                var dimLogicRaw = await ReadRegisterAsync(transport, RegDimLogic, 1, logFrame, ct).ConfigureAwait(false);
-                if (dimLogicRaw.Length >= 1)
-                {
-                    values[MultiProgSchemaBuilder.KeyDimmingLogic] =
-                        ParameterValue.FromEnum(MultiProgRegisterCodec.DecodeDimmingLogic(dimLogicRaw[0]));
-                }
-            }
-
-            if (values.ContainsKey(MultiProgSchemaBuilder.KeyFadeTimeS))
-            {
-                var fadeRaw = await ReadRegisterAsync(transport, RegFadeTime, 1, logFrame, ct).ConfigureAwait(false);
-                if (fadeRaw.Length >= 1)
-                {
-                    values[MultiProgSchemaBuilder.KeyFadeTimeS] = ParameterValue.FromNumber(fadeRaw[0]);
-                }
-            }
-
-            if (values.ContainsKey(MultiProgSchemaBuilder.KeyEolEnabled))
-            {
-                var eolRaw = await ReadRegisterAsync(transport, RegEol, 1, logFrame, ct).ConfigureAwait(false);
-                if (eolRaw.Length >= 1)
-                {
-                    values[MultiProgSchemaBuilder.KeyEolEnabled] = ParameterValue.FromBool(eolRaw[0] != 0);
-                }
-            }
-
-            if (values.ContainsKey(MultiProgSchemaBuilder.KeyOtpIntTriggerC))
-            {
-                var otpRaw = await ReadRegisterAsync(transport, RegIntOtp, 3, logFrame, ct).ConfigureAwait(false);
-                if (otpRaw.Length >= 3)
-                {
-                    values[MultiProgSchemaBuilder.KeyOtpIntTriggerC] =
-                        ParameterValue.FromNumber(Math.Clamp(_codec.DecodeAdToTemperature(otpRaw[0]), 60.0, 120.0));
-                    values[MultiProgSchemaBuilder.KeyOtpIntRecoveryC] =
-                        ParameterValue.FromNumber(Math.Clamp(_codec.DecodeAdToTemperature(otpRaw[1]), 40.0, 110.0));
-                    values[MultiProgSchemaBuilder.KeyOtpIntDeratedPct] =
-                        ParameterValue.FromNumber(Math.Clamp((int)otpRaw[2], 10, 100));
-                }
-            }
-
-            return new DriverSnapshot(
-                BrandId: "multiprog",
-                ModelId: catalogModel.ModelId,
-                ReportedHardwareModelId: catalogModel.ModelId,
-                Values: values,
-                IsFromLiveRead: true);
         }
         catch
         {
@@ -285,6 +215,262 @@ public sealed class MultiProgSerialProtocol
         finally
         {
             await CloseOnlineSessionBestEffortAsync(transport, hadError, logFrame).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<byte[]> ProbeIdentity1To10VAsync(
+        IMultiProgTransport transport,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct,
+        int probeTimeoutMs)
+    {
+        var identityBytes = await ReadRegisterAsync(
+            transport,
+            RegIdentity,
+            5,
+            logFrame,
+            ct,
+            timeoutMs: probeTimeoutMs).ConfigureAwait(false);
+
+        if (identityBytes.Length >= 2 && (identityBytes[1] & 0xF0) == 0xF0)
+        {
+            var ext = await ReadRegisterAsync(transport, RegIdentityExt, 1, logFrame, ct).ConfigureAwait(false);
+            if (ext.Length >= 1)
+            {
+                identityBytes = [.. identityBytes, ext[0]];
+            }
+        }
+
+        return identityBytes;
+    }
+
+    private async Task<DriverSnapshot> ReadDriver1To10VAsync(
+        IMultiProgTransport transport,
+        string? hintModelId,
+        byte[] identityBytes,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct)
+    {
+        var identityHex = Convert.ToHexString(identityBytes).ToUpperInvariant();
+        var cpuBytes = await ReadRegisterAsync(transport, RegCpuChip, 2, logFrame, ct).ConfigureAwait(false);
+        var cpuChip = DecodeCpuChip(cpuBytes);
+
+        var catalogModel = _catalog.ResolveByIdentityBytes(identityBytes, hintModelId, preferDali: false);
+        if (catalogModel is null)
+        {
+            throw new InvalidOperationException(
+                $"Unrecognized Inventronics driver hardware identity '{identityHex}' (CPU='{cpuChip}').");
+        }
+
+        var schema = MultiProgSchemaBuilder.BuildSchema(catalogModel);
+        var values = schema.Parameters.ToDictionary(
+            p => p.Key,
+            p => p.DefaultValue,
+            StringComparer.OrdinalIgnoreCase);
+
+        values[MultiProgSchemaBuilder.KeyHardwareIdentityHex] = ParameterValue.FromReadOnly(identityHex);
+        if (!string.IsNullOrWhiteSpace(cpuChip))
+        {
+            values[MultiProgSchemaBuilder.KeyCpuChip] = ParameterValue.FromReadOnly(cpuChip);
+        }
+
+        var isHighEepromChip = IsHighEepromCpuChip(cpuChip);
+        var currentReg = GetOutputCurrentRegister(cpuChip);
+        var curRaw = await ReadRegisterAsync(transport, currentReg, 1, logFrame, ct).ConfigureAwait(false);
+        if (curRaw.Length >= 1)
+        {
+            ApplyDecodedCurrentAndVoltage(catalogModel, values, curRaw[0]);
+        }
+
+        if (isHighEepromChip)
+        {
+            return new DriverSnapshot(
+                BrandId: "multiprog",
+                ModelId: catalogModel.ModelId,
+                ReportedHardwareModelId: catalogModel.ModelId,
+                Values: values,
+                IsFromLiveRead: true);
+        }
+
+        if (values.ContainsKey(MultiProgSchemaBuilder.KeyMinDimLevelPct))
+        {
+            var minDimRaw = await ReadRegisterAsync(transport, RegMinDim, 1, logFrame, ct).ConfigureAwait(false);
+            if (minDimRaw.Length >= 1)
+            {
+                values[MultiProgSchemaBuilder.KeyMinDimLevelPct] =
+                    ParameterValue.FromNumber(Math.Clamp((int)minDimRaw[0], 0, 100));
+            }
+        }
+
+        if (values.ContainsKey(MultiProgSchemaBuilder.KeyDimmingMode))
+        {
+            var dimModeRaw = await ReadRegisterAsync(transport, RegDimMode, 1, logFrame, ct).ConfigureAwait(false);
+            if (dimModeRaw.Length >= 1)
+            {
+                values[MultiProgSchemaBuilder.KeyDimmingMode] =
+                    ParameterValue.FromEnum(MultiProgRegisterCodec.DecodeDimmingMode(dimModeRaw[0]));
+            }
+        }
+
+        if (values.ContainsKey(MultiProgSchemaBuilder.KeyDimmingLogic))
+        {
+            var dimLogicRaw = await ReadRegisterAsync(transport, RegDimLogic, 1, logFrame, ct).ConfigureAwait(false);
+            if (dimLogicRaw.Length >= 1)
+            {
+                values[MultiProgSchemaBuilder.KeyDimmingLogic] =
+                    ParameterValue.FromEnum(MultiProgRegisterCodec.DecodeDimmingLogic(dimLogicRaw[0]));
+            }
+        }
+
+        if (values.ContainsKey(MultiProgSchemaBuilder.KeyFadeTimeS))
+        {
+            var fadeRaw = await ReadRegisterAsync(transport, RegFadeTime, 1, logFrame, ct).ConfigureAwait(false);
+            if (fadeRaw.Length >= 1)
+            {
+                values[MultiProgSchemaBuilder.KeyFadeTimeS] = ParameterValue.FromNumber(fadeRaw[0]);
+            }
+        }
+
+        if (values.ContainsKey(MultiProgSchemaBuilder.KeyEolEnabled))
+        {
+            var eolRaw = await ReadRegisterAsync(transport, RegEol, 1, logFrame, ct).ConfigureAwait(false);
+            if (eolRaw.Length >= 1)
+            {
+                values[MultiProgSchemaBuilder.KeyEolEnabled] = ParameterValue.FromBool(eolRaw[0] != 0);
+            }
+        }
+
+        if (values.ContainsKey(MultiProgSchemaBuilder.KeyOtpIntTriggerC))
+        {
+            var otpRaw = await ReadRegisterAsync(transport, RegIntOtp, 3, logFrame, ct).ConfigureAwait(false);
+            if (otpRaw.Length >= 3)
+            {
+                values[MultiProgSchemaBuilder.KeyOtpIntTriggerC] =
+                    ParameterValue.FromNumber(Math.Clamp(_codec.DecodeAdToTemperature(otpRaw[0]), 60.0, 120.0));
+                values[MultiProgSchemaBuilder.KeyOtpIntRecoveryC] =
+                    ParameterValue.FromNumber(Math.Clamp(_codec.DecodeAdToTemperature(otpRaw[1]), 40.0, 110.0));
+                values[MultiProgSchemaBuilder.KeyOtpIntDeratedPct] =
+                    ParameterValue.FromNumber(Math.Clamp((int)otpRaw[2], 10, 100));
+            }
+        }
+
+        return new DriverSnapshot(
+            BrandId: "multiprog",
+            ModelId: catalogModel.ModelId,
+            ReportedHardwareModelId: catalogModel.ModelId,
+            Values: values,
+            IsFromLiveRead: true);
+    }
+
+    private async Task<DriverSnapshot> ReadDriverDaliAsync(
+        IMultiProgTransport transport,
+        string? hintModelId,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct)
+    {
+        var cpuChip = string.Empty;
+        try
+        {
+            var c0 = await ReadDali1RegisterAsync(transport, 0x12, logFrame, ct, timeoutMs: 1200).ConfigureAwait(false);
+            var c1 = await ReadDali1RegisterAsync(transport, 0x13, logFrame, ct, timeoutMs: 1200).ConfigureAwait(false);
+            if (c0.Length >= 1 && c1.Length >= 1)
+            {
+                cpuChip = DecodeCpuChip([c0[0], c1[0]]);
+            }
+        }
+        catch (TimeoutException)
+        {
+            // Some DALI-2 drivers answer Bank 0x50 directly even when DALI-1 0x12/0x13 times out.
+        }
+
+        var identityBytes = await ProbeIdentityDali2Async(transport, logFrame, ct).ConfigureAwait(false);
+        var identityHex = Convert.ToHexString(identityBytes).ToUpperInvariant();
+
+        var catalogModel = _catalog.ResolveByIdentityBytes(identityBytes, hintModelId, preferDali: true);
+        if (catalogModel is null)
+        {
+            throw new InvalidOperationException(
+                $"Unrecognized Inventronics DALI driver hardware identity '{identityHex}' (CPU='{cpuChip}').");
+        }
+
+        if (string.IsNullOrWhiteSpace(cpuChip))
+        {
+            cpuChip = catalogModel.CpuChip;
+        }
+
+        var schema = MultiProgSchemaBuilder.BuildSchema(catalogModel);
+        var values = schema.Parameters.ToDictionary(
+            p => p.Key,
+            p => p.DefaultValue,
+            StringComparer.OrdinalIgnoreCase);
+
+        values[MultiProgSchemaBuilder.KeyHardwareIdentityHex] = ParameterValue.FromReadOnly(identityHex);
+        if (!string.IsNullOrWhiteSpace(cpuChip))
+        {
+            values[MultiProgSchemaBuilder.KeyCpuChip] = ParameterValue.FromReadOnly(cpuChip);
+        }
+
+        var curRaw = await ReadDali2BankBytesAsync(transport, DaliBankConfig, DaliOffsetCurrent, 1, logFrame, ct)
+            .ConfigureAwait(false);
+        if (curRaw.Length >= 1)
+        {
+            ApplyDecodedCurrentAndVoltage(catalogModel, values, curRaw[0]);
+        }
+
+        if (values.ContainsKey(MultiProgSchemaBuilder.KeyEolEnabled))
+        {
+            var eolRaw = await ReadDali2BankBytesAsync(transport, DaliBankConfig, DaliOffsetEol, 1, logFrame, ct)
+                .ConfigureAwait(false);
+            if (eolRaw.Length >= 1)
+            {
+                values[MultiProgSchemaBuilder.KeyEolEnabled] = ParameterValue.FromBool(eolRaw[0] != 0);
+            }
+        }
+
+        return new DriverSnapshot(
+            BrandId: "multiprog",
+            ModelId: catalogModel.ModelId,
+            ReportedHardwareModelId: catalogModel.ModelId,
+            Values: values,
+            IsFromLiveRead: true);
+    }
+
+    private async Task<byte[]> ProbeIdentityDali2Async(
+        IMultiProgTransport transport,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct)
+    {
+        var identityBytes = await ReadDali2BankBytesAsync(transport, DaliBankIdentity, 0x0E, 5, logFrame, ct)
+            .ConfigureAwait(false);
+
+        if (identityBytes.Length >= 2 && (identityBytes[1] & 0xF0) == 0xF0)
+        {
+            var ext = await ReadDali2BankBytesAsync(transport, DaliBankIdentity, 0x14, 1, logFrame, ct)
+                .ConfigureAwait(false);
+            if (ext.Length >= 1)
+            {
+                identityBytes = [.. identityBytes, ext[0]];
+            }
+        }
+
+        return identityBytes;
+    }
+
+    private static void ApplyDecodedCurrentAndVoltage(
+        MultiProgCatalogModel catalogModel,
+        Dictionary<string, ParameterValue> values,
+        byte rawPercent)
+    {
+        var currentMa = MultiProgRegisterCodec.DecodeCurrentMa(catalogModel, rawPercent);
+        values[MultiProgSchemaBuilder.KeyOutputCurrentMa] = ParameterValue.FromNumber(currentMa);
+        if (catalogModel.PowerW > 0 && currentMa > 0)
+        {
+            var minV = values.TryGetValue("output_voltage_min_v", out var minVVal) && minVVal.NumberValue.HasValue
+                ? minVVal.NumberValue.Value
+                : 10.0;
+            var maxV = catalogModel.MaxVoltageV > 0 ? catalogModel.MaxVoltageV : 100.0;
+            var estV = Math.Clamp(Math.Round(catalogModel.PowerW / (currentMa / 1000.0), 1), minV, maxV);
+            values[MultiProgSchemaBuilder.KeyOutputVoltageV] = ParameterValue.FromNumber(estV);
         }
     }
 
@@ -309,95 +495,43 @@ public sealed class MultiProgSerialProtocol
         var hadError = false;
         try
         {
-            await OpenOnlineSessionAsync(transport, logFrame, ct).ConfigureAwait(false);
+            var preferDaliFirst = model.PrgDaliInterfaceEnabled;
+            var initialInterface = preferDaliFirst ? InterfaceDali : Interface1To10V;
+            var prgVersion = await OpenOnlineSessionAsync(transport, initialInterface, logFrame, ct).ConfigureAwait(false);
 
-            var chipMarker = await ReadRegisterAsync(transport, RegChipMarker, 1, logFrame, ct).ConfigureAwait(false);
-            if (chipMarker.Length == 0 || (chipMarker[0] != 0xB9 && chipMarker[0] != 0x72))
+            if (preferDaliFirst)
             {
-                var got = chipMarker.Length > 0 ? $"0x{chipMarker[0]:X2}" : "<empty>";
-                throw new InvalidOperationException($"Unexpected driver chip marker {got} before write.");
-            }
-
-            var identityBytes = await ReadRegisterAsync(transport, RegIdentity, 5, logFrame, ct).ConfigureAwait(false);
-            var identityHex = Convert.ToHexString(identityBytes).ToUpperInvariant();
-            if (!string.IsNullOrWhiteSpace(model.IdentityHex) &&
-                !string.Equals(identityHex, model.IdentityHex, StringComparison.OrdinalIgnoreCase))
-            {
-                var attached = _catalog.ResolveByIdentityHex(identityHex);
-                var attachedLabel = attached?.ModelId ?? identityHex;
-                throw new InvalidOperationException(
-                    $"Hardware identity mismatch before write: connected '{attachedLabel}' ({identityHex}) does not match selected '{model.ModelId}' ({model.IdentityHex}).");
-            }
-
-            // Unlock EEPROM and write-enable marker (0x00 = 0x3A, 0xFE = 0xFF).
-            await WriteRegisterAsync(transport, RegUnlock, [0x3A], logFrame, ct).ConfigureAwait(false);
-            await WriteRegisterAsync(transport, RegWriteMarker, [0xFF], logFrame, ct).ConfigureAwait(false);
-
-            var allowedKeys = new HashSet<string>(schema.Parameters.Select(p => p.Key), StringComparer.OrdinalIgnoreCase);
-
-            if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyOutputCurrentMa) &&
-                snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOutputCurrentMa, out var curVal) &&
-                curVal.NumberValue is double ma)
-            {
-                var pctByte = MultiProgRegisterCodec.EncodeCurrentPercent(model, ma);
-                await WriteRegisterAsync(transport, RegOutputCurrentPct, [pctByte], logFrame, ct).ConfigureAwait(false);
-            }
-
-            if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyMinDimLevelPct) &&
-                snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyMinDimLevelPct, out var minDimVal) &&
-                minDimVal.NumberValue is double minDim)
-            {
-                var b = (byte)Math.Clamp((int)Math.Round(minDim), 1, 100);
-                await WriteRegisterAsync(transport, RegMinDim, [b], logFrame, ct).ConfigureAwait(false);
-            }
-
-            if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyDimmingMode) &&
-                snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyDimmingMode, out var dimModeVal) &&
-                !string.IsNullOrWhiteSpace(dimModeVal.StringValue))
-            {
-                var b = MultiProgRegisterCodec.EncodeDimmingMode(dimModeVal.StringValue);
-                await WriteRegisterAsync(transport, RegDimMode, [b], logFrame, ct).ConfigureAwait(false);
-            }
-
-            if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyDimmingLogic) &&
-                snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyDimmingLogic, out var dimLogicVal) &&
-                !string.IsNullOrWhiteSpace(dimLogicVal.StringValue))
-            {
-                var b = MultiProgRegisterCodec.EncodeDimmingLogic(dimLogicVal.StringValue);
-                await WriteRegisterAsync(transport, RegDimLogic, [b], logFrame, ct).ConfigureAwait(false);
-            }
-
-            if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyFadeTimeS) &&
-                snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyFadeTimeS, out var fadeVal) &&
-                fadeVal.NumberValue is double fadeS)
-            {
-                var b = (byte)Math.Clamp((int)Math.Round(fadeS), 0, 255);
-                await WriteRegisterAsync(transport, RegFadeTime, [b], logFrame, ct).ConfigureAwait(false);
-            }
-
-            if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyEolEnabled) &&
-                snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyEolEnabled, out var eolVal) &&
-                eolVal.BoolValue is bool eol)
-            {
-                await WriteRegisterAsync(transport, RegEol, [eol ? (byte)1 : (byte)0], logFrame, ct).ConfigureAwait(false);
-            }
-
-            if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyOtpIntTriggerC))
-            {
-                var triggerC = snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOtpIntTriggerC, out var tVal) && tVal.NumberValue is double tv
-                    ? tv : 95.0;
-                var recoveryC = snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOtpIntRecoveryC, out var rVal) && rVal.NumberValue is double rv
-                    ? rv : 80.0;
-                var deratedPct = snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOtpIntDeratedPct, out var dVal) && dVal.NumberValue is double dv
-                    ? dv : 50.0;
-
-                var otpBytes = new[]
+                try
                 {
-                    _codec.EncodeTemperatureToAd(triggerC),
-                    _codec.EncodeTemperatureToAd(recoveryC),
-                    (byte)Math.Clamp((int)Math.Round(deratedPct), 10, 100)
-                };
-                await WriteRegisterAsync(transport, RegIntOtp, otpBytes, logFrame, ct).ConfigureAwait(false);
+                    await WriteDriverDaliAsync(transport, model, schema, snapshot, logFrame, ct).ConfigureAwait(false);
+                    return;
+                }
+                catch (TimeoutException) when (model.PrgInterfaceEnabled)
+                {
+                    logFrame?.Invoke(
+                        CaptureDirection.Info,
+                        transport.PortName,
+                        "DALI (0x04) timed out before write; switching PRG-MUL2 to 1-10V bus (0x03).",
+                        null);
+                    await SwitchInterfaceAsync(transport, Interface1To10V, prgVersion, logFrame, ct).ConfigureAwait(false);
+                    await WriteDriver1To10VAsync(transport, model, schema, snapshot, logFrame, ct).ConfigureAwait(false);
+                    return;
+                }
+            }
+
+            try
+            {
+                await WriteDriver1To10VAsync(transport, model, schema, snapshot, logFrame, ct).ConfigureAwait(false);
+            }
+            catch (TimeoutException) when (model.PrgDaliInterfaceEnabled)
+            {
+                logFrame?.Invoke(
+                    CaptureDirection.Info,
+                    transport.PortName,
+                    "1-10V (0x03) timed out before write; switching PRG-MUL2 to DALI bus (0x04).",
+                    null);
+                await SwitchInterfaceAsync(transport, InterfaceDali, prgVersion, logFrame, ct).ConfigureAwait(false);
+                await WriteDriverDaliAsync(transport, model, schema, snapshot, logFrame, ct).ConfigureAwait(false);
             }
         }
         catch
@@ -411,8 +545,164 @@ public sealed class MultiProgSerialProtocol
         }
     }
 
-    private async Task OpenOnlineSessionAsync(
+    private async Task WriteDriverDaliAsync(
         IMultiProgTransport transport,
+        MultiProgCatalogModel model,
+        DriverSchema schema,
+        DriverSnapshot snapshot,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct)
+    {
+        var identityBytes = await ProbeIdentityDali2Async(transport, logFrame, ct).ConfigureAwait(false);
+        VerifyHardwareIdentityForWrite(model, identityBytes);
+
+        var allowedKeys = new HashSet<string>(schema.Parameters.Select(p => p.Key), StringComparer.OrdinalIgnoreCase);
+
+        if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyOutputCurrentMa) &&
+            snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOutputCurrentMa, out var curVal) &&
+            curVal.NumberValue is double ma)
+        {
+            var pctByte = MultiProgRegisterCodec.EncodeCurrentPercent(model, ma);
+            await WriteDali2BankByteAsync(transport, DaliBankConfig, DaliOffsetCurrent, pctByte, logFrame, ct)
+                .ConfigureAwait(false);
+        }
+
+        if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyEolEnabled) &&
+            snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyEolEnabled, out var eolVal) &&
+            eolVal.BoolValue is bool eol)
+        {
+            await WriteDali2BankByteAsync(transport, DaliBankConfig, DaliOffsetEol, eol ? (byte)1 : (byte)0, logFrame, ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task WriteDriver1To10VAsync(
+        IMultiProgTransport transport,
+        MultiProgCatalogModel model,
+        DriverSchema schema,
+        DriverSnapshot snapshot,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct)
+    {
+        var identityBytes = await ProbeIdentity1To10VAsync(transport, logFrame, ct, probeTimeoutMs: 3300).ConfigureAwait(false);
+        VerifyHardwareIdentityForWrite(model, identityBytes);
+
+        var cpuBytes = await ReadRegisterAsync(transport, RegCpuChip, 2, logFrame, ct).ConfigureAwait(false);
+        var cpuChip = DecodeCpuChip(cpuBytes);
+        var isHighEepromChip = IsHighEepromCpuChip(cpuChip);
+        var allowedKeys = new HashSet<string>(schema.Parameters.Select(p => p.Key), StringComparer.OrdinalIgnoreCase);
+
+        byte existingDimMode = 0;
+        if (!isHighEepromChip &&
+            allowedKeys.Contains(MultiProgSchemaBuilder.KeyDimmingMode) &&
+            snapshot.Values.ContainsKey(MultiProgSchemaBuilder.KeyDimmingMode))
+        {
+            var existingDimBytes = await ReadRegisterAsync(transport, RegDimMode, 1, logFrame, ct).ConfigureAwait(false);
+            if (existingDimBytes.Length >= 1)
+            {
+                existingDimMode = existingDimBytes[0];
+            }
+        }
+
+        if (isHighEepromChip)
+        {
+            if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyOutputCurrentMa) &&
+                snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOutputCurrentMa, out var curValHigh) &&
+                curValHigh.NumberValue is double maHigh)
+            {
+                var pctByte = MultiProgRegisterCodec.EncodeCurrentPercent(model, maHigh);
+                await WriteRegisterAsync(transport, GetOutputCurrentRegister(cpuChip), [pctByte], logFrame, ct).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        // Unlock EEPROM and write-enable marker (0x00 = 0x3A, 0xFE = 0xFF).
+        await WriteRegisterAsync(transport, RegUnlock, [0x3A], logFrame, ct).ConfigureAwait(false);
+        await WriteRegisterAsync(transport, RegWriteMarker, [0xFF], logFrame, ct).ConfigureAwait(false);
+
+        if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyOutputCurrentMa) &&
+            snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOutputCurrentMa, out var curVal) &&
+            curVal.NumberValue is double ma)
+        {
+            var pctByte = MultiProgRegisterCodec.EncodeCurrentPercent(model, ma);
+            await WriteRegisterAsync(transport, RegOutputCurrentPct, [pctByte], logFrame, ct).ConfigureAwait(false);
+        }
+
+        if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyMinDimLevelPct) &&
+            snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyMinDimLevelPct, out var minDimVal) &&
+            minDimVal.NumberValue is double minDim)
+        {
+            var b = (byte)Math.Clamp((int)Math.Round(minDim), 0, 100);
+            await WriteRegisterAsync(transport, RegMinDim, [b], logFrame, ct).ConfigureAwait(false);
+        }
+
+        if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyDimmingMode) &&
+            snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyDimmingMode, out var dimModeVal) &&
+            !string.IsNullOrWhiteSpace(dimModeVal.StringValue))
+        {
+            var b = MultiProgRegisterCodec.EncodeDimmingModePreservingUpperBits(dimModeVal.StringValue, existingDimMode);
+            await WriteRegisterAsync(transport, RegDimMode, [b], logFrame, ct).ConfigureAwait(false);
+        }
+
+        if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyDimmingLogic) &&
+            snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyDimmingLogic, out var dimLogicVal) &&
+            !string.IsNullOrWhiteSpace(dimLogicVal.StringValue))
+        {
+            var b = MultiProgRegisterCodec.EncodeDimmingLogic(dimLogicVal.StringValue);
+            await WriteRegisterAsync(transport, RegDimLogic, [b], logFrame, ct).ConfigureAwait(false);
+        }
+
+        if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyFadeTimeS) &&
+            snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyFadeTimeS, out var fadeVal) &&
+            fadeVal.NumberValue is double fadeS)
+        {
+            var b = (byte)Math.Clamp((int)Math.Round(fadeS), 0, 255);
+            await WriteRegisterAsync(transport, RegFadeTime, [b], logFrame, ct).ConfigureAwait(false);
+        }
+
+        if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyEolEnabled) &&
+            snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyEolEnabled, out var eolVal) &&
+            eolVal.BoolValue is bool eol)
+        {
+            await WriteRegisterAsync(transport, RegEol, [eol ? (byte)1 : (byte)0], logFrame, ct).ConfigureAwait(false);
+        }
+
+        if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyOtpIntTriggerC))
+        {
+            var triggerC = snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOtpIntTriggerC, out var tVal) && tVal.NumberValue is double tv
+                ? tv : 95.0;
+            var recoveryC = snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOtpIntRecoveryC, out var rVal) && rVal.NumberValue is double rv
+                ? rv : 80.0;
+            var deratedPct = snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOtpIntDeratedPct, out var dVal) && dVal.NumberValue is double dv
+                ? dv : 50.0;
+
+            var otpBytes = new[]
+            {
+                _codec.EncodeTemperatureToAd(triggerC),
+                _codec.EncodeTemperatureToAd(recoveryC),
+                (byte)Math.Clamp((int)Math.Round(deratedPct), 10, 100)
+            };
+            await WriteRegisterAsync(transport, RegIntOtp, otpBytes, logFrame, ct).ConfigureAwait(false);
+        }
+    }
+
+    private void VerifyHardwareIdentityForWrite(MultiProgCatalogModel model, byte[] identityBytes)
+    {
+        if (!string.IsNullOrWhiteSpace(model.IdentityHex) &&
+            !MultiProgCatalogStore.MatchesHardwareIdentity(model, identityBytes))
+        {
+            var identityHex = Convert.ToHexString(identityBytes).ToUpperInvariant();
+            var attached = _catalog.ResolveByIdentityBytes(identityBytes);
+            var attachedLabel = attached?.ModelId ?? identityHex;
+            throw new InvalidOperationException(
+                $"Hardware identity mismatch before write: connected '{attachedLabel}' ({identityHex}) does not match selected '{model.ModelId}' ({model.IdentityHex}).");
+        }
+    }
+
+    private async Task<byte> OpenOnlineSessionAsync(
+        IMultiProgTransport transport,
+        byte interfaceMode,
         Action<CaptureDirection, string, string, string?>? logFrame,
         CancellationToken ct)
     {
@@ -433,12 +723,12 @@ public sealed class MultiProgSerialProtocol
                 transport,
                 CmdSelectInterface,
                 0x0000,
-                [0x03],
+                [interfaceMode],
                 isRead: false,
                 logFrame,
                 ct).ConfigureAwait(false);
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException) when (interfaceMode == Interface1To10V)
         {
             // Legacy programmer revision fallback (0x01) seen in CDC.FrmCDC.readState_Task
             _ = await TransactAsync(
@@ -450,6 +740,46 @@ public sealed class MultiProgSerialProtocol
                 logFrame,
                 ct).ConfigureAwait(false);
         }
+
+        if (prgVersion >= 165)
+        {
+            _ = await TransactAsync(
+                transport,
+                CmdSessionExtended,
+                0x0000,
+                [0x00],
+                isRead: false,
+                logFrame,
+                ct).ConfigureAwait(false);
+        }
+
+        return prgVersion;
+    }
+
+    private async Task SwitchInterfaceAsync(
+        IMultiProgTransport transport,
+        byte interfaceMode,
+        byte prgVersion,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct)
+    {
+        var resetFrame = BuildWriteFrame(CmdSelectInterface, 0x0000, [0x02]);
+        transport.Write(resetFrame);
+        logFrame?.Invoke(
+            CaptureDirection.Tx,
+            transport.PortName,
+            "Reset bus interface (0x21 0x02)",
+            FormatHex(resetFrame));
+        await Task.Delay(50, ct).ConfigureAwait(false);
+
+        _ = await TransactAsync(
+            transport,
+            CmdSelectInterface,
+            0x0000,
+            [interfaceMode],
+            isRead: false,
+            logFrame,
+            ct).ConfigureAwait(false);
 
         if (prgVersion >= 165)
         {
@@ -494,7 +824,8 @@ public sealed class MultiProgSerialProtocol
         ushort address,
         byte byteCount,
         Action<CaptureDirection, string, string, string?>? logFrame,
-        CancellationToken ct)
+        CancellationToken ct,
+        int timeoutMs = 3300)
     {
         var isHigh = address > 0xFF;
         if (isHigh)
@@ -506,7 +837,8 @@ public sealed class MultiProgSerialProtocol
                 [(byte)(address >> 8)],
                 isRead: false,
                 logFrame,
-                ct).ConfigureAwait(false);
+                ct,
+                timeoutMs).ConfigureAwait(false);
         }
 
         var cmd = isHigh ? CmdReadHigh : CmdReadLow;
@@ -517,7 +849,8 @@ public sealed class MultiProgSerialProtocol
             [byteCount],
             isRead: true,
             logFrame,
-            ct).ConfigureAwait(false);
+            ct,
+            timeoutMs).ConfigureAwait(false);
     }
 
     private async Task WriteRegisterAsync(
@@ -551,6 +884,170 @@ public sealed class MultiProgSerialProtocol
             ct).ConfigureAwait(false);
     }
 
+    private static Task SendDaliForwardFrameAsync(
+        IMultiProgTransport transport,
+        byte hi,
+        byte lo,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct)
+    {
+        return Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var tx = BuildWriteFrame(CmdWriteLow, 0x0000, [hi, lo]);
+            transport.DiscardInBuffer();
+            transport.Write(tx);
+            logFrame?.Invoke(
+                CaptureDirection.Tx,
+                transport.PortName,
+                $"DALI fwd 0x{hi:X2} 0x{lo:X2}",
+                FormatHex(tx));
+
+            var rx = ReadFrameBytes(transport, timeoutMs: 1000, ct);
+            if (rx.AsSpan().SequenceEqual(tx))
+            {
+                logFrame?.Invoke(
+                    CaptureDirection.Rx,
+                    transport.PortName,
+                    $"RX DALI forward echo ({rx.Length} B)",
+                    FormatHex(rx));
+                return;
+            }
+
+            logFrame?.Invoke(
+                CaptureDirection.Rx,
+                transport.PortName,
+                $"RX cmd=0x{(rx.Length > 1 ? rx[1] : 0):X2} ({rx.Length} B)",
+                FormatHex(rx));
+
+            if (!TryParseFrame(rx, CmdWriteLow, 0x00, out _, out var err))
+            {
+                throw new InvalidOperationException($"PRG-MUL2 DALI forward error on 0x{hi:X2} 0x{lo:X2}: {err}");
+            }
+        }, ct);
+    }
+
+    private static Task<byte[]> QueryDaliFrameAsync(
+        IMultiProgTransport transport,
+        byte hi,
+        byte lo,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct,
+        int timeoutMs = 1500)
+    {
+        return TransactAsync(
+            transport,
+            CmdReadLow,
+            0x0000,
+            [hi, lo],
+            isRead: false,
+            logFrame,
+            ct,
+            timeoutMs);
+    }
+
+    private static async Task<byte[]> ReadDali1RegisterAsync(
+        IMultiProgTransport transport,
+        byte regAddr,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct,
+        int timeoutMs = 1500)
+    {
+        var daliReadCmd = regAddr <= 15 ? (byte)0xD3 : (byte)0xD1;
+        await SendDaliForwardFrameAsync(transport, 0xC1, 0x64, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, 0xC3, regAddr, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, daliReadCmd, logFrame, ct).ConfigureAwait(false);
+        return await QueryDaliFrameAsync(transport, DaliBroadcastAddr, 0x9D, logFrame, ct, timeoutMs).ConfigureAwait(false);
+    }
+
+    private static async Task<byte[]> ReadDali2BankBytesAsync(
+        IMultiProgTransport transport,
+        byte bank,
+        byte startOffset,
+        int count,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct,
+        int timeoutMs = 1500)
+    {
+        await SendDaliForwardFrameAsync(transport, 0xC1, 0x64, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, 0xA3, 0x88, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x23, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x23, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, 0xC3, bank, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, 0xA3, startOffset, logFrame, ct).ConfigureAwait(false);
+
+        var result = new byte[count];
+        for (var i = 0; i < count; i++)
+        {
+            var reply = await QueryDaliFrameAsync(transport, DaliBroadcastAddr, 0xC5, logFrame, ct, timeoutMs).ConfigureAwait(false);
+            if (reply.Length == 0)
+            {
+                throw new InvalidOperationException(
+                    $"Empty DALI-2 response reading bank 0x{bank:X2} offset 0x{startOffset + i:X2}.");
+            }
+
+            result[i] = reply[0];
+        }
+
+        await SendDaliForwardFrameAsync(transport, 0xA3, 0x00, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x23, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x23, logFrame, ct).ConfigureAwait(false);
+        return result;
+    }
+
+    private static async Task WriteDali2BankByteAsync(
+        IMultiProgTransport transport,
+        byte bank,
+        byte offset,
+        byte value,
+        Action<CaptureDirection, string, string, string?>? logFrame,
+        CancellationToken ct)
+    {
+        await SendDaliForwardFrameAsync(transport, 0xC1, 0x64, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, 0xA3, 0x88, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x23, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x23, logFrame, ct).ConfigureAwait(false);
+        await Task.Delay(10, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x81, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x81, logFrame, ct).ConfigureAwait(false);
+
+        await SendDaliForwardFrameAsync(transport, 0xC3, bank, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, 0xA3, 0x02, logFrame, ct).ConfigureAwait(false);
+        var lockReply = await QueryDaliFrameAsync(transport, 0xC7, 0x88, logFrame, ct, timeoutMs: 2000).ConfigureAwait(false);
+        if (lockReply.Length == 0 || lockReply[0] != 0x88)
+        {
+            var got = lockReply.Length > 0 ? $"0x{lockReply[0]:X2}" : "<empty>";
+            throw new InvalidOperationException($"Failed to unlock DALI-2 memory bank 0x{bank:X2} (reply={got}).");
+        }
+
+        await SendDaliForwardFrameAsync(transport, 0xA3, offset, logFrame, ct).ConfigureAwait(false);
+        var writeReply = await QueryDaliFrameAsync(transport, 0xC7, value, logFrame, ct, timeoutMs: 2000).ConfigureAwait(false);
+        if (writeReply.Length == 0 || writeReply[0] != value)
+        {
+            var got = writeReply.Length > 0 ? $"0x{writeReply[0]:X2}" : "<empty>";
+            throw new InvalidOperationException(
+                $"DALI-2 write verify mismatch at bank 0x{bank:X2} offset 0x{offset:X2}: expected 0x{value:X2}, got {got}.");
+        }
+
+        await SendDaliForwardFrameAsync(transport, 0xA3, 0x00, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x23, logFrame, ct).ConfigureAwait(false);
+        await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x23, logFrame, ct).ConfigureAwait(false);
+    }
+
+    private static bool IsHighEepromCpuChip(string cpuChip) =>
+        string.Equals(cpuChip, "4S", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(cpuChip, "5S", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(cpuChip, "6S", StringComparison.OrdinalIgnoreCase);
+
+    private static ushort GetOutputCurrentRegister(string cpuChip) => cpuChip.Trim().ToUpperInvariant() switch
+    {
+        "4S" => RegOutputCurrent4S,
+        "5S" => RegOutputCurrent5S,
+        "6S" => RegOutputCurrent6S,
+        _ => RegOutputCurrentPct
+    };
+
     private static Task<byte[]> TransactAsync(
         IMultiProgTransport transport,
         byte command,
@@ -558,7 +1055,8 @@ public sealed class MultiProgSerialProtocol
         byte[] payloadOrCount,
         bool isRead,
         Action<CaptureDirection, string, string, string?>? logFrame,
-        CancellationToken ct)
+        CancellationToken ct,
+        int timeoutMs = 3300)
     {
         return Task.Run(() =>
         {
@@ -576,7 +1074,7 @@ public sealed class MultiProgSerialProtocol
                 $"{(isRead ? "Read" : "Write")} cmd=0x{command:X2} addr=0x{address:X4} len={payloadOrCount.Length}",
                 FormatHex(tx));
 
-            var rx = ReadFrameBytes(transport, timeoutMs: 3300, ct);
+            var rx = ReadFrameBytes(transport, timeoutMs, ct);
             var expectsIncrementedCommand =
                 command != CmdSelectInterface &&
                 command != CmdVersionProbe &&
@@ -590,7 +1088,7 @@ public sealed class MultiProgSerialProtocol
                     $"RX half-duplex echo skipped cmd=0x{command:X2} ({rx.Length} B)",
                     FormatHex(rx));
 
-                rx = ReadFrameBytes(transport, timeoutMs: 3300, ct);
+                rx = ReadFrameBytes(transport, timeoutMs, ct);
             }
 
             logFrame?.Invoke(

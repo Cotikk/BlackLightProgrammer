@@ -27,6 +27,22 @@ public class MultiProgCatalogAndSchemaTests
         Assert.Contains(store.Models, m =>
             string.Equals(m.Family, "DaliConstantPower", StringComparison.OrdinalIgnoreCase) &&
             m.ModelName.StartsWith("EUM-", StringComparison.OrdinalIgnoreCase));
+
+        Assert.True(store.ByModelId.TryGetValue("NFM-680S270Gx", out var nfm680));
+        Assert.Equal("IntelligentDriver", nfm680!.Family);
+        Assert.Equal(680, nfm680.PowerW);
+        Assert.Equal(2.7, nfm680.MaxCurrentA, 3);
+        Assert.Equal(500, nfm680.MaxVoltageV, 1);
+        Assert.Equal("4S", nfm680.CpuChip);
+        Assert.True(nfm680.PrgDaliInterfaceEnabled);
+        Assert.Equal("1CF244010E01", nfm680.IdentityHex);
+
+        var resolvedByBytes = store.ResolveByIdentityBytes(
+            [0x1C, 0xF2, 0x44, 0x01, 0x0E, 0x01],
+            hintModelId: null,
+            preferDali: true);
+        Assert.NotNull(resolvedByBytes);
+        Assert.Equal("NFM-680S270Gx", resolvedByBytes!.ModelId);
     }
 
     [Fact]
