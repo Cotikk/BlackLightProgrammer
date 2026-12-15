@@ -92,6 +92,58 @@ public class MultiProgProtocolAndIniTests
     }
 
     [Fact]
+    public async Task SerialProtocol_PrgMul2HalfDuplexEcho_ReadWriteAndReadbackVerifyPass()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var catalog = MultiProgCatalogStore.LoadFromFile(paths.CatalogJsonPath);
+        var codec = new MultiProgRegisterCodec(catalog.IntTempTable);
+        var model = catalog.ByModelId["EUM-075S105D(G/T/B/F/E)"];
+        var schema = MultiProgSchemaBuilder.BuildSchema(model);
+
+        var fake = new FakeEumSerialTransport("COM5", model, codec, initialCurrentPct: 67, simulateHalfDuplexEcho: true);
+        var protocol = new MultiProgSerialProtocol(catalog);
+        var logs = new List<(CaptureDirection Dir, string Summary)>();
+
+        var readSnapshot = await protocol.ReadDriverAsync(
+            fake,
+            hintModelId: null,
+            (dir, _, summary, _) => logs.Add((dir, summary)));
+
+        Assert.Equal(model.ModelId, readSnapshot.ModelId);
+        Assert.True(readSnapshot.IsFromLiveRead);
+        Assert.Equal(704, readSnapshot.Values[MultiProgSchemaBuilder.KeyOutputCurrentMa].NumberValue);
+        Assert.Contains(logs, l => l.Dir == CaptureDirection.Info && l.Summary.Contains("echo skipped", StringComparison.OrdinalIgnoreCase));
+
+        var updatedValues = new Dictionary<string, ParameterValue>(readSnapshot.Values, StringComparer.OrdinalIgnoreCase)
+        {
+            [MultiProgSchemaBuilder.KeyOutputCurrentMa] = ParameterValue.FromNumber(852)
+        };
+        var writeSnapshot = readSnapshot with { Values = updatedValues };
+
+        await protocol.WriteDriverAsync(
+            fake,
+            model,
+            schema,
+            writeSnapshot,
+            (dir, _, summary, _) => logs.Add((dir, summary)));
+
+        Assert.True(fake.Unlocked);
+        Assert.True(fake.WriteMarked);
+        Assert.Equal(81, fake.Registers[MultiProgSerialProtocol.RegOutputCurrentPct][0]);
+
+        var readbackSnapshot = await protocol.ReadDriverAsync(
+            fake,
+            model.ModelId,
+            logFrame: null);
+
+        var coordinator = new WriteSafetyCoordinator();
+        var comparison = coordinator.CompareReadback(schema, writeSnapshot, readbackSnapshot);
+        Assert.Empty(comparison.Mismatches);
+        Assert.Single(comparison.QuantizedAdjustments);
+        Assert.Equal(850, readbackSnapshot.Values[MultiProgSchemaBuilder.KeyOutputCurrentMa].NumberValue);
+    }
+
+    [Fact]
     public void IniCodec_ExportAndImport_RoundTripsEumParameters()
     {
         var paths = MultiProgPayloadLocator.Resolve();
@@ -133,14 +185,17 @@ public class MultiProgProtocolAndIniTests
     private sealed class FakeEumSerialTransport : IMultiProgTransport
     {
         private readonly Queue<byte> _rxQueue = new();
+        private readonly bool _simulateHalfDuplexEcho;
 
         public FakeEumSerialTransport(
             string portName,
             MultiProgCatalogModel model,
             MultiProgRegisterCodec codec,
-            byte initialCurrentPct)
+            byte initialCurrentPct,
+            bool simulateHalfDuplexEcho = false)
         {
             PortName = portName;
+            _simulateHalfDuplexEcho = simulateHalfDuplexEcho;
 
             Registers[MultiProgSerialProtocol.RegChipMarker] = [0xB9];
             Registers[MultiProgSerialProtocol.RegCpuChip] = Encoding.ASCII.GetBytes(model.CpuChip.PadRight(2)[..2]);
@@ -209,22 +264,35 @@ public class MultiProgProtocolAndIniTests
 
             byte respCmd = cmd;
             byte[] respPayload;
+            var isBusCommand = false;
 
             switch (cmd)
             {
                 case MultiProgSerialProtocol.CmdVersionProbe:
-                    respPayload = [0x90];
+                    respPayload = [_simulateHalfDuplexEcho ? (byte)0xA0 : (byte)0x90];
                     break;
                 case MultiProgSerialProtocol.CmdSelectInterface:
-                    respPayload = [data[0]];
+                    if (_simulateHalfDuplexEcho)
+                    {
+                        respCmd = 0x22;
+                        respPayload = [0x55];
+                    }
+                    else
+                    {
+                        respPayload = [data[0]];
+                    }
                     break;
                 case MultiProgSerialProtocol.CmdReadLow:
+                case MultiProgSerialProtocol.CmdReadHigh:
+                    isBusCommand = true;
                     respCmd = unchecked((byte)(cmd + 1));
                     respPayload = Registers.TryGetValue(addrLo, out var regData)
                         ? regData.Take(data[0]).ToArray()
                         : new byte[data[0]];
                     break;
                 case MultiProgSerialProtocol.CmdWriteLow:
+                case MultiProgSerialProtocol.CmdWriteHigh:
+                    isBusCommand = true;
                     respCmd = unchecked((byte)(cmd + 1));
                     if (addrLo == MultiProgSerialProtocol.RegUnlock && data.Length >= 1 && data[0] == 0x3A)
                     {
@@ -239,12 +307,25 @@ public class MultiProgProtocolAndIniTests
                         Registers[addrLo] = data.ToArray();
                     }
 
-                    respPayload = [0x00];
+                    respPayload = [_simulateHalfDuplexEcho ? (byte)0x55 : (byte)0x00];
+                    break;
+                case MultiProgSerialProtocol.CmdSetHighBank:
+                    isBusCommand = true;
+                    respCmd = unchecked((byte)(cmd + 1));
+                    respPayload = [_simulateHalfDuplexEcho ? (byte)0x55 : (byte)0x00];
                     break;
                 default:
                     respCmd = unchecked((byte)(cmd + 1));
                     respPayload = [0x00];
                     break;
+            }
+
+            if (_simulateHalfDuplexEcho && isBusCommand)
+            {
+                foreach (var b in buffer)
+                {
+                    _rxQueue.Enqueue(b);
+                }
             }
 
             var frame = MultiProgSerialProtocol.BuildWriteFrame(respCmd, addrLo, respPayload);

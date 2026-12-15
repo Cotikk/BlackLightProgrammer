@@ -577,6 +577,22 @@ public sealed class MultiProgSerialProtocol
                 FormatHex(tx));
 
             var rx = ReadFrameBytes(transport, timeoutMs: 3300, ct);
+            var expectsIncrementedCommand =
+                command != CmdSelectInterface &&
+                command != CmdVersionProbe &&
+                command != CmdSessionExtended;
+
+            if (expectsIncrementedCommand && rx.AsSpan().SequenceEqual(tx))
+            {
+                logFrame?.Invoke(
+                    CaptureDirection.Info,
+                    transport.PortName,
+                    $"RX half-duplex echo skipped cmd=0x{command:X2} ({rx.Length} B)",
+                    FormatHex(rx));
+
+                rx = ReadFrameBytes(transport, timeoutMs: 3300, ct);
+            }
+
             logFrame?.Invoke(
                 CaptureDirection.Rx,
                 transport.PortName,
