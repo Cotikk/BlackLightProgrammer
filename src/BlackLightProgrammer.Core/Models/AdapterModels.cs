@@ -17,8 +17,10 @@ public sealed record AdapterCapabilities(
     bool SupportsVendorFileImport,
     bool SupportsVendorFileExport,
     bool SupportsRawCapture,
-    IReadOnlyList<string> VendorFileExtensions,
-    bool VerifiesDuringWrite = false);
+    IReadOnlyList<string> VendorFileExtensions)
+{
+    public bool VerifiesDuringWrite { get; init; }
+}
 
 public sealed record DriverSnapshot(
     string BrandId,

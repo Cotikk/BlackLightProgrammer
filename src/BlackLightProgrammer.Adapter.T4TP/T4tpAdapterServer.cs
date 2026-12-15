@@ -35,8 +35,10 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         SupportsVendorFileImport: true,
         SupportsVendorFileExport: true,
         SupportsRawCapture: true,
-        VendorFileExtensions: [".osrtup", ".osrtur"],
-        VerifiesDuringWrite: true);
+        VendorFileExtensions: [".osrtup", ".osrtur"])
+    {
+        VerifiesDuringWrite = true
+    };
 
     private readonly JsonRpcLineChannel _channel;
     private readonly Func<T4tpPayloadPaths, Action<string>, IT4tpHardwareBridge> _bridgeFactory;

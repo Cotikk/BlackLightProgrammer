@@ -534,8 +534,10 @@ public class WriteSafetyCoordinatorTests
                 SupportsVendorFileImport: false,
                 SupportsVendorFileExport: false,
                 SupportsRawCapture: true,
-                VendorFileExtensions: Array.Empty<string>(),
-                VerifiesDuringWrite: VerifiesDuringWrite));
+                VendorFileExtensions: Array.Empty<string>())
+            {
+                VerifiesDuringWrite = VerifiesDuringWrite
+            });
 
         public Task<IReadOnlyList<DevicePortInfo>> ListPortsAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DevicePortInfo>>(Array.Empty<DevicePortInfo>());

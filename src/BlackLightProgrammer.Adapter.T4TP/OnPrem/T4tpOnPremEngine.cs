@@ -27,7 +27,7 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
 {
     private const int DdStorePort = 5002;
     private const int Ddf2FfPort = 5005;
-    private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(60);
 
     private sealed record CachedProjectSlot(string ModelId, string XmlRef, long ProjectId, long DriverId);
     private sealed record CachedOsrtupPayload(string CacheKey, byte[] Bytes);
