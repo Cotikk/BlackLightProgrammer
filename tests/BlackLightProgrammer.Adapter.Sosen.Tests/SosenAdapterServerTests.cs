@@ -1051,6 +1051,86 @@ public sealed class SosenAdapterServerTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task AdapterListPorts_And_Connect_DeduplicateDmxAliasAndPreferComPort()
+    {
+        string payloadRoot = CreateMinimalStagedLayout();
+        string? prevEnv = Environment.GetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable);
+        Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, payloadRoot);
+
+        try
+        {
+            using var backend = new SimulatedHardwareBackend(
+            [
+                ("DMX: USB Serial Port (COM7)", 1),
+                ("COM: USB Serial Port (COM7)", 1),
+                ("FEIG-USB-0", 2)
+            ]);
+            using var bridge = new SosenNativeBridge(backend);
+
+            var c2s = new InMemoryLinePipe();
+            var s2c = new InMemoryLinePipe();
+
+            var serverChannel = new JsonRpcLineChannel(c2s.Reader, s2c.Writer);
+            var clientChannel = new JsonRpcLineChannel(s2c.Reader, c2s.Writer);
+
+            await using var server = new SosenAdapterServer(serverChannel, bridge);
+            using var runCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            Task serverTask = server.RunAsync(runCts.Token);
+
+            async Task<JsonRpcResponse> CallAsync(string id, string method, object? @params = null)
+            {
+                await clientChannel.WriteMessageAsync(JsonRpcRequest.Create(id, method, @params), runCts.Token);
+                while (true)
+                {
+                    using JsonDocument? doc = await clientChannel.ReadNextMessageAsync(null, runCts.Token);
+                    Assert.NotNull(doc);
+                    if (doc.RootElement.TryGetProperty("id", out JsonElement idEl) &&
+                        idEl.ValueKind == JsonValueKind.String)
+                    {
+                        JsonRpcResponse? resp = doc.RootElement.Deserialize<JsonRpcResponse>(JsonRpcSerializer.Options);
+                        Assert.NotNull(resp);
+                        if (resp.Result is JsonElement rEl)
+                        {
+                            resp = resp with { Result = rEl.Clone() };
+                        }
+
+                        if (resp.Error?.Data is JsonElement dEl)
+                        {
+                            resp = resp with { Error = resp.Error with { Data = dEl.Clone() } };
+                        }
+
+                        return resp;
+                    }
+                }
+            }
+
+            JsonRpcResponse portsResp = await CallAsync("1", "adapter.listPorts");
+            Assert.Null(portsResp.Error);
+            List<DevicePortInfo> ports = portsResp.Result!.Value.Deserialize<List<DevicePortInfo>>(JsonRpcSerializer.Options)!;
+            Assert.Equal(2, ports.Count);
+
+            DevicePortInfo com7 = Assert.Single(ports, p => p.Kind == TransportKind.SerialCom);
+            Assert.Equal("COM7", com7.PortId);
+            Assert.Equal("COM: USB Serial Port (COM7)", com7.DisplayName);
+
+            JsonRpcResponse connResp = await CallAsync(
+                "2",
+                "adapter.connect",
+                new { portId = "COM7", transportKind = TransportKind.SerialCom, dryRun = false });
+            Assert.Null(connResp.Error);
+            Assert.Equal(1, backend.SelectedPortIndex);
+
+            c2s.Complete();
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
+            s2c.Complete();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable, prevEnv);
+        }
+    }
+
     private string CreateMinimalStagedLayout()
     {
         string root = Path.Combine(_tempRoot, "staged");
@@ -1174,9 +1254,9 @@ public sealed class SosenAdapterServerTests : IDisposable
             inner.FlushAsync(cancellationToken);
     }
 
-    private sealed class SimulatedHardwareBackend : ISosenNativeBackend, IDisposable
+    private sealed class SimulatedHardwareBackend((string Name, int PortClass)[]? customPorts = null) : ISosenNativeBackend, IDisposable
     {
-        private readonly (string Name, int PortClass)[] _ports =
+        private readonly (string Name, int PortClass)[] _ports = customPorts ??
         [
             ("COM5", 1),
             ("FEIG-USB-0", 2),

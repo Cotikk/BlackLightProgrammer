@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using BlackLightProgrammer.Adapter.Sosen.Mapping;
 using BlackLightProgrammer.Adapter.Sosen.Native;
@@ -49,6 +50,8 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
     }
 
     private static readonly TimeSpan NativeOperationTimeout = TimeSpan.FromSeconds(20);
+    private static readonly Regex ParenComPortRegex = new(@"\(\s*(COM\d+)\s*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex TokenComPortRegex = new(@"\b(COM\d+)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly AdapterCapabilities Capabilities = new(
         BrandId: SosenSchemaMapper.BrandId,
@@ -260,9 +263,16 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         }
 
         var result = new List<DevicePortInfo>(nativePorts.Count);
-        foreach (SosenPortEntry port in nativePorts)
+        var seenPortIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (SosenPortEntry port in nativePorts.OrderBy(p => IsDmxAlias(p) ? 1 : 0))
         {
-            result.Add(ToDevicePortInfo(port));
+            DevicePortInfo mapped = ToDevicePortInfo(port);
+            if (!seenPortIds.Add(mapped.PortId))
+            {
+                continue;
+            }
+
+            result.Add(mapped);
         }
 
         return JsonRpcResponse.Success(requestId, result);
@@ -1433,6 +1443,33 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         return rawName;
     }
 
+    private static bool IsDmxAlias(SosenPortEntry port) =>
+        port.PortClass == (int)SosenPortClass.SerialCom &&
+        port.Name.TrimStart().StartsWith("DMX:", StringComparison.OrdinalIgnoreCase);
+
+    private static bool TryExtractComPortId(string? rawName, out string comPortId)
+    {
+        if (!string.IsNullOrWhiteSpace(rawName))
+        {
+            var paren = ParenComPortRegex.Match(rawName);
+            if (paren.Success)
+            {
+                comPortId = paren.Groups[1].Value.ToUpperInvariant();
+                return true;
+            }
+
+            var token = TokenComPortRegex.Match(rawName);
+            if (token.Success)
+            {
+                comPortId = token.Groups[1].Value.ToUpperInvariant();
+                return true;
+            }
+        }
+
+        comPortId = string.Empty;
+        return false;
+    }
+
     private static DevicePortInfo ToDevicePortInfo(SosenPortEntry port)
     {
         string rawName = port.Name.Trim();
@@ -1440,7 +1477,9 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         {
             (int)SosenPortClass.FeigNfc => string.IsNullOrWhiteSpace(rawName) ? $"SOSEN-FEIG-{port.Index}" : rawName,
             (int)SosenPortClass.UsbHid => string.IsNullOrWhiteSpace(rawName) ? $"SOSEN-HID-{port.Index}" : rawName,
-            _ => string.IsNullOrWhiteSpace(rawName) ? $"COM-{port.Index}" : rawName
+            _ => TryExtractComPortId(rawName, out var canonicalCom)
+                ? canonicalCom
+                : (string.IsNullOrWhiteSpace(rawName) ? $"COM-{port.Index}" : rawName)
         };
 
         string displayName = port.PortClass switch
@@ -1449,7 +1488,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
                 ? rawName
                 : $"FEIG NFC ({portId})",
             (int)SosenPortClass.UsbHid => $"Sosen USB HID ({portId})",
-            _ => portId
+            _ => string.IsNullOrWhiteSpace(rawName) ? portId : rawName
         };
 
         string? vidPid = port.PortClass switch
@@ -1483,7 +1522,9 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
     private static SosenPortEntry? MatchPort(IReadOnlyList<SosenPortEntry> ports, string requestedPortId)
     {
         string trimmed = requestedPortId.Trim();
-        foreach (SosenPortEntry port in ports)
+        var ordered = ports.OrderBy(p => IsDmxAlias(p) ? 1 : 0).ToArray();
+
+        foreach (SosenPortEntry port in ordered)
         {
             DevicePortInfo mapped = ToDevicePortInfo(port);
             if (string.Equals(mapped.PortId, trimmed, StringComparison.OrdinalIgnoreCase) ||
@@ -1493,7 +1534,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             }
         }
 
-        foreach (SosenPortEntry port in ports)
+        foreach (SosenPortEntry port in ordered)
         {
             if (!string.IsNullOrWhiteSpace(port.Name) &&
                 port.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase))

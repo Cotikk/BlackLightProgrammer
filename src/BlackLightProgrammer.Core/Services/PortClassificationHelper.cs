@@ -27,6 +27,9 @@ public static partial class PortClassificationHelper
     [GeneratedRegex(@"^COM(\d+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ComPortNumberRegex();
 
+    [GeneratedRegex(@"\(\s*(COM\d+)\s*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EmbeddedComPortRegex();
+
     public static IReadOnlyList<DevicePortInfo> Classify(
         IReadOnlyList<RawUsbPortDescriptor> rawPorts,
         IReadOnlyDictionary<string, string> savedBindings)
@@ -101,26 +104,35 @@ public static partial class PortClassificationHelper
             }
         }
 
+        var hasAdapterRealFeigNfc = adapterPorts.Any(p =>
+            p.Kind == TransportKind.FeigNfc &&
+            !string.IsNullOrWhiteSpace(p.PortId) &&
+            !p.PortId.Trim().StartsWith("FEIG-USB-", StringComparison.OrdinalIgnoreCase));
+        var hasAdapterRealDaliBus = adapterPorts.Any(p =>
+            p.Kind == TransportKind.DaliBus &&
+            !string.IsNullOrWhiteSpace(p.PortId) &&
+            !p.PortId.Trim().StartsWith("DALI-USB-", StringComparison.OrdinalIgnoreCase));
+
         var windowsByPortId = new Dictionary<string, DevicePortInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var winPort in windowsPorts)
         {
             if (!string.IsNullOrWhiteSpace(winPort.PortId))
             {
-                windowsByPortId.TryAdd(winPort.PortId.Trim(), winPort);
+                windowsByPortId.TryAdd(NormalizeMergePortId(winPort), winPort);
             }
         }
 
         var merged = new List<DevicePortInfo>(adapterPorts.Count + windowsPorts.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var adapterPort in adapterPorts)
+        foreach (var adapterPort in adapterPorts.OrderBy(p => IsDmxSerialAlias(p) ? 1 : 0))
         {
             if (string.IsNullOrWhiteSpace(adapterPort.PortId))
             {
                 continue;
             }
 
-            var portId = adapterPort.PortId.Trim();
+            var portId = NormalizeMergePortId(adapterPort);
             if (!seen.Add(portId))
             {
                 continue;
@@ -151,7 +163,11 @@ public static partial class PortClassificationHelper
             }
             else
             {
-                merged.Add(adapterPort with { SuggestedBrandId = boundBrand ?? adapterPort.SuggestedBrandId });
+                merged.Add(adapterPort with
+                {
+                    PortId = portId,
+                    SuggestedBrandId = boundBrand ?? adapterPort.SuggestedBrandId
+                });
             }
         }
 
@@ -162,18 +178,67 @@ public static partial class PortClassificationHelper
                 continue;
             }
 
-            var portId = winPort.PortId.Trim();
+            var portId = NormalizeMergePortId(winPort);
+            if (hasAdapterRealFeigNfc &&
+                winPort.Kind == TransportKind.FeigNfc &&
+                portId.StartsWith("FEIG-USB-", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (hasAdapterRealDaliBus &&
+                winPort.Kind == TransportKind.DaliBus &&
+                portId.StartsWith("DALI-USB-", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             if (!seen.Add(portId))
             {
                 continue;
             }
 
             normalizedBindings.TryGetValue(portId, out var boundBrand);
-            merged.Add(winPort with { SuggestedBrandId = boundBrand ?? winPort.SuggestedBrandId });
+            merged.Add(winPort with
+            {
+                PortId = portId,
+                SuggestedBrandId = boundBrand ?? winPort.SuggestedBrandId
+            });
         }
 
         merged.Sort(ComparePorts);
         return merged;
+    }
+
+    private static bool IsDmxSerialAlias(DevicePortInfo port) =>
+        port.Kind == TransportKind.SerialCom &&
+        (port.PortId.TrimStart().StartsWith("DMX:", StringComparison.OrdinalIgnoreCase) ||
+         port.DisplayName.TrimStart().StartsWith("DMX:", StringComparison.OrdinalIgnoreCase));
+
+    private static string NormalizeMergePortId(DevicePortInfo port)
+    {
+        var rawId = port.PortId.Trim();
+        if (port.Kind != TransportKind.SerialCom || ComPortNumberRegex().IsMatch(rawId))
+        {
+            return ComPortNumberRegex().IsMatch(rawId) ? rawId.ToUpperInvariant() : rawId;
+        }
+
+        var fromId = EmbeddedComPortRegex().Match(rawId);
+        if (fromId.Success)
+        {
+            return fromId.Groups[1].Value.ToUpperInvariant();
+        }
+
+        if (!string.IsNullOrWhiteSpace(port.DisplayName))
+        {
+            var fromName = EmbeddedComPortRegex().Match(port.DisplayName);
+            if (fromName.Success)
+            {
+                return fromName.Groups[1].Value.ToUpperInvariant();
+            }
+        }
+
+        return rawId;
     }
 
     internal static string? ExtractDeviceSerial(string? pnpDeviceId)

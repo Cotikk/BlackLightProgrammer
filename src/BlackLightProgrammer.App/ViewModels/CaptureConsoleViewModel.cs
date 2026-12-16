@@ -11,7 +11,10 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BlackLightProgrammer.App.ViewModels;
 
-public sealed record CaptureDirectionFilterOption(CaptureDirection? Direction, string DisplayText);
+public sealed record CaptureDirectionFilterOption(CaptureDirection? Direction, string DisplayText)
+{
+    public override string ToString() => DisplayText;
+}
 
 public sealed record CaptureEntryItem(
     DateTimeOffset TimestampUtc,

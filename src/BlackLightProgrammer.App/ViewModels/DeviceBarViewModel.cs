@@ -23,6 +23,8 @@ public sealed record PortOptionItem(DevicePortInfo Port)
     public string DisplayText => string.IsNullOrWhiteSpace(BoundBadge)
         ? $"[{TransportTag}] {Port.DisplayName}"
         : $"[{TransportTag}] {Port.DisplayName} {BoundBadge}";
+
+    public override string ToString() => DisplayText;
 }
 
 public sealed partial class DeviceBarViewModel : ObservableObject
