@@ -30,7 +30,9 @@ public sealed record MultiProgCatalogModel(
     bool OfflineEnabled,
     IReadOnlyList<string> SupportFeatures,
     IReadOnlyList<string> NoSupportFeatures,
-    bool PrgDaliInterfaceEnabled = false)
+    bool PrgDaliInterfaceEnabled = false,
+    int NfcChipSpace = 2048,
+    int StartNfcAdr = 1024)
 {
     public bool SupportsFeature(string featureName)
     {
@@ -158,7 +160,9 @@ public sealed class MultiProgCatalogStore
                     OfflineEnabled: r.OfflineEnabled,
                     SupportFeatures: r.SupportFeatures?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? Array.Empty<string>(),
                     NoSupportFeatures: r.NoSupportFeatures?.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray() ?? Array.Empty<string>(),
-                    PrgDaliInterfaceEnabled: r.PrgDaliInterfaceEnabled));
+                    PrgDaliInterfaceEnabled: r.PrgDaliInterfaceEnabled,
+                    NfcChipSpace: r.NfcChipSpace > 0 ? r.NfcChipSpace : 2048,
+                    StartNfcAdr: r.StartNfcAdr > 0 ? r.StartNfcAdr : 1024));
             }
         }
 
@@ -407,6 +411,8 @@ public sealed class MultiProgCatalogStore
         public bool IsDimEnabled { get; set; }
         public bool PrgInterfaceEnabled { get; set; }
         public bool PrgDaliInterfaceEnabled { get; set; }
+        public int NfcChipSpace { get; set; } = 2048;
+        public int StartNfcAdr { get; set; } = 1024;
         public bool NfcInterfaceEnabled { get; set; }
         public bool OfflineEnabled { get; set; }
         [JsonPropertyName("SupportFeatures")]

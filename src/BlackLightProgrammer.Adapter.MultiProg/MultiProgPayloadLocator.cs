@@ -4,7 +4,8 @@ namespace BlackLightProgrammer.Adapter.MultiProg;
 
 public sealed record MultiProgPayloadPaths(
     string RootDir,
-    string CatalogJsonPath);
+    string CatalogJsonPath,
+    string IntelligentDriverDir);
 
 public static class MultiProgPayloadLocator
 {
@@ -82,6 +83,7 @@ public static class MultiProgPayloadLocator
                 catalogJsonPath);
         }
 
-        return new MultiProgPayloadPaths(rootDir, catalogJsonPath);
+        var intelligentDriverDir = Path.Combine(rootDir, "ProductName", "Intelligent Driver");
+        return new MultiProgPayloadPaths(rootDir, catalogJsonPath, intelligentDriverDir);
     }
 }

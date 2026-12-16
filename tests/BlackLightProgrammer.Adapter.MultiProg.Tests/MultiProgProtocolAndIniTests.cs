@@ -1,8 +1,10 @@
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using BlackLightProgrammer.Adapter.MultiProg.Mapping;
 using BlackLightProgrammer.Adapter.MultiProg.Protocol;
 using BlackLightProgrammer.Core.Models;
+using BlackLightProgrammer.Core.Rpc;
 using BlackLightProgrammer.Core.Services;
 using Xunit;
 
@@ -588,5 +590,249 @@ public class MultiProgProtocolAndIniTests
         }
 
         public void Dispose() => IsOpen = false;
+    }
+
+    [Fact]
+    public async Task NfcReadDriver_Nfm680S270Gx_ReadsCurrentFrom0x0200()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var catalog = MultiProgCatalogStore.LoadFromFile(paths.CatalogJsonPath);
+        var fake = CreateNfm680FakeNfcBridge(initialPct: 0x4A, initialStatus: 0xBB);
+        var protocol = new MultiProgNfcProtocol(catalog);
+
+        var snapshot = await protocol.ReadDriverAsync(fake, "29267646", hintModelId: null, logFrame: null);
+
+        Assert.Equal("NFM-680S270Gx", snapshot.ModelId);
+        Assert.True(snapshot.IsFromLiveRead);
+        Assert.Equal("4S", snapshot.Values[MultiProgSchemaBuilder.KeyCpuChip].StringValue);
+        Assert.Equal("1CF244010E01", snapshot.Values[MultiProgSchemaBuilder.KeyHardwareIdentityHex].StringValue);
+        Assert.Equal(1998, snapshot.Values[MultiProgSchemaBuilder.KeyOutputCurrentMa].NumberValue);
+        Assert.Equal(2048, fake.EndSpace);
+        Assert.Equal(1, fake.OpenCount);
+        Assert.Equal(1, fake.CloseCount);
+    }
+
+    [Fact]
+    public async Task NfcWriteDriver_Nfm680S270Gx_CommitsExactJournalAndRegisters()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var catalog = MultiProgCatalogStore.LoadFromFile(paths.CatalogJsonPath);
+        var model = catalog.ByModelId["NFM-680S270Gx"];
+        var schema = MultiProgSchemaBuilder.BuildSchema(model);
+        var fake = CreateNfm680FakeNfcBridge(initialPct: 0x64, initialStatus: 0xBB);
+        var protocol = new MultiProgNfcProtocol(catalog);
+
+        var initialRead = await protocol.ReadDriverAsync(fake, "29267646", hintModelId: null, logFrame: null);
+        var updatedValues = new Dictionary<string, ParameterValue>(initialRead.Values, StringComparer.OrdinalIgnoreCase)
+        {
+            [MultiProgSchemaBuilder.KeyOutputCurrentMa] = ParameterValue.FromNumber(2000)
+        };
+        var writeSnapshot = initialRead with { Values = updatedValues };
+
+        await protocol.WriteDriverAsync(fake, "29267646", model, schema, writeSnapshot, logFrame: null);
+
+        Assert.Equal(0x4A, fake.Eeprom[0x0200]);
+        Assert.Equal([0x02, 0x00, 0x01, 0x4D], fake.Eeprom[1028..1032]);
+        Assert.Equal([0x01, 0x01, 0x01, 0x01], fake.Eeprom[1024..1028]);
+        Assert.Equal(0xCC, fake.Eeprom[1998]);
+        Assert.Equal(0x00, fake.Eeprom[1999]);
+        Assert.Equal([0xFF, 0xFF, 0xFF, 0xFF], fake.Eeprom[1972..1976]);
+        Assert.Equal(2048, fake.EndSpace);
+
+        var readback = await protocol.ReadDriverAsync(fake, "29267646", model.ModelId, logFrame: null);
+        Assert.Equal(1998, readback.Values[MultiProgSchemaBuilder.KeyOutputCurrentMa].NumberValue);
+    }
+
+    [Fact]
+    public async Task NfcWriteDriver_StatusCC_PreservesExistingJournalEntryAndUpdatesMatchingAddrInPlace()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var catalog = MultiProgCatalogStore.LoadFromFile(paths.CatalogJsonPath);
+        var model = catalog.ByModelId["NFM-680S270Gx"];
+        var schema = MultiProgSchemaBuilder.BuildSchema(model);
+        var fake = CreateNfm680FakeNfcBridge(initialPct: 0x50, initialStatus: 0xCC);
+        byte[] existingOtherEntry = [0x02, 0x01, 0x01, 0x10];
+        Array.Copy(existingOtherEntry, 0, fake.Eeprom, 1028, 4);
+
+        var protocol = new MultiProgNfcProtocol(catalog);
+        var readSnapshot = await protocol.ReadDriverAsync(fake, "29267646", model.ModelId, logFrame: null);
+        var v1 = new Dictionary<string, ParameterValue>(readSnapshot.Values, StringComparer.OrdinalIgnoreCase)
+        {
+            [MultiProgSchemaBuilder.KeyOutputCurrentMa] = ParameterValue.FromNumber(2000)
+        };
+        await protocol.WriteDriverAsync(fake, "29267646", model, schema, readSnapshot with { Values = v1 }, logFrame: null);
+
+        Assert.Equal(existingOtherEntry, fake.Eeprom[1028..1032]);
+        Assert.Equal([0x02, 0x00, 0x01, 0x4D], fake.Eeprom[1032..1036]);
+        Assert.Equal([0x02, 0x02, 0x02, 0x02], fake.Eeprom[1024..1028]);
+
+        var v2 = new Dictionary<string, ParameterValue>(readSnapshot.Values, StringComparer.OrdinalIgnoreCase)
+        {
+            [MultiProgSchemaBuilder.KeyOutputCurrentMa] = ParameterValue.FromNumber(1350) // 50% = 0x32 -> CS = 0x35
+        };
+        await protocol.WriteDriverAsync(fake, "29267646", model, schema, readSnapshot with { Values = v2 }, logFrame: null);
+
+        Assert.Equal(existingOtherEntry, fake.Eeprom[1028..1032]);
+        Assert.Equal([0x02, 0x00, 0x01, 0x35], fake.Eeprom[1032..1036]);
+        Assert.Equal([0x02, 0x02, 0x02, 0x02], fake.Eeprom[1024..1028]);
+    }
+
+    [Fact]
+    public async Task NfcReadDriver_StatusDD_ThrowsInterruptedWriteError()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var catalog = MultiProgCatalogStore.LoadFromFile(paths.CatalogJsonPath);
+        var fake = CreateNfm680FakeNfcBridge(initialPct: 0x4A, initialStatus: 0xDD);
+        var protocol = new MultiProgNfcProtocol(catalog);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => protocol.ReadDriverAsync(fake, "29267646", hintModelId: null, logFrame: null));
+
+        Assert.Contains("0xDD", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AdapterServer_FeigNfc_CapabilitiesListPortsAndReadWriteRoundTrip()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var fakeNfc = CreateNfm680FakeNfcBridge(initialPct: 0x50, initialStatus: 0xBB);
+
+        var inputJson = new StringBuilder()
+            .AppendLine("BLP-RPC:{\"id\":\"1\",\"method\":\"adapter.getCapabilities\",\"params\":{}}")
+            .AppendLine("BLP-RPC:{\"id\":\"2\",\"method\":\"adapter.listPorts\",\"params\":{}}")
+            .AppendLine("BLP-RPC:{\"id\":\"3\",\"method\":\"adapter.connect\",\"params\":{\"portId\":\"29267646\",\"transportKind\":\"FeigNfc\",\"dryRun\":false}}")
+            .AppendLine("BLP-RPC:{\"id\":\"4\",\"method\":\"adapter.readDriver\",\"params\":{}}")
+            .AppendLine("BLP-RPC:{\"id\":\"5\",\"method\":\"adapter.writeDriver\",\"params\":{\"snapshot\":{\"brandId\":\"multiprog\",\"modelId\":\"NFM-680S270Gx\",\"reportedHardwareModelId\":\"NFM-680S270Gx\",\"values\":{\"output_current_ma\":{\"numberValue\":2000,\"readOnly\":false}},\"isFromLiveRead\":true}}}")
+            .AppendLine("BLP-RPC:{\"id\":\"6\",\"method\":\"adapter.readDriver\",\"params\":{}}")
+            .AppendLine("BLP-RPC:{\"id\":\"7\",\"method\":\"adapter.disconnect\",\"params\":{}}")
+            .ToString();
+
+        using var inputReader = new StringReader(inputJson);
+        var outputSb = new StringBuilder();
+        await using var outputWriter = new StringWriter(outputSb);
+        var channel = new JsonRpcLineChannel(inputReader, outputWriter);
+
+        await using var server = new MultiProgAdapterServer(
+            channel,
+            port => throw new InvalidOperationException($"Serial transport unexpected for port '{port}'."),
+            () => [],
+            paths.RootDir,
+            _ => fakeNfc);
+
+        await server.RunAsync();
+
+        var responses = outputSb
+            .ToString()
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.StartsWith(JsonRpcLineChannel.ProtocolPrefix, StringComparison.Ordinal))
+            .Select(line => JsonDocument.Parse(line[JsonRpcLineChannel.ProtocolPrefix.Length..]))
+            .Where(doc => doc.RootElement.TryGetProperty("id", out _))
+            .ToDictionary(doc => doc.RootElement.GetProperty("id").GetString()!, doc => doc);
+
+        try
+        {
+            Assert.Equal(7, responses.Count);
+
+            var capsTransports = responses["1"].RootElement.GetProperty("result").GetProperty("transports").EnumerateArray().Select(e => e.GetString()).ToArray();
+            Assert.Contains("FeigNfc", capsTransports);
+
+            var ports = responses["2"].RootElement.GetProperty("result").EnumerateArray().ToArray();
+            Assert.Single(ports);
+            Assert.Equal("29267646", ports[0].GetProperty("portId").GetString());
+            Assert.Equal("FeigNfc", ports[0].GetProperty("kind").GetString());
+
+            Assert.True(responses["3"].RootElement.GetProperty("result").GetProperty("connected").GetBoolean());
+            Assert.True(fakeNfc.Configured);
+
+            Assert.Equal("NFM-680S270Gx", responses["4"].RootElement.GetProperty("result").GetProperty("modelId").GetString());
+            Assert.Equal(2160, responses["4"].RootElement.GetProperty("result").GetProperty("values").GetProperty("output_current_ma").GetProperty("numberValue").GetDouble());
+
+            Assert.True(responses["5"].RootElement.GetProperty("result").GetProperty("written").GetBoolean());
+            Assert.Equal(0x4A, fakeNfc.Eeprom[0x0200]);
+
+            Assert.Equal(1998, responses["6"].RootElement.GetProperty("result").GetProperty("values").GetProperty("output_current_ma").GetProperty("numberValue").GetDouble());
+            Assert.True(responses["7"].RootElement.GetProperty("result").GetProperty("disconnected").GetBoolean());
+        }
+        finally
+        {
+            foreach (var doc in responses.Values)
+            {
+                doc.Dispose();
+            }
+        }
+    }
+
+    private static FakeMultiProgNfcBridge CreateNfm680FakeNfcBridge(byte initialPct, byte initialStatus)
+    {
+        var bridge = new FakeMultiProgNfcBridge("29267646", "ID CPR30.xx", icRef: 36, memorySize: 2048);
+        byte[] id = [0x1C, 0xF2, 0x44, 0x01, 0x0E];
+        Array.Copy(id, 0, bridge.Eeprom, 0x000B, id.Length);
+        bridge.Eeprom[0x0011] = 0x01;
+        bridge.Eeprom[0x0012] = (byte)'4';
+        bridge.Eeprom[0x0013] = (byte)'S';
+        bridge.Eeprom[0x0200] = initialPct;
+        bridge.Eeprom[2048 - 50] = initialStatus;
+        return bridge;
+    }
+
+    private sealed class FakeMultiProgNfcBridge : IMultiProgNfcBridge
+    {
+        private readonly string _readerId;
+        private readonly string _readerName;
+        private readonly int _icRef;
+        private readonly int _memorySize;
+
+        public FakeMultiProgNfcBridge(string readerId, string readerName, int icRef, int memorySize)
+        {
+            _readerId = readerId;
+            _readerName = readerName;
+            _icRef = icRef;
+            _memorySize = memorySize;
+            Eeprom = new byte[memorySize];
+        }
+
+        public byte[] Eeprom { get; }
+        public int EndSpace { get; private set; }
+        public bool Configured { get; private set; }
+        public int OpenCount { get; private set; }
+        public int CloseCount { get; private set; }
+
+        public IReadOnlyList<DevicePortInfo> DiscoverReaders() =>
+        [
+            new DevicePortInfo(_readerId, $"{_readerName} ({_readerId})", TransportKind.FeigNfc, null, _readerName, "multiprog")
+        ];
+
+        public void VerifyAndConfigureReader(string portId, Action<string>? log = null)
+        {
+            if (!string.Equals(portId, _readerId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Unknown reader '{portId}'.");
+            }
+
+            Configured = true;
+            log?.Invoke($"Configured {_readerName}");
+        }
+
+        public void OpenTagSession(string portId, Action<string>? log = null) => OpenCount++;
+
+        public void CloseTagSession() => CloseCount++;
+
+        public void SetChipEndSpace(int nfcChipSpace) => EndSpace = nfcChipSpace;
+
+        public MultiProgNfcTagInfo GetTagSystemInfo() => new("E002223344556677", _memorySize, _icRef);
+
+        public byte[] ReadBytes(uint address, uint length)
+        {
+            var slice = new byte[length];
+            Array.Copy(Eeprom, (int)address, slice, 0, (int)length);
+            return slice;
+        }
+
+        public void WriteBytes(uint address, byte[] data) =>
+            Array.Copy(data, 0, Eeprom, (int)address, data.Length);
+
+        public void Dispose()
+        {
+        }
     }
 }

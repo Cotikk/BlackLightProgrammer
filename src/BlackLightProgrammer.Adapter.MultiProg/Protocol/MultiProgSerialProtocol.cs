@@ -456,7 +456,7 @@ public sealed class MultiProgSerialProtocol
         return identityBytes;
     }
 
-    private static void ApplyDecodedCurrentAndVoltage(
+    internal static void ApplyDecodedCurrentAndVoltage(
         MultiProgCatalogModel catalogModel,
         Dictionary<string, ParameterValue> values,
         byte rawPercent)
@@ -687,7 +687,7 @@ public sealed class MultiProgSerialProtocol
         }
     }
 
-    private void VerifyHardwareIdentityForWrite(MultiProgCatalogModel model, byte[] identityBytes)
+    internal void VerifyHardwareIdentityForWrite(MultiProgCatalogModel model, byte[] identityBytes)
     {
         if (!string.IsNullOrWhiteSpace(model.IdentityHex) &&
             !MultiProgCatalogStore.MatchesHardwareIdentity(model, identityBytes))
@@ -1035,12 +1035,12 @@ public sealed class MultiProgSerialProtocol
         await SendDaliForwardFrameAsync(transport, DaliBroadcastAddr, 0x23, logFrame, ct).ConfigureAwait(false);
     }
 
-    private static bool IsHighEepromCpuChip(string cpuChip) =>
+    internal static bool IsHighEepromCpuChip(string cpuChip) =>
         string.Equals(cpuChip, "4S", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(cpuChip, "5S", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(cpuChip, "6S", StringComparison.OrdinalIgnoreCase);
 
-    private static ushort GetOutputCurrentRegister(string cpuChip) => cpuChip.Trim().ToUpperInvariant() switch
+    internal static ushort GetOutputCurrentRegister(string cpuChip) => cpuChip.Trim().ToUpperInvariant() switch
     {
         "4S" => RegOutputCurrent4S,
         "5S" => RegOutputCurrent5S,
@@ -1164,7 +1164,7 @@ public sealed class MultiProgSerialProtocol
         }
     }
 
-    private static string DecodeCpuChip(byte[] bytes)
+    internal static string DecodeCpuChip(byte[] bytes)
     {
         if (bytes.Length == 0)
         {
@@ -1177,6 +1177,6 @@ public sealed class MultiProgSerialProtocol
             : Convert.ToHexString(bytes).ToUpperInvariant();
     }
 
-    private static string FormatHex(ReadOnlySpan<byte> bytes) =>
+    internal static string FormatHex(ReadOnlySpan<byte> bytes) =>
         BitConverter.ToString(bytes.ToArray()).Replace('-', ' ');
 }

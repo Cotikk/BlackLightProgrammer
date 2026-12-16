@@ -307,7 +307,9 @@ SELECT
     d.OffLineEn,
     COALESCE(f.LEDSupportFun, '') AS SupportFun,
     COALESCE(f.LEDNOSupportFun, '') AS NoSupportFun,
-    0 AS PrgDaliInterfaceEn
+    0 AS PrgDaliInterfaceEn,
+    2048 AS NfcChipSpace,
+    1024 AS StartNfcAdr
 FROM LEDModel m
 INNER JOIN LEDDriver d ON d.LEDDriver = m.LEDDriver
 LEFT JOIN LEDFun f ON f.LEDNAME = m.LEDDriver
@@ -341,7 +343,9 @@ SELECT
     d.OffLineEn,
     COALESCE(f.LEDFunction, '') AS SupportFun,
     '' AS NoSupportFun,
-    1 AS PrgDaliInterfaceEn
+    1 AS PrgDaliInterfaceEn,
+    2048 AS NfcChipSpace,
+    1024 AS StartNfcAdr
 FROM LEDModel m
 INNER JOIN LEDDriver d ON d.LEDDriver = m.LEDDriver
 LEFT JOIN LEDFun f ON f.LEDDriver = m.LEDDriver
@@ -375,7 +379,9 @@ SELECT
     COALESCE(il.NFCINTERFACE, 0) AS NfcInterfaceEn,
     COALESCE(d.ISOFFLINE, 0) AS OffLineEn,
     COALESCE(f.SUPPORTFUN, '') || ';' || COALESCE(df.SUPPORTFUN, '') AS SupportFun,
-    COALESCE(f.NOSUPPORTFUN, '') || ';' || COALESCE(df.NOSUPPORTFUN, '') AS NoSupportFun
+    COALESCE(f.NOSUPPORTFUN, '') || ';' || COALESCE(df.NOSUPPORTFUN, '') AS NoSupportFun,
+    COALESCE(d.NFCCHIPSPACE, 2048) AS NfcChipSpace,
+    COALESCE(d.StartNFCAdr, 1024) AS StartNfcAdr
 FROM InventModel m
 INNER JOIN InventDriver d ON d.SERIESNAME = m.SERIESNAME
 LEFT JOIN INTERFACELINK il ON il.CFGINDEX = d.INTERFACECFG
@@ -449,6 +455,11 @@ foreach ($cfg in $dbConfigs) {
             $noSupRaw = $rd['NoSupportFun'].ToString()
             $noSupList = @($noSupRaw -split ';' | ForEach-Object { $_.Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 
+            $nfcChipSpace = [int][Math]::Round((Read-SafeDouble $rd['NfcChipSpace'] 2048.0))
+            if ($nfcChipSpace -le 0) { $nfcChipSpace = 2048 }
+            $startNfcAdr = [int][Math]::Round((Read-SafeDouble $rd['StartNfcAdr'] 1024.0))
+            if ($startNfcAdr -le 0) { $startNfcAdr = 1024 }
+
             $models.Add([PSCustomObject]@{
                 ModelId = $modelId
                 Family = $cfg.Family
@@ -467,6 +478,8 @@ foreach ($cfg in $dbConfigs) {
                 LedModeValue = $modeValInt
                 IdentityHex = $idHex
                 CpuChip = $rd['CPUchip'].ToString().Trim()
+                NfcChipSpace = $nfcChipSpace
+                StartNfcAdr = $startNfcAdr
                 IsDimEnabled = Read-SafeBool $rd['DimEnRaw'] $true
                 PrgInterfaceEnabled = Read-SafeBool $rd['PrgInterfaceEn'] $true
                 PrgDaliInterfaceEnabled = Read-SafeBool $rd['PrgDaliInterfaceEn'] ($cfg.Family -eq 'DaliConstantPower')
@@ -519,6 +532,8 @@ $requiredStagedFiles = @(
     'ProductName\Constant Power Drivers\System.Data.SQLite.dll',
     'ProductName\DALI Constant power drivers\CDCAxNzConfig.db',
     'ProductName\Intelligent Driver\NxMConfig.db',
+    'ProductName\Intelligent Driver\Communication.dll',
+    'ProductName\Intelligent Driver\OBIDISC4NET.dll',
     'ProductName\SDD-AAPNx\SDDAAPN.db',
     'ProductName\TDD-ANPNx\TDDANPN.db'
 )

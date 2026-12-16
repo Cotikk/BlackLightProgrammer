@@ -17,7 +17,7 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
     private static readonly AdapterCapabilities Capabilities = new(
         BrandId: "multiprog",
         DisplayName: "Inventronics Multi Programmer",
-        Transports: [TransportKind.SerialCom],
+        Transports: [TransportKind.SerialCom, TransportKind.FeigNfc],
         SupportsDriverReadWrite: true,
         SupportsProgrammerMemory: false,
         SupportsReadbackVerify: true,
@@ -29,6 +29,7 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
     private readonly JsonRpcLineChannel _channel;
     private readonly Func<string, IMultiProgTransport> _transportFactory;
     private readonly Func<IReadOnlyList<DevicePortInfo>> _portDiscovery;
+    private readonly Func<string, IMultiProgNfcBridge> _nfcBridgeFactory;
     private readonly SemaphoreSlim _initGate = new(1, 1);
     private readonly SemaphoreSlim _ioGate = new(1, 1);
     private readonly WriteSafetyCoordinator _safetyCoordinator = new();
@@ -43,6 +44,8 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
     private MultiProgPayloadPaths? _paths;
     private MultiProgCatalogStore? _catalog;
     private MultiProgSerialProtocol? _protocol;
+    private MultiProgNfcProtocol? _nfcProtocol;
+    private IMultiProgNfcBridge? _nfcBridge;
     private Exception? _capturePumpFailure;
     private bool _isConnected;
     private string? _connectedPortId;
@@ -62,11 +65,13 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
         JsonRpcLineChannel channel,
         Func<string, IMultiProgTransport> transportFactory,
         Func<IReadOnlyList<DevicePortInfo>> portDiscovery,
-        string? explicitVendorRoot = null)
+        string? explicitVendorRoot = null,
+        Func<string, IMultiProgNfcBridge>? nfcBridgeFactory = null)
     {
         _channel = channel ?? throw new ArgumentNullException(nameof(channel));
         _transportFactory = transportFactory ?? throw new ArgumentNullException(nameof(transportFactory));
         _portDiscovery = portDiscovery ?? throw new ArgumentNullException(nameof(portDiscovery));
+        _nfcBridgeFactory = nfcBridgeFactory ?? (dir => new MultiProgFeigNfcBridge(dir));
         if (!string.IsNullOrWhiteSpace(explicitVendorRoot))
         {
             _paths = MultiProgPayloadLocator.Resolve(explicitVendorRoot);
@@ -147,6 +152,7 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
 
         _shutdownCts.Cancel();
         _shutdownCts.Dispose();
+        _nfcBridge?.Dispose();
         _initGate.Dispose();
         _ioGate.Dispose();
     }
@@ -205,24 +211,56 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
 
     private async Task<JsonRpcResponse> HandleListPortsAsync(string requestId, CancellationToken ct)
     {
-        var ports = await Task.Run(() => _portDiscovery(), ct).ConfigureAwait(false);
-        return JsonRpcResponse.Success(requestId, ports);
+        var serialPorts = await Task.Run(() => _portDiscovery(), ct).ConfigureAwait(false);
+        var combined = new List<DevicePortInfo>(serialPorts.Count + 4);
+        combined.AddRange(serialPorts);
+
+        try
+        {
+            var bridge = await EnsureNfcBridgeAsync(ct).ConfigureAwait(false);
+            var nfcPorts = await Task.Run(() => bridge.DiscoverReaders(), ct).ConfigureAwait(false);
+            combined.AddRange(nfcPorts);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Console.Error.WriteLine($"[Adapter.MultiProg] FEIG NFC discovery skipped: {ex.Message}");
+        }
+
+        return JsonRpcResponse.Success(requestId, combined);
     }
 
     private async Task<JsonRpcResponse> HandleConnectAsync(JsonRpcRequest request, CancellationToken ct)
     {
-        var portId = ReadRequiredStringParam(request.Params, "portId");
+        var portId = ReadRequiredStringParam(request.Params, "portId").Trim();
         var transport = ReadRequiredTransportParam(request.Params, "transportKind");
         var dryRun = ReadOptionalBoolParam(request.Params, "dryRun") ?? false;
 
-        if (transport != TransportKind.SerialCom)
+        if (transport != TransportKind.SerialCom && transport != TransportKind.FeigNfc)
         {
             throw new InvalidOperationException(
-                $"Transport '{transport}' is not supported by MultiProg adapter; use SerialCom.");
+                $"Transport '{transport}' is not supported by MultiProg adapter; use SerialCom or FeigNfc.");
+        }
+
+        if (transport == TransportKind.FeigNfc && !dryRun)
+        {
+            var bridge = await EnsureNfcBridgeAsync(ct).ConfigureAwait(false);
+            await _ioGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await Task.Run(
+                    () => bridge.VerifyAndConfigureReader(
+                        portId,
+                        msg => QueueCaptureFrame(CaptureDirection.Info, transport.ToString(), msg)),
+                    ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _ioGate.Release();
+            }
         }
 
         _isConnected = true;
-        _connectedPortId = portId.Trim();
+        _connectedPortId = portId;
         _connectedTransport = transport;
         _connectedDryRun = dryRun;
 
@@ -238,7 +276,20 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
     private async Task<JsonRpcResponse> HandleDisconnectAsync(string requestId, CancellationToken ct)
     {
         var prevPort = _connectedPortId ?? "none";
-        var prevTransport = _connectedTransport.ToString();
+        var prevTransport = _connectedTransport;
+
+        if (prevTransport == TransportKind.FeigNfc && !_connectedDryRun && _nfcBridge is not null)
+        {
+            await _ioGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await Task.Run(() => _nfcBridge.CloseTagSession(), ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _ioGate.Release();
+            }
+        }
 
         _isConnected = false;
         _connectedPortId = null;
@@ -246,7 +297,7 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
 
         QueueCaptureFrame(
             CaptureDirection.Info,
-            prevTransport,
+            prevTransport.ToString(),
             $"Disconnected port={prevPort}");
         await FlushCapturesAsync(ct).ConfigureAwait(false);
 
@@ -276,18 +327,31 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
             return JsonRpcResponse.Success(request.Id, snapshot);
         }
 
-        var loadedCatalog = await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
-        var protocol = _protocol!;
+        _ = await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
 
         await _ioGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            using var transport = _transportFactory(_connectedPortId!);
-            var snapshot = await protocol.ReadDriverAsync(
-                transport,
-                modelId,
-                QueueCaptureFrame,
-                ct).ConfigureAwait(false);
+            DriverSnapshot snapshot;
+            if (_connectedTransport == TransportKind.FeigNfc)
+            {
+                var bridge = await EnsureNfcBridgeAsync(ct).ConfigureAwait(false);
+                snapshot = await _nfcProtocol!.ReadDriverAsync(
+                    bridge,
+                    _connectedPortId!,
+                    modelId,
+                    QueueCaptureFrame,
+                    ct).ConfigureAwait(false);
+            }
+            else
+            {
+                using var transport = _transportFactory(_connectedPortId!);
+                snapshot = await _protocol!.ReadDriverAsync(
+                    transport,
+                    modelId,
+                    QueueCaptureFrame,
+                    ct).ConfigureAwait(false);
+            }
 
             await FlushCapturesAsync(ct).ConfigureAwait(false);
             return JsonRpcResponse.Success(request.Id, snapshot);
@@ -319,18 +383,32 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
             return JsonRpcResponse.Success(request.Id, new { written = true, dryRun = true });
         }
 
-        var protocol = _protocol!;
         await _ioGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            using var transport = _transportFactory(_connectedPortId!);
-            await protocol.WriteDriverAsync(
-                transport,
-                model,
-                schema,
-                snapshot,
-                QueueCaptureFrame,
-                ct).ConfigureAwait(false);
+            if (_connectedTransport == TransportKind.FeigNfc)
+            {
+                var bridge = await EnsureNfcBridgeAsync(ct).ConfigureAwait(false);
+                await _nfcProtocol!.WriteDriverAsync(
+                    bridge,
+                    _connectedPortId!,
+                    model,
+                    schema,
+                    snapshot,
+                    QueueCaptureFrame,
+                    ct).ConfigureAwait(false);
+            }
+            else
+            {
+                using var transport = _transportFactory(_connectedPortId!);
+                await _protocol!.WriteDriverAsync(
+                    transport,
+                    model,
+                    schema,
+                    snapshot,
+                    QueueCaptureFrame,
+                    ct).ConfigureAwait(false);
+            }
 
             await FlushCapturesAsync(ct).ConfigureAwait(false);
             return JsonRpcResponse.Success(request.Id, new { written = true, dryRun = false });
@@ -547,7 +625,33 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
                 ct).ConfigureAwait(false);
             _catalog = catalog;
             _protocol = new MultiProgSerialProtocol(catalog);
+            _nfcProtocol = new MultiProgNfcProtocol(catalog);
             return catalog;
+        }
+        finally
+        {
+            _initGate.Release();
+        }
+    }
+
+    private async Task<IMultiProgNfcBridge> EnsureNfcBridgeAsync(CancellationToken ct)
+    {
+        if (_nfcBridge is not null)
+        {
+            return _nfcBridge;
+        }
+
+        await _initGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_nfcBridge is not null)
+            {
+                return _nfcBridge;
+            }
+
+            _paths ??= MultiProgPayloadLocator.Resolve();
+            _nfcBridge = _nfcBridgeFactory(_paths.IntelligentDriverDir);
+            return _nfcBridge;
         }
         finally
         {

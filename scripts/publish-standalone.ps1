@@ -165,8 +165,8 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
-Write-Output "Publishing BlackLightProgrammer.Adapter.MultiProg ($Configuration, win-x64, self-contained)..."
-dotnet publish $multiProgProject -c $Configuration -r win-x64 --self-contained true -o $multiProgOutput
+Write-Output "Publishing BlackLightProgrammer.Adapter.MultiProg ($Configuration, win-x86, self-contained)..."
+dotnet publish $multiProgProject -c $Configuration -r win-x86 --self-contained true -o $multiProgOutput
 if ($LASTEXITCODE -ne 0) {
     [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.MultiProg (exit code $LASTEXITCODE).")
     exit $LASTEXITCODE
