@@ -201,6 +201,7 @@ public static class SfxPayloadService
 
         var total = fileEntries.Count;
         var current = 0;
+        var ensuredDirs = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var entry in fileEntries)
         {
@@ -214,16 +215,17 @@ public static class SfxPayloadService
             }
 
             var parentDir = Path.GetDirectoryName(destinationPath);
-            if (!string.IsNullOrEmpty(parentDir) && !Directory.Exists(parentDir))
+            if (!string.IsNullOrEmpty(parentDir) && ensuredDirs.Add(parentDir!) && !Directory.Exists(parentDir))
             {
                 Directory.CreateDirectory(parentDir);
             }
 
             var existedBefore = File.Exists(destinationPath);
+            var bufferSize = (int)Math.Min(262144L, Math.Max(4096L, entry.Length));
             using (var entryStream = entry.Open())
-            using (var destStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920))
+            using (var destStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize))
             {
-                entryStream.CopyTo(destStream, 81920);
+                entryStream.CopyTo(destStream, bufferSize);
             }
 
             if (!existedBefore)

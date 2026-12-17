@@ -447,11 +447,11 @@ public sealed class SetupViewModel : INotifyPropertyChanged
                     if (dp.TotalBytes.HasValue && dp.TotalBytes.Value > 0)
                     {
                         var totalMb = dp.TotalBytes.Value / (1024.0 * 1024.0);
-                        ProgressPhaseText = Strings.PhaseDownloadingFormat(recvMb, totalMb);
+                        ProgressPhaseText = Strings.PhaseDownloadingFormat(recvMb, totalMb, dp.BytesPerSecond);
                     }
                     else
                     {
-                        ProgressPhaseText = Strings.PhaseDownloadingUnknownFormat(recvMb);
+                        ProgressPhaseText = Strings.PhaseDownloadingUnknownFormat(recvMb, dp.BytesPerSecond);
                     }
 
                     ProgressDetailText = _onlineReleaseInfo.AssetName;

@@ -132,13 +132,29 @@ public sealed class SetupStrings : INotifyPropertyChanged
         ? "En güncel sürüm bilgisi alınıyor..."
         : "Fetching latest release metadata...";
 
-    public string PhaseDownloadingFormat(double receivedMb, double totalMb) => IsTurkish
-        ? $"Kurulum paketi indiriliyor... ({receivedMb:0.0} / {totalMb:0.0} MB)"
-        : $"Downloading setup package... ({receivedMb:0.0} / {totalMb:0.0} MB)";
+    public string PhaseDownloadingFormat(double receivedMb, double totalMb, double bytesPerSecond = 0)
+    {
+        var culture = IsTurkish ? CultureInfo.GetCultureInfo("tr-TR") : CultureInfo.InvariantCulture;
+        var speedSuffix = bytesPerSecond > 0
+            ? string.Format(culture, " · {0:0.0} MB/s", bytesPerSecond / (1024.0 * 1024.0))
+            : string.Empty;
 
-    public string PhaseDownloadingUnknownFormat(double receivedMb) => IsTurkish
-        ? $"Kurulum paketi indiriliyor... ({receivedMb:0.0} MB)"
-        : $"Downloading setup package... ({receivedMb:0.0} MB)";
+        return IsTurkish
+            ? string.Format(culture, "Kurulum paketi indiriliyor... ({0:0.0} / {1:0.0} MB{2})", receivedMb, totalMb, speedSuffix)
+            : string.Format(culture, "Downloading setup package... ({0:0.0} / {1:0.0} MB{2})", receivedMb, totalMb, speedSuffix);
+    }
+
+    public string PhaseDownloadingUnknownFormat(double receivedMb, double bytesPerSecond = 0)
+    {
+        var culture = IsTurkish ? CultureInfo.GetCultureInfo("tr-TR") : CultureInfo.InvariantCulture;
+        var speedSuffix = bytesPerSecond > 0
+            ? string.Format(culture, " · {0:0.0} MB/s", bytesPerSecond / (1024.0 * 1024.0))
+            : string.Empty;
+
+        return IsTurkish
+            ? string.Format(culture, "Kurulum paketi indiriliyor... ({0:0.0} MB{1})", receivedMb, speedSuffix)
+            : string.Format(culture, "Downloading setup package... ({0:0.0} MB{1})", receivedMb, speedSuffix);
+    }
 
     public string PhaseClosingProcesses => IsTurkish
         ? "Çalışan BlackLightProgrammer süreçleri kapatılıyor..."

@@ -1,7 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
@@ -300,6 +305,139 @@ public sealed class SetupEngineTests : IDisposable
         if (threadEx != null)
         {
             ExceptionDispatchInfo.Capture(threadEx).Throw();
+        }
+    }
+
+    [Fact]
+    public async Task OnlineReleaseClient_UsesParallelRangeDownload_WhenServerSupportsRanges()
+    {
+        // 9 MB payload exercises 3 parallel 4 MB chunks (>= 8 MB ParallelDownloadThresholdBytes).
+        var payload = new byte[9 * 1024 * 1024 + 123];
+        for (var i = 0; i < payload.Length; i++)
+        {
+            payload[i] = (byte)((i * 31 + 7) & 0xFF);
+        }
+
+        var handler = new RangeStubHttpHandler(payload, supportsRanges: true);
+        using var http = new HttpClient(handler);
+        using var client = new OnlineReleaseClient(http);
+
+        var destZip = Path.Combine(_tempRoot, "parallel.zip");
+        var progressReports = new ConcurrentQueue<DownloadProgress>();
+        var syncProgress = new SynchronousProgress<DownloadProgress>(p => progressReports.Enqueue(p));
+
+        await client.DownloadPackageAsync(
+            "https://example.invalid/full.zip",
+            destZip,
+            "0.1.0",
+            payload.Length,
+            syncProgress);
+
+        Assert.Equal(payload, File.ReadAllBytes(destZip));
+        Assert.Equal(1, handler.HeadRequestCount);
+        Assert.Equal(3, handler.RangeGetCount);
+        Assert.Equal(0, handler.FullGetCount);
+        Assert.Contains(progressReports, p => p.Percentage == 100 && p.BytesReceived == payload.Length && p.BytesPerSecond > 0);
+    }
+
+    [Fact]
+    public async Task OnlineReleaseClient_FallsBackToSingleStream_WhenRangesUnsupported()
+    {
+        var payload = new byte[512 * 1024];
+        for (var i = 0; i < payload.Length; i++)
+        {
+            payload[i] = (byte)(i & 0xFF);
+        }
+
+        var handler = new RangeStubHttpHandler(payload, supportsRanges: false);
+        using var http = new HttpClient(handler);
+        using var client = new OnlineReleaseClient(http);
+
+        var destZip = Path.Combine(_tempRoot, "single.zip");
+        var progressReports = new ConcurrentQueue<DownloadProgress>();
+        var syncProgress = new SynchronousProgress<DownloadProgress>(p => progressReports.Enqueue(p));
+
+        await client.DownloadPackageAsync(
+            "https://example.invalid/full.zip",
+            destZip,
+            "0.1.0",
+            payload.Length,
+            syncProgress);
+
+        Assert.Equal(payload, File.ReadAllBytes(destZip));
+        Assert.Equal(1, handler.HeadRequestCount);
+        Assert.Equal(0, handler.RangeGetCount);
+        Assert.Equal(1, handler.FullGetCount);
+        Assert.Contains(progressReports, p => p.Percentage == 100 && p.BytesReceived == payload.Length);
+    }
+
+    private sealed class SynchronousProgress<T>(Action<T> callback) : IProgress<T>
+    {
+        public void Report(T value) => callback(value);
+    }
+
+    private sealed class RangeStubHttpHandler : HttpMessageHandler
+    {
+        private readonly byte[] _payload;
+        private readonly bool _supportsRanges;
+        private int _headCount;
+        private int _rangeGetCount;
+        private int _fullGetCount;
+
+        public RangeStubHttpHandler(byte[] payload, bool supportsRanges)
+        {
+            _payload = payload;
+            _supportsRanges = supportsRanges;
+        }
+
+        public int HeadRequestCount => _headCount;
+        public int RangeGetCount => _rangeGetCount;
+        public int FullGetCount => _fullGetCount;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Head)
+            {
+                Interlocked.Increment(ref _headCount);
+                var headResp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new ByteArrayContent(Array.Empty<byte>())
+                };
+                headResp.Content.Headers.ContentLength = _payload.Length;
+                if (_supportsRanges)
+                {
+                    headResp.Headers.AcceptRanges.Add("bytes");
+                }
+
+                return Task.FromResult(headResp);
+            }
+
+            if (_supportsRanges && request.Headers.Range?.Ranges.FirstOrDefault() is { } range)
+            {
+                Interlocked.Increment(ref _rangeGetCount);
+                var from = range.From ?? 0;
+                var to = Math.Min(_payload.Length - 1, range.To ?? (_payload.Length - 1));
+                var count = (int)(to - from + 1);
+
+                var resp = new HttpResponseMessage(HttpStatusCode.PartialContent)
+                {
+                    RequestMessage = request,
+                    Content = new ByteArrayContent(_payload, (int)from, count)
+                };
+                resp.Content.Headers.ContentLength = count;
+                resp.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, to, _payload.Length);
+                return Task.FromResult(resp);
+            }
+
+            Interlocked.Increment(ref _fullGetCount);
+            var fullResp = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = request,
+                Content = new ByteArrayContent(_payload)
+            };
+            fullResp.Content.Headers.ContentLength = _payload.Length;
+            return Task.FromResult(fullResp);
         }
     }
 
