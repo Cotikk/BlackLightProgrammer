@@ -62,7 +62,7 @@ public class MultiProgAdapterIpcTests
     }
 
     [Fact]
-    public async Task MultiProgIpc_DryRunReadWriteAndIniExportImport_WorksEndToEnd()
+    public async Task MultiProgIpc_IniExportImportAndConnectDisconnect_WorksEndToEnd()
     {
         var leaseManager = new TransportLeaseManager();
         var captured = new ConcurrentQueue<CaptureFrameEntry>();
@@ -77,35 +77,36 @@ public class MultiProgAdapterIpcTests
         try
         {
             await host.StartAsync();
-            await host.ConnectAsync("COM99", TransportKind.SerialCom, dryRun: true);
+            await host.ConnectAsync("COM99", TransportKind.SerialCom);
 
-            var readSnapshot = await host.ReadDriverAsync("EUM-150S105D(G/T/B/F/E)");
-            Assert.Equal("multiprog", readSnapshot.BrandId);
-            Assert.Equal("EUM-150S105D(G/T/B/F/E)", readSnapshot.ModelId);
-            Assert.True(readSnapshot.IsFromLiveRead);
+            var targetModelId = "EUM-150S105D(G/T/B/F/E)";
+            var schema = await host.GetModelSchemaAsync(targetModelId);
+            Assert.Equal("multiprog", schema.BrandId);
+            Assert.Equal(targetModelId, schema.ModelId);
 
-            var updated = new Dictionary<string, ParameterValue>(readSnapshot.Values, StringComparer.OrdinalIgnoreCase)
-            {
-                ["output_current_ma"] = ParameterValue.FromNumber(900)
-            };
-            var writeSnapshot = readSnapshot with { Values = updated };
+            var updated = schema.Parameters.ToDictionary(
+                p => p.Key,
+                p => p.DefaultValue,
+                StringComparer.OrdinalIgnoreCase);
+            updated["output_current_ma"] = ParameterValue.FromNumber(900);
 
-            await host.WriteDriverAsync(writeSnapshot, dryRun: true);
-
-            var readBack = await host.ReadDriverAsync("EUM-150S105D(G/T/B/F/E)");
-            Assert.Equal(900, readBack.Values["output_current_ma"].NumberValue);
+            var writeSnapshot = new DriverSnapshot(
+                BrandId: "multiprog",
+                ModelId: targetModelId,
+                ReportedHardwareModelId: targetModelId,
+                Values: updated,
+                IsFromLiveRead: false);
 
             await host.ExportVendorFileAsync(tempIni, writeSnapshot);
             Assert.True(File.Exists(tempIni));
 
             var imported = await host.ImportVendorFileAsync(tempIni);
-            Assert.Equal("EUM-150S105D(G/T/B/F/E)", imported.ModelId);
+            Assert.Equal(targetModelId, imported.ModelId);
             Assert.Equal(900, imported.Snapshot.Values["output_current_ma"].NumberValue);
 
             await host.DisconnectAsync();
 
             Assert.Contains(captured, f => f.Summary.Contains("Connected port=COM99", StringComparison.OrdinalIgnoreCase));
-            Assert.Contains(captured, f => f.Summary.Contains("Dry-Run WriteDriver", StringComparison.OrdinalIgnoreCase));
             Assert.Contains(captured, f => f.Summary.Contains("Exported MultiProg INI", StringComparison.OrdinalIgnoreCase));
         }
         finally

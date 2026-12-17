@@ -250,14 +250,6 @@
                                                             <Setter Property="Background" Value="{DynamicResource Brush_ConnectedSoft}" />
                                                             <Setter Property="BorderBrush" Value="{DynamicResource Brush_ConnectedBorder}" />
                                                         </DataTrigger>
-                                                        <MultiDataTrigger>
-                                                            <MultiDataTrigger.Conditions>
-                                                                <Condition Binding="{Binding DeviceBar.IsConnected}" Value="True" />
-                                                                <Condition Binding="{Binding DeviceBar.DryRunEnabled}" Value="True" />
-                                                            </MultiDataTrigger.Conditions>
-                                                            <Setter Property="Background" Value="{DynamicResource Brush_WarningSoft}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_WarningBorder}" />
-                                                        </MultiDataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
@@ -270,13 +262,6 @@
                                                                 <DataTrigger Binding="{Binding DeviceBar.IsConnected}" Value="True">
                                                                     <Setter Property="Fill" Value="{DynamicResource Brush_Connected}" />
                                                                 </DataTrigger>
-                                                                <MultiDataTrigger>
-                                                                    <MultiDataTrigger.Conditions>
-                                                                        <Condition Binding="{Binding DeviceBar.IsConnected}" Value="True" />
-                                                                        <Condition Binding="{Binding DeviceBar.DryRunEnabled}" Value="True" />
-                                                                    </MultiDataTrigger.Conditions>
-                                                                    <Setter Property="Fill" Value="{DynamicResource Brush_Warning}" />
-                                                                </MultiDataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
                                                     </Ellipse.Style>
@@ -302,30 +287,6 @@
                                     <StackPanel DockPanel.Dock="Right"
                                                 Orientation="Horizontal"
                                                 VerticalAlignment="Center">
-                                        <Border CornerRadius="5"
-                                                BorderThickness="1"
-                                                Padding="8,4"
-                                                Margin="0,0,8,0">
-                                            <Border.Style>
-                                                <Style TargetType="Border">
-                                                    <Setter Property="Background" Value="{DynamicResource Brush_Canvas}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush_Border}" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding DeviceBar.DryRunEnabled}" Value="True">
-                                                            <Setter Property="Background" Value="{DynamicResource Brush_WarningSoft}" />
-                                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_WarningBorder}" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Border.Style>
-                                            <CheckBox Content="{DynamicResource Str_DryRun}"
-                                                      ToolTip="{DynamicResource Str_DryRunTooltip}"
-                                                      IsChecked="{Binding DeviceBar.DryRunEnabled}"
-                                                      IsEnabled="{Binding DeviceBar.CanEditConnectionSettings}"
-                                                      FontWeight="Medium"
-                                                      VerticalAlignment="Center" />
-                                        </Border>
-
                                         <Button Content="{DynamicResource Str_ImportVendorFile}"
                                                 Command="{Binding ImportVendorFileCommand}"
                                                 Margin="0,0,6,0" />
@@ -871,11 +832,6 @@
                                         <ComboBoxItem Content="{DynamicResource Str_SettingsLanguageTrComingSoon}" IsEnabled="False" />
                                     </ComboBox>
                                 </StackPanel>
-
-                                <CheckBox Content="{DynamicResource Str_SettingsDefaultDryRun}"
-                                          IsChecked="{Binding DefaultDryRunSetting}"
-                                          FontSize="13"
-                                          Foreground="{DynamicResource Brush_TextPrimary}" />
                             </StackPanel>
                         </Border>
 
@@ -941,13 +897,6 @@
                                         <DataTrigger Binding="{Binding DeviceBar.IsConnected}" Value="True">
                                             <Setter Property="Fill" Value="{DynamicResource Brush_Connected}" />
                                         </DataTrigger>
-                                        <MultiDataTrigger>
-                                            <MultiDataTrigger.Conditions>
-                                                <Condition Binding="{Binding DeviceBar.IsConnected}" Value="True" />
-                                                <Condition Binding="{Binding DeviceBar.DryRunEnabled}" Value="True" />
-                                            </MultiDataTrigger.Conditions>
-                                            <Setter Property="Fill" Value="{DynamicResource Brush_Warning}" />
-                                        </MultiDataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Ellipse.Style>

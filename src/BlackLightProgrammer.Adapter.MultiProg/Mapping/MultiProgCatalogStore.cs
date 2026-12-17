@@ -178,18 +178,6 @@ public sealed class MultiProgCatalogStore
         return new MultiProgCatalogStore(models, temps);
     }
 
-    public MultiProgCatalogModel ResolveDefaultDryRunModel()
-    {
-        if (ByModelId.TryGetValue("EUM-150S105D(G/T/B/F/E)", out var exact))
-        {
-            return exact;
-        }
-
-        return Models.FirstOrDefault(m => m.ModelName.StartsWith("EUM-", StringComparison.OrdinalIgnoreCase))
-            ?? Models.FirstOrDefault()
-            ?? throw new InvalidOperationException("MultiProg catalog contains no models.");
-    }
-
     public MultiProgCatalogModel? ResolveByIdentityHex(string identityHex, string? hintModelId = null)
     {
         if (string.IsNullOrWhiteSpace(identityHex))

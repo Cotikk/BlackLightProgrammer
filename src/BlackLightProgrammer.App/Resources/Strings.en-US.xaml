@@ -37,8 +37,6 @@
     <sys:String x:Key="Str_UnbindPortTooltip">Remove saved brand mapping for this port</sys:String>
     <sys:String x:Key="Str_Connect">Connect</sys:String>
     <sys:String x:Key="Str_Disconnect">Disconnect</sys:String>
-    <sys:String x:Key="Str_DryRun">Dry-Run</sys:String>
-    <sys:String x:Key="Str_DryRunTooltip">Simulate writes safely without sending write commands to live hardware</sys:String>
     <sys:String x:Key="Str_DaliShortAddrLabel">DALI Addr:</sys:String>
     <sys:String x:Key="Str_DaliShortAddrTooltip">Optional DALI short address (0-63) for DaliBus operations</sys:String>
     <sys:String x:Key="Str_ChannelLabel">Ch:</sys:String>
@@ -46,7 +44,6 @@
     <sys:String x:Key="Str_ImportVendorFile">Import File...</sys:String>
     <sys:String x:Key="Str_ExportVendorFile">Export File...</sys:String>
     <sys:String x:Key="Str_StatusConnected">Connected</sys:String>
-    <sys:String x:Key="Str_StatusConnectedDryRun">Connected (Dry-Run)</sys:String>
     <sys:String x:Key="Str_StatusDisconnected">Disconnected</sys:String>
     <sys:String x:Key="Str_StatusBusy">Working...</sys:String>
     <sys:String x:Key="Str_PortBoundBadgeFormat">[{0}]</sys:String>
@@ -105,7 +102,6 @@
     <sys:String x:Key="Str_SettingsLanguageLabel">Interface Language:</sys:String>
     <sys:String x:Key="Str_SettingsLanguageEn">English (en-US) — Active</sys:String>
     <sys:String x:Key="Str_SettingsLanguageTrComingSoon">Türkçe (tr-TR) — Coming in Phase 4</sys:String>
-    <sys:String x:Key="Str_SettingsDefaultDryRun">Start in Dry-Run (Test) safety mode by default</sys:String>
     <sys:String x:Key="Str_SettingsStorageHeader">Local Configuration Storage</sys:String>
     <sys:String x:Key="Str_SettingsDataFolderLabel">Settings Folder:</sys:String>
     <sys:String x:Key="Str_SettingsFavoritesCountFormat">Pinned Favorite Models: {0}</sys:String>
@@ -123,7 +119,7 @@
     <sys:String x:Key="Str_RangeHintFormat">Min {0} .. Max {1}</sys:String>
     <sys:String x:Key="Str_RangeStepHintFormat">Min {0} .. Max {1} (Step {2})</sys:String>
     <sys:String x:Key="Str_ResetDefaults">Reset Defaults</sys:String>
-    <sys:String x:Key="Str_ActionHintDisconnected">Connect a programmer (or enable Dry-Run) to read or write.</sys:String>
+    <sys:String x:Key="Str_ActionHintDisconnected">Connect a programmer to read or write.</sys:String>
     <sys:String x:Key="Str_ReadDriver">Read Driver</sys:String>
     <sys:String x:Key="Str_WriteDriver">Write Driver...</sys:String>
     <sys:String x:Key="Str_ReadProgrammer">Read Programmer</sys:String>
@@ -148,7 +144,6 @@
     <sys:String x:Key="Str_WriteDiffSubtitleFormat">Target: {0} | Model: {1}</sys:String>
     <sys:String x:Key="Str_WriteDiffBaselineLive">Comparing proposed values against the last live hardware read.</sys:String>
     <sys:String x:Key="Str_WriteDiffBaselineDefaults">Cold write: no prior live read. Comparing proposed values against model defaults.</sys:String>
-    <sys:String x:Key="Str_WriteDiffDryRunBanner">DRY-RUN MODE ACTIVE: Validation and preview only — no hardware write will occur.</sys:String>
     <sys:String x:Key="Str_WriteDiffMismatchBannerFormat">HARDWARE MODEL MISMATCH: Connected device reported '{0}', but selected model is '{1}'. Write is blocked unless expert override is checked.</sys:String>
     <sys:String x:Key="Str_WriteDiffForceOverride">Force Override (Expert) — Proceed despite hardware model mismatch</sys:String>
     <sys:String x:Key="Str_WriteDiffValidationHeader">Validation Errors (Write Blocked)</sys:String>
@@ -163,11 +158,9 @@
     <sys:String x:Key="Str_WriteDiffColUnit">Unit</sys:String>
     <sys:String x:Key="Str_WriteDiffCancel">Cancel</sys:String>
     <sys:String x:Key="Str_WriteDiffConfirm">Confirm Write</sys:String>
-    <sys:String x:Key="Str_WriteDiffConfirmDryRun">Run Dry-Run Write</sys:String>
     <sys:String x:Key="Str_WriteDiffClose">Close</sys:String>
     <sys:String x:Key="Str_WriteDiffExecuting">Executing write and verification...</sys:String>
     <sys:String x:Key="Str_WriteDiffResultHeader">Write &amp; Verification Summary</sys:String>
-    <sys:String x:Key="Str_WriteDiffResultDryRun">Dry-Run completed cleanly. No hardware memory was modified.</sys:String>
     <sys:String x:Key="Str_WriteDiffResultVerified">Write succeeded and was verified by automatic readback.</sys:String>
     <sys:String x:Key="Str_WriteDiffResultVerifiedQuantizedFormat">Write succeeded and was verified by automatic readback (hardware step adjustment: {0}).</sys:String>
     <sys:String x:Key="Str_WriteDiffResultUnverified">Write succeeded (readback verification is not supported by this adapter).</sys:String>
@@ -203,8 +196,7 @@
     <sys:String x:Key="Str_StatusBarActiveModelFormat">Model: {0}</sys:String>
     <sys:String x:Key="Str_StatusBarTransferFormat">Active Transfer: {0}</sys:String>
     <sys:String x:Key="Str_StatusBarTransferNone">None</sys:String>
-    <sys:String x:Key="Str_StatusConnectedFormat">Connected to {0} via {1}{2}.</sys:String>
-    <sys:String x:Key="Str_StatusDryRunSuffix"> [Dry-Run]</sys:String>
+    <sys:String x:Key="Str_StatusConnectedFormat">Connected to {0} via {1}.</sys:String>
     <sys:String x:Key="Str_StatusDisconnectedMessage">Disconnected and transport lease released.</sys:String>
     <sys:String x:Key="Str_StatusPortBoundFormat">Saved port binding: {0} -&gt; {1}.</sys:String>
     <sys:String x:Key="Str_StatusPortUnboundFormat">Removed saved port binding for {0}.</sys:String>
@@ -212,7 +204,6 @@
     <sys:String x:Key="Str_StatusReadDriverOkFormat">Read driver {0} successfully.</sys:String>
     <sys:String x:Key="Str_StatusReadProgrammerOkFormat">Read programmer memory for {0} successfully.</sys:String>
     <sys:String x:Key="Str_StatusWriteDriverVerifiedFormat">Wrote {0} and verified readback.</sys:String>
-    <sys:String x:Key="Str_StatusWriteDriverDryRunFormat">Dry-Run write completed for {0}.</sys:String>
     <sys:String x:Key="Str_StatusWriteDriverUnverifiedFormat">Wrote {0} (readback verification unsupported).</sys:String>
     <sys:String x:Key="Str_StatusWriteFailedFormat">Write failed: {0}</sys:String>
     <sys:String x:Key="Str_StatusImportOkFormat">Imported '{0}' (model {1}).</sys:String>
@@ -223,8 +214,7 @@
     <sys:String x:Key="Str_StatusCopiedLogFormat">Copied {0} capture log entries to clipboard.</sys:String>
     <sys:String x:Key="Str_StatusCopyLogFailedFormat">Failed to copy capture log to clipboard: {0}</sys:String>
     <sys:String x:Key="Str_StatusSavedLogFormat">Saved {0} capture log entries to '{1}'.</sys:String>
-    <sys:String x:Key="Str_CaptureDryRunSummaryFormat">Dry-Run preview validated for {0} ({1}, {2} changed parameter(s)) — no hardware write sent.</sys:String>
-    <sys:String x:Key="Str_StatusConnectRequired">Connect to a port first (or enable Dry-Run mode for simulated writes).</sys:String>
+    <sys:String x:Key="Str_StatusConnectRequired">Connect to a port first.</sys:String>
     <sys:String x:Key="Str_StatusPortRequired">Select a port before connecting.</sys:String>
     <sys:String x:Key="Str_StatusInvalidDaliAddress">DALI short address must be blank or an integer between 0 and 63.</sys:String>
     <sys:String x:Key="Str_StatusInvalidChannelIndex">Channel index must be blank or a non-negative integer.</sys:String>

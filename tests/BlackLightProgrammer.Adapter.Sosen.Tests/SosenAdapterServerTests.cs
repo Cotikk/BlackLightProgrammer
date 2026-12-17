@@ -106,7 +106,7 @@ public sealed class SosenAdapterServerTests : IDisposable
             JsonRpcResponse connectResp = await CallAsync(
                 "2",
                 "adapter.connect",
-                new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc, dryRun = false });
+                new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc });
             Assert.Null(connectResp.Error);
             Assert.Equal(1, backend.SelectedPortIndex);
 
@@ -156,7 +156,7 @@ public sealed class SosenAdapterServerTests : IDisposable
     }
 
     [Fact]
-    public async Task Connect_WhileLiveConnected_DisconnectsPriorLivePort_IncludingSwitchToDryRun()
+    public async Task Connect_WhileLiveConnected_DisconnectsPriorLivePort()
     {
         string payloadRoot = CreateMinimalStagedLayout();
         string? prevEnv = Environment.GetEnvironmentVariable(SosenPayloadLocator.VendorRootEnvironmentVariable);
@@ -204,18 +204,17 @@ public sealed class SosenAdapterServerTests : IDisposable
             }
 
             // Live connect -> live connect (different port): must disconnect prior live port first.
-            Assert.Null((await CallAsync("1", "adapter.connect", new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc, dryRun = false })).Error);
+            Assert.Null((await CallAsync("1", "adapter.connect", new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc })).Error);
             Assert.Equal(0, backend.DisconnectCalls);
 
-            Assert.Null((await CallAsync("2", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false })).Error);
+            Assert.Null((await CallAsync("2", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom })).Error);
             Assert.Equal(1, backend.DisconnectCalls);
             Assert.Equal(0, backend.SelectedPortIndex);
 
-            // Live connect -> dryRun connect: must ALSO disconnect active live port instead of leaking it.
-            Assert.Null((await CallAsync("3", "adapter.connect", new { portId = "DRYRUN-1", transportKind = TransportKind.SerialCom, dryRun = true })).Error);
+            // Explicit disconnect disconnects active live port and subsequent disconnect is a no-op.
+            Assert.Null((await CallAsync("3", "adapter.disconnect")).Error);
             Assert.Equal(2, backend.DisconnectCalls);
 
-            // Disconnect from dryRun must not call native Disconnect again.
             Assert.Null((await CallAsync("4", "adapter.disconnect")).Error);
             Assert.Equal(2, backend.DisconnectCalls);
 
@@ -298,30 +297,10 @@ public sealed class SosenAdapterServerTests : IDisposable
             DriverSchema adHocSchema = adHocSchemaResp.Result!.Value.Deserialize<DriverSchema>(JsonRpcSerializer.Options)!;
             Assert.Equal("SS-AD-HOC-EXT", adHocSchema.ModelId);
 
-            // 4. Dry-run writeDriver + readDriver + writeProgrammer + readProgrammer + exportVendorFile on ad-hoc model.
-            Assert.Null((await CallAsync("4", "adapter.connect", new { portId = "DRYRUN-COM1", transportKind = TransportKind.SerialCom, dryRun = true })).Error);
-
-            var editedValues = adHocSchema.Parameters.ToDictionary(p => p.Key, p => p.DefaultValue, StringComparer.Ordinal);
-            editedValues["output_current_ma"] = ParameterValue.FromNumber(650);
-            var proposedDriver = new DriverSnapshot("sosen", "SS-AD-HOC-EXT", null, editedValues, false);
-
-            Assert.Null((await CallAsync("5", "adapter.writeDriver", new { snapshot = proposedDriver, dryRun = true })).Error);
-            JsonRpcResponse readDrvResp = await CallAsync("6", "adapter.readDriver", new { modelId = "SS-AD-HOC-EXT" });
-            Assert.Null(readDrvResp.Error);
-            DriverSnapshot readDrv = readDrvResp.Result!.Value.Deserialize<DriverSnapshot>(JsonRpcSerializer.Options)!;
-            Assert.Equal(650, readDrv.Values["output_current_ma"].NumberValue);
-
-            var progValues = new Dictionary<string, ParameterValue>(editedValues, StringComparer.Ordinal)
-            {
-                ["output_current_ma"] = ParameterValue.FromNumber(700)
-            };
+            // 4. exportVendorFile on ad-hoc model succeeds after switching away.
+            var progValues = adHocSchema.Parameters.ToDictionary(p => p.Key, p => p.DefaultValue, StringComparer.Ordinal);
+            progValues["output_current_ma"] = ParameterValue.FromNumber(700);
             var proposedProg = new DriverSnapshot("sosen", "SS-AD-HOC-EXT", null, progValues, false);
-            Assert.Null((await CallAsync("7", "adapter.writeProgrammer", new { snapshot = proposedProg, dryRun = true })).Error);
-
-            JsonRpcResponse readProgResp = await CallAsync("8", "adapter.readProgrammer", new { modelId = "SS-AD-HOC-EXT" });
-            Assert.Null(readProgResp.Error);
-            DriverSnapshot readProg = readProgResp.Result!.Value.Deserialize<DriverSnapshot>(JsonRpcSerializer.Options)!;
-            Assert.Equal(700, readProg.Values["output_current_ma"].NumberValue);
 
             JsonRpcResponse exportResp = await CallAsync("9", "adapter.exportVendorFile", new { path = adHocExportPath, snapshot = proposedProg });
             Assert.Null(exportResp.Error);
@@ -329,8 +308,8 @@ public sealed class SosenAdapterServerTests : IDisposable
             Assert.Equal("SS-AD-HOC-EXT", backend.LastSavedModelName);
             Assert.True(File.Exists(adHocExportPath));
 
-            // 5. Live connect + readDriver on ad-hoc model succeeds after clearing dry-run state.
-            Assert.Null((await CallAsync("10", "adapter.connect", new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc, dryRun = false })).Error);
+            // 5. Live connect + readDriver on ad-hoc model succeeds.
+            Assert.Null((await CallAsync("10", "adapter.connect", new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc })).Error);
             JsonRpcResponse liveReadResp = await CallAsync("11", "adapter.readDriver", new { modelId = "SS-AD-HOC-EXT" });
             Assert.Null(liveReadResp.Error);
             DriverSnapshot liveRead = liveReadResp.Result!.Value.Deserialize<DriverSnapshot>(JsonRpcSerializer.Options)!;
@@ -411,7 +390,7 @@ public sealed class SosenAdapterServerTests : IDisposable
             editedValues["output_current_ma"] = ParameterValue.FromNumber(820);
             var cleanSnapshot = new DriverSnapshot("sosen", "SS-FAKE-DALI", null, editedValues, false);
 
-            Assert.Null((await CallAsync("2", "adapter.connect", new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc, dryRun = false })).Error);
+            Assert.Null((await CallAsync("2", "adapter.connect", new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc })).Error);
 
             // 1. Cold write / export before any read or import uses catalog defaults (zeros at unmapped offsets).
             Assert.Null((await CallAsync("3", "adapter.writeDriver", new { snapshot = cleanSnapshot })).Error);
@@ -623,7 +602,7 @@ public sealed class SosenAdapterServerTests : IDisposable
             Task serverTask = server.RunAsync(runCts.Token);
 
             await clientChannel.WriteMessageAsync(
-                JsonRpcRequest.Create("1", "adapter.connect", new { portId = "DRYRUN-COM1", transportKind = TransportKind.SerialCom, dryRun = true }),
+                JsonRpcRequest.Create("1", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom }),
                 runCts.Token);
 
             // Connect emits a capture.frame whose write fails; FlushCapturesAsync must complete promptly with the exception instead of hanging.
@@ -702,7 +681,7 @@ public sealed class SosenAdapterServerTests : IDisposable
             JsonRpcResponse resp = await CallAsync(
                 "1",
                 "adapter.connect",
-                new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false });
+                new { portId = "COM5", transportKind = TransportKind.SerialCom });
             Assert.Null(resp.Error);
 
             var frames = notifications
@@ -752,7 +731,7 @@ public sealed class SosenAdapterServerTests : IDisposable
             Task serverTask = server.RunAsync(runCts.Token);
 
             await clientChannel.WriteMessageAsync(
-                JsonRpcRequest.Create("1", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false }),
+                JsonRpcRequest.Create("1", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom }),
                 runCts.Token);
 
             JsonRpcResponse? connectResp = null;
@@ -806,7 +785,7 @@ public sealed class SosenAdapterServerTests : IDisposable
             Task serverTask = server.RunAsync(runCts.Token);
 
             await clientChannel.WriteMessageAsync(
-                JsonRpcRequest.Create("1", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false }),
+                JsonRpcRequest.Create("1", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom }),
                 runCts.Token);
 
             JsonRpcResponse? connectResp = null;
@@ -888,7 +867,7 @@ public sealed class SosenAdapterServerTests : IDisposable
                 }
             }
 
-            Assert.Null((await CallAsync("1", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false })).Error);
+            Assert.Null((await CallAsync("1", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom })).Error);
 
             JsonRpcResponse schemaResp = await CallAsync("2", "adapter.getModelSchema", new { modelId = "SS-FAKE-DALI" });
             Assert.Null(schemaResp.Error);
@@ -898,7 +877,7 @@ public sealed class SosenAdapterServerTests : IDisposable
             var snapshot = new DriverSnapshot("sosen", "SS-FAKE-DALI", null, values, false);
 
             notifications.Clear();
-            JsonRpcResponse writeResp = await CallAsync("3", "adapter.writeDriver", new { snapshot, dryRun = false });
+            JsonRpcResponse writeResp = await CallAsync("3", "adapter.writeDriver", new { snapshot });
             Assert.Null(writeResp.Error);
 
             var frames = notifications
@@ -1009,7 +988,7 @@ public sealed class SosenAdapterServerTests : IDisposable
 
             // 1. listPorts and connect must NOT trigger the heavy GuidsV3Size catalog load.
             Assert.Null((await CallAsync("1", "adapter.listPorts")).Error);
-            Assert.Null((await CallAsync("2", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom, dryRun = false })).Error);
+            Assert.Null((await CallAsync("2", "adapter.connect", new { portId = "COM5", transportKind = TransportKind.SerialCom })).Error);
             Assert.Equal(0, backend.GuidsV3SizeCalls);
 
             // 2. Live readDriver with null modelId must auto-detect hardware model WITHOUT loading catalog.
@@ -1117,7 +1096,7 @@ public sealed class SosenAdapterServerTests : IDisposable
             JsonRpcResponse connResp = await CallAsync(
                 "2",
                 "adapter.connect",
-                new { portId = "COM7", transportKind = TransportKind.SerialCom, dryRun = false });
+                new { portId = "COM7", transportKind = TransportKind.SerialCom });
             Assert.Null(connResp.Error);
             Assert.Equal(1, backend.SelectedPortIndex);
 

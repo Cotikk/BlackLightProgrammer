@@ -117,7 +117,7 @@ public class T4tpAdapterIpcTests
     }
 
     [Fact]
-    public async Task T4tpIpc_DryRunConnectReadAndWriteDriverAndProgrammer_EmitsCaptureFrames()
+    public async Task T4tpIpc_ConnectAndDisconnect_EmitsCaptureFrames()
     {
         var leaseManager = new TransportLeaseManager();
         var captures = new ConcurrentQueue<CaptureFrameEntry>();
@@ -129,29 +129,13 @@ public class T4tpAdapterIpcTests
         host.CaptureFrameReceived += (_, entry) => captures.Enqueue(entry);
 
         await host.StartAsync();
-        await host.ConnectAsync("COM7", TransportKind.SerialCom, dryRun: true);
-
-        var initial = await host.ReadDriverAsync("AM52320");
-        Assert.Equal("AM52320", initial.ModelId, ignoreCase: true);
-        Assert.True(initial.IsFromLiveRead);
-
-        var updatedValues = new Dictionary<string, ParameterValue>(initial.Values, StringComparer.OrdinalIgnoreCase)
-        {
-            ["cur.0"] = ParameterValue.FromNumber(820)
-        };
-        var updatedSnapshot = initial with { Values = updatedValues, IsFromLiveRead = false };
-
-        await host.WriteDriverAsync(updatedSnapshot, dryRun: true);
-        var readBackDriver = await host.ReadDriverAsync("AM52320");
-        Assert.Equal(820, readBackDriver.Values["cur.0"].NumberValue);
-
-        await host.WriteProgrammerAsync(updatedSnapshot, dryRun: true);
-        var readBackProg = await host.ReadProgrammerAsync("AM52320");
-        Assert.Equal(820, readBackProg.Values["cur.0"].NumberValue);
-
+        await host.ConnectAsync("COM7", TransportKind.SerialCom);
         await host.DisconnectAsync();
 
-        Assert.NotEmpty(captures);
-        Assert.All(captures, c => Assert.Equal("t4tp", c.BrandId));
+        var frames = captures.ToArray();
+        Assert.NotEmpty(frames);
+        Assert.All(frames, c => Assert.Equal("t4tp", c.BrandId));
+        Assert.Contains(frames, f => f.Summary.Contains("Connected port=COM7", StringComparison.Ordinal));
+        Assert.Contains(frames, f => f.Summary.Contains("Disconnected port=COM7", StringComparison.Ordinal));
     }
 }

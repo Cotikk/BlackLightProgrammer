@@ -46,8 +46,6 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
     private readonly WriteSafetyCoordinator _safetyCoordinator = new();
     private readonly Dictionary<string, T4tpParsedFeaSchema> _schemaCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _cachedOsrtupPaths = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Dictionary<string, ParameterValue>> _dryRunDriverMemory = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Dictionary<string, ParameterValue>> _dryRunProgrammerMemory = new(StringComparer.OrdinalIgnoreCase);
     private readonly Channel<CaptureWorkItem> _captureChannel = Channel.CreateUnbounded<CaptureWorkItem>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private readonly CancellationTokenSource _shutdownCts = new();
@@ -61,7 +59,6 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
     private bool _isConnected;
     private string? _connectedPortId;
     private TransportKind _connectedTransport = TransportKind.SerialCom;
-    private bool _connectedDryRun;
     private bool _disposed;
 
     public T4tpAdapterServer(JsonRpcLineChannel channel)
@@ -238,23 +235,18 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
     {
         var portId = ReadRequiredStringParam(request.Params, "portId");
         var transport = ReadRequiredTransportParam(request.Params, "transportKind");
-        var dryRun = ReadOptionalBoolParam(request.Params, "dryRun") ?? false;
 
         _isConnected = true;
         _connectedPortId = portId.Trim();
         _connectedTransport = transport;
-        _connectedDryRun = dryRun;
 
         QueueCaptureFrame(
             CaptureDirection.Info,
             transport.ToString(),
-            $"Connected port={_connectedPortId} transport={transport} dryRun={dryRun}");
+            $"Connected port={_connectedPortId} transport={transport}");
         await FlushCapturesAsync(ct).ConfigureAwait(false);
 
-        if (!dryRun)
-        {
-            _ = PrewarmOnPremSafeAsync();
-        }
+        _ = PrewarmOnPremSafeAsync();
 
         return JsonRpcResponse.Success(request.Id, new { connected = true });
     }
@@ -266,7 +258,6 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
 
         _isConnected = false;
         _connectedPortId = null;
-        _connectedDryRun = false;
         _bridge?.InvalidateCachedSession();
 
         QueueCaptureFrame(
@@ -352,21 +343,6 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         EnsureConnected();
         var modelId = ReadOptionalStringParam(request.Params, "modelId");
 
-        if (_connectedDryRun)
-        {
-            var effectiveModelId = string.IsNullOrWhiteSpace(modelId) ? "AM52320" : modelId;
-            var (entry, parsedSchema) = await ResolveCatalogAndSchemaAsync(effectiveModelId, ct).ConfigureAwait(false);
-            var snapshot = BuildDryRunSnapshot(entry, parsedSchema, _dryRunDriverMemory);
-
-            QueueCaptureFrame(
-                CaptureDirection.Rx,
-                _connectedTransport.ToString(),
-                $"Dry-Run ReadDriver model={entry.ModelId} port={_connectedPortId}");
-            await FlushCapturesAsync(ct).ConfigureAwait(false);
-
-            return JsonRpcResponse.Success(request.Id, snapshot);
-        }
-
         var liveSnapshot = await ReadLiveHardwareAsync(modelId, isOfflineProgrammerTarget: false, ct).ConfigureAwait(false);
         await FlushCapturesAsync(ct).ConfigureAwait(false);
         return JsonRpcResponse.Success(request.Id, liveSnapshot);
@@ -376,47 +352,19 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
     {
         EnsureConnected();
         var snapshot = ReadRequiredParam<DriverSnapshot>(request.Params, "snapshot");
-        var callDryRun = ReadOptionalBoolParam(request.Params, "dryRun") ?? false;
-        var isDryRun = _connectedDryRun || callDryRun;
 
         var (entry, parsedSchema) = await ResolveCatalogAndSchemaAsync(snapshot.ModelId, ct).ConfigureAwait(false);
         ValidateSnapshot(parsedSchema.Schema, snapshot);
 
-        if (isDryRun)
-        {
-            SaveDryRunSnapshot(entry.ModelId, parsedSchema, snapshot, _dryRunDriverMemory);
-            QueueCaptureFrame(
-                CaptureDirection.Tx,
-                _connectedTransport.ToString(),
-                $"Dry-Run WriteDriver model={entry.ModelId} port={_connectedPortId} params={snapshot.Values.Count}");
-            await FlushCapturesAsync(ct).ConfigureAwait(false);
-            return JsonRpcResponse.Success(request.Id, new { written = true, dryRun = true });
-        }
-
         await WriteLiveHardwareAsync(entry, parsedSchema, snapshot, isOfflineProgrammerTarget: false, ct).ConfigureAwait(false);
         await FlushCapturesAsync(ct).ConfigureAwait(false);
-        return JsonRpcResponse.Success(request.Id, new { written = true, dryRun = false });
+        return JsonRpcResponse.Success(request.Id, new { written = true });
     }
 
     private async Task<JsonRpcResponse> HandleReadProgrammerAsync(JsonRpcRequest request, CancellationToken ct)
     {
         EnsureConnected();
         var modelId = ReadOptionalStringParam(request.Params, "modelId");
-
-        if (_connectedDryRun)
-        {
-            var effectiveModelId = string.IsNullOrWhiteSpace(modelId) ? "AM52320" : modelId;
-            var (entry, parsedSchema) = await ResolveCatalogAndSchemaAsync(effectiveModelId, ct).ConfigureAwait(false);
-            var snapshot = BuildDryRunSnapshot(entry, parsedSchema, _dryRunProgrammerMemory);
-
-            QueueCaptureFrame(
-                CaptureDirection.Rx,
-                _connectedTransport.ToString(),
-                $"Dry-Run ReadProgrammer model={entry.ModelId} port={_connectedPortId}");
-            await FlushCapturesAsync(ct).ConfigureAwait(false);
-
-            return JsonRpcResponse.Success(request.Id, snapshot);
-        }
 
         var liveSnapshot = await ReadLiveHardwareAsync(modelId, isOfflineProgrammerTarget: true, ct).ConfigureAwait(false);
         await FlushCapturesAsync(ct).ConfigureAwait(false);
@@ -427,26 +375,13 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
     {
         EnsureConnected();
         var snapshot = ReadRequiredParam<DriverSnapshot>(request.Params, "snapshot");
-        var callDryRun = ReadOptionalBoolParam(request.Params, "dryRun") ?? false;
-        var isDryRun = _connectedDryRun || callDryRun;
 
         var (entry, parsedSchema) = await ResolveCatalogAndSchemaAsync(snapshot.ModelId, ct).ConfigureAwait(false);
         ValidateSnapshot(parsedSchema.Schema, snapshot);
 
-        if (isDryRun)
-        {
-            SaveDryRunSnapshot(entry.ModelId, parsedSchema, snapshot, _dryRunProgrammerMemory);
-            QueueCaptureFrame(
-                CaptureDirection.Tx,
-                _connectedTransport.ToString(),
-                $"Dry-Run WriteProgrammer model={entry.ModelId} port={_connectedPortId} params={snapshot.Values.Count}");
-            await FlushCapturesAsync(ct).ConfigureAwait(false);
-            return JsonRpcResponse.Success(request.Id, new { written = true, dryRun = true });
-        }
-
         await WriteLiveHardwareAsync(entry, parsedSchema, snapshot, isOfflineProgrammerTarget: true, ct).ConfigureAwait(false);
         await FlushCapturesAsync(ct).ConfigureAwait(false);
-        return JsonRpcResponse.Success(request.Id, new { written = true, dryRun = false });
+        return JsonRpcResponse.Success(request.Id, new { written = true });
     }
 
     private async Task<DriverSnapshot> ReadLiveHardwareAsync(
@@ -600,52 +535,6 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             var summary = string.Join("; ", report.ValidationIssues.Select(i => i.Message));
             throw new InvalidOperationException($"Parameter validation failed: {summary}");
         }
-    }
-
-    private static DriverSnapshot BuildDryRunSnapshot(
-        T4tpCatalogEntry entry,
-        T4tpParsedFeaSchema parsedSchema,
-        Dictionary<string, Dictionary<string, ParameterValue>> memory)
-    {
-        Dictionary<string, ParameterValue> values;
-        if (memory.TryGetValue(entry.ModelId, out var stored))
-        {
-            values = new Dictionary<string, ParameterValue>(stored, StringComparer.OrdinalIgnoreCase);
-        }
-        else
-        {
-            values = parsedSchema.Schema.Parameters.ToDictionary(
-                p => p.Key,
-                p => p.DefaultValue,
-                StringComparer.OrdinalIgnoreCase);
-            memory[entry.ModelId] = new Dictionary<string, ParameterValue>(values, StringComparer.OrdinalIgnoreCase);
-        }
-
-        return new DriverSnapshot(
-            BrandId: "t4tp",
-            ModelId: entry.ModelId,
-            ReportedHardwareModelId: entry.ModelId,
-            Values: values,
-            IsFromLiveRead: true);
-    }
-
-    private static void SaveDryRunSnapshot(
-        string modelId,
-        T4tpParsedFeaSchema parsedSchema,
-        DriverSnapshot incoming,
-        Dictionary<string, Dictionary<string, ParameterValue>> memory)
-    {
-        var merged = parsedSchema.Schema.Parameters.ToDictionary(
-            p => p.Key,
-            p => p.DefaultValue,
-            StringComparer.OrdinalIgnoreCase);
-
-        foreach (var (key, val) in incoming.Values)
-        {
-            merged[key] = val;
-        }
-
-        memory[modelId] = merged;
     }
 
     private static DriverSnapshot BuildSnapshotFromImportedProject(
@@ -1049,29 +938,6 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
             {
                 return prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString() : null;
-            }
-        }
-
-        return null;
-    }
-
-    private static bool? ReadOptionalBoolParam(JsonElement? @params, string name)
-    {
-        if (!@params.HasValue || @params.Value.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        foreach (var prop in @params.Value.EnumerateObject())
-        {
-            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
-            {
-                return prop.Value.ValueKind switch
-                {
-                    JsonValueKind.True => true,
-                    JsonValueKind.False => false,
-                    _ => null
-                };
             }
         }
 

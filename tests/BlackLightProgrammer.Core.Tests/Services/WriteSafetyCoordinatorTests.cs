@@ -108,11 +108,9 @@ public class WriteSafetyCoordinatorTests
             schema,
             proposed,
             liveBaseline,
-            dryRun: false,
             forceModelMismatchOverride: false);
 
         Assert.False(result.Succeeded);
-        Assert.False(result.WasDryRun);
         Assert.False(result.VerifiedByReadback);
         Assert.NotNull(result.ErrorMessage);
         Assert.Contains("SS-150VA", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
@@ -150,11 +148,9 @@ public class WriteSafetyCoordinatorTests
             schema,
             proposed,
             liveBaseline,
-            dryRun: false,
             forceModelMismatchOverride: true);
 
         Assert.True(verifiedResult.Succeeded);
-        Assert.False(verifiedResult.WasDryRun);
         Assert.True(verifiedResult.VerifiedByReadback);
         Assert.Empty(verifiedResult.ReadbackMismatches);
         Assert.Equal(1, matchingClient.WriteDriverCallCount);
@@ -176,7 +172,6 @@ public class WriteSafetyCoordinatorTests
             schema,
             proposed,
             liveBaseline,
-            dryRun: false,
             forceModelMismatchOverride: true);
 
         Assert.False(mismatchResult.Succeeded);
@@ -211,7 +206,6 @@ public class WriteSafetyCoordinatorTests
             schema,
             proposed,
             liveReadBaseline: null,
-            dryRun: false,
             forceModelMismatchOverride: true);
 
         Assert.False(result.Succeeded);
@@ -244,7 +238,7 @@ public class WriteSafetyCoordinatorTests
     }
 
     [Fact]
-    public async Task DryRun_ReturnsDiffWithoutCallingHardwareWrite()
+    public void BuildPreflight_ReturnsDiffWithoutCallingHardwareWrite()
     {
         var coordinator = new WriteSafetyCoordinator();
         var schema = CreateTestSchema("SS-200VA");
@@ -257,20 +251,6 @@ public class WriteSafetyCoordinatorTests
         var preflight = coordinator.BuildPreflight(schema, proposed, liveReadBaseline: null);
         Assert.True(preflight.IsValid);
         Assert.Equal(2, preflight.Diffs.Count);
-
-        var result = await coordinator.ExecuteWriteAsync(
-            client,
-            schema,
-            proposed,
-            liveReadBaseline: null,
-            dryRun: true,
-            forceModelMismatchOverride: false);
-
-        Assert.True(result.Succeeded);
-        Assert.True(result.WasDryRun);
-        Assert.False(result.VerifiedByReadback);
-        Assert.Empty(result.ReadbackMismatches);
-        Assert.Null(result.ErrorMessage);
         Assert.Equal(0, client.WriteDriverCallCount);
         Assert.Equal(0, client.ReadDriverCallCount);
     }
@@ -373,7 +353,6 @@ public class WriteSafetyCoordinatorTests
             schema,
             proposed,
             liveBaseline,
-            dryRun: false,
             forceModelMismatchOverride: false);
 
         Assert.True(result.Succeeded);
@@ -462,7 +441,6 @@ public class WriteSafetyCoordinatorTests
             schema,
             proposed,
             liveBaseline,
-            dryRun: false,
             forceModelMismatchOverride: false);
 
         Assert.False(result.Succeeded);
@@ -489,11 +467,9 @@ public class WriteSafetyCoordinatorTests
             schema,
             proposed,
             liveReadBaseline: null,
-            dryRun: false,
             forceModelMismatchOverride: false);
 
         Assert.True(result.Succeeded);
-        Assert.False(result.WasDryRun);
         Assert.True(result.VerifiedByReadback);
         Assert.Empty(result.ReadbackMismatches);
         Assert.Same(proposed, result.ReadbackSnapshot);
@@ -548,7 +524,7 @@ public class WriteSafetyCoordinatorTests
         public Task<DriverSchema> GetModelSchemaAsync(string modelId, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task ConnectAsync(string portId, TransportKind transportKind, bool dryRun, CancellationToken ct = default) =>
+        public Task ConnectAsync(string portId, TransportKind transportKind, CancellationToken ct = default) =>
             Task.CompletedTask;
 
         public Task DisconnectAsync(CancellationToken ct = default) =>
@@ -560,7 +536,7 @@ public class WriteSafetyCoordinatorTests
             return Task.FromResult(ReadbackOverride ?? LastWrittenSnapshot ?? CreateSnapshot(modelId: modelId ?? "MOCK-CC-150W", isFromLiveRead: true));
         }
 
-        public Task WriteDriverAsync(DriverSnapshot snapshot, TargetAddress? target = null, bool dryRun = false, CancellationToken ct = default)
+        public Task WriteDriverAsync(DriverSnapshot snapshot, TargetAddress? target = null, CancellationToken ct = default)
         {
             WriteDriverCallCount++;
             LastWrittenSnapshot = snapshot;
@@ -571,7 +547,7 @@ public class WriteSafetyCoordinatorTests
         public Task<DriverSnapshot> ReadProgrammerAsync(string? modelId = null, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task WriteProgrammerAsync(DriverSnapshot snapshot, bool dryRun = false, CancellationToken ct = default) =>
+        public Task WriteProgrammerAsync(DriverSnapshot snapshot, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<VendorFileData> ImportVendorFileAsync(string path, CancellationToken ct = default) =>

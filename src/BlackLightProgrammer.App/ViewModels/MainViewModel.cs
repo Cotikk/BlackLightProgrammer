@@ -106,9 +106,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private bool _isBusy;
 
-    [ObservableProperty]
-    private bool _defaultDryRunSetting;
-
     public MainViewModel(
         AppSettingsService settingsService,
         PortBindingStore portBindingStore,
@@ -208,32 +205,30 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public bool CanReadDriver =>
         !IsBusy &&
         DeviceBar.IsConnected &&
-        (DeviceBar.ActiveCapabilities?.SupportsDriverReadWrite ?? false) &&
-        (!DeviceBar.DryRunEnabled || ParameterEditor.HasSchema);
+        (DeviceBar.ActiveCapabilities?.SupportsDriverReadWrite ?? false);
 
     public bool CanWriteDriver =>
         !IsBusy &&
+        DeviceBar.IsConnected &&
         ParameterEditor.HasSchema &&
-        (DeviceBar.IsConnected || DeviceBar.DryRunEnabled) &&
         (DeviceBar.ActiveCapabilities?.SupportsDriverReadWrite ?? false);
 
     public bool CanReadProgrammer =>
         !IsBusy &&
         DeviceBar.IsConnected &&
-        (DeviceBar.ActiveCapabilities?.SupportsProgrammerMemory ?? false) &&
-        (!DeviceBar.DryRunEnabled || ParameterEditor.HasSchema);
+        (DeviceBar.ActiveCapabilities?.SupportsProgrammerMemory ?? false);
 
     public bool CanWriteProgrammer =>
         !IsBusy &&
+        DeviceBar.IsConnected &&
         ParameterEditor.HasSchema &&
-        (DeviceBar.IsConnected || DeviceBar.DryRunEnabled) &&
         (DeviceBar.ActiveCapabilities?.SupportsProgrammerMemory ?? false);
 
     public bool CanResetDefaults => !IsBusy && ParameterEditor.HasSchema;
 
     public bool CanLoadCatalogModel => !IsBusy && SelectedModel is not null;
 
-    public bool ShowDisconnectedActionHint => !DeviceBar.IsConnected && !DeviceBar.DryRunEnabled;
+    public bool ShowDisconnectedActionHint => !DeviceBar.IsConnected;
 
     public Func<WriteDiffViewModel, bool?>? ShowWriteDiffDialogHandler { get; set; }
 
@@ -287,21 +282,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         NotifyActionCommands();
     }
 
-    partial void OnDefaultDryRunSettingChanged(bool value)
-    {
-        if (!_initialized)
-        {
-            return;
-        }
-
-        if (!DeviceBar.IsConnected)
-        {
-            DeviceBar.DryRunEnabled = value;
-        }
-
-        SaveCurrentSettings();
-    }
-
     partial void OnSelectedModelChanged(CatalogModelItemViewModel? value)
     {
         LoadCatalogModelCommand.NotifyCanExecuteChanged();
@@ -316,8 +296,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         var settings = _settingsService.Load();
-        DefaultDryRunSetting = settings.DryRunEnabled;
-        DeviceBar.DryRunEnabled = settings.DryRunEnabled;
         CaptureConsole.IsExpanded = settings.IsCaptureConsoleExpanded;
 
         _favoriteModelIds.Clear();
@@ -446,18 +424,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             try
             {
-                await host.ConnectAsync(selectedPort.PortId, selectedPort.Kind, DeviceBar.DryRunEnabled);
+                await host.ConnectAsync(selectedPort.PortId, selectedPort.Kind);
                 DeviceBar.IsConnected = true;
                 DeviceBar.ConnectedPortId = selectedPort.PortId;
                 DeviceBar.ConnectedTransport = selectedPort.Kind;
                 UpdateLeaseStatus();
 
-                var drySuffix = DeviceBar.DryRunEnabled ? AppStrings.Get("Str_StatusDryRunSuffix") : string.Empty;
                 StatusText = AppStrings.Format(
                     "Str_StatusConnectedFormat",
                     selectedPort.PortId,
-                    FormatTransportKind(selectedPort.Kind),
-                    drySuffix);
+                    FormatTransportKind(selectedPort.Kind));
                 SaveCurrentSettings();
             }
             catch
@@ -572,10 +548,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var requestedModelId = DeviceBar.DryRunEnabled ? ParameterEditor.Schema?.ModelId : null;
         await ExecuteSafeAsync(async () =>
         {
-            var snapshot = await _activeHost.ReadDriverAsync(requestedModelId, target);
+            var snapshot = await _activeHost.ReadDriverAsync(modelId: null, target);
             var resolvedModelId = string.IsNullOrWhiteSpace(snapshot.ModelId)
                 ? snapshot.ReportedHardwareModelId
                 : snapshot.ModelId;
@@ -623,7 +598,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             WriteTargetKind.Driver,
             schema,
             preflight,
-            DeviceBar.DryRunEnabled,
             async (forceOverride, ct) =>
             {
                 try
@@ -634,38 +608,28 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                         schema,
                         proposed,
                         liveBaseline,
-                        DeviceBar.DryRunEnabled,
                         forceOverride,
                         target,
                         ct);
 
                     if (result.Succeeded)
                     {
-                        if (result.WasDryRun)
+                        var hwModel = result.ReadbackSnapshot?.ReportedHardwareModelId
+                            ?? liveBaseline?.ReportedHardwareModelId
+                            ?? schema.ModelId;
+                        var newBaseline = (result.ReadbackSnapshot ?? proposed) with
                         {
-                            LogDryRunCaptureSummary(schema, WriteTargetKind.Driver, preflight.Diffs.Count);
-                        }
-                        else
-                        {
-                            var hwModel = result.ReadbackSnapshot?.ReportedHardwareModelId
-                                ?? liveBaseline?.ReportedHardwareModelId
-                                ?? schema.ModelId;
-                            var newBaseline = (result.ReadbackSnapshot ?? proposed) with
-                            {
-                                ReportedHardwareModelId = hwModel,
-                                IsFromLiveRead = result.VerifiedByReadback
-                            };
-                            ParameterEditor.ApplySnapshot(
-                                newBaseline,
-                                setAsLiveBaseline: true,
-                                AppStrings.Format("Str_BaselineLiveReadFormat", hwModel));
-                        }
+                            ReportedHardwareModelId = hwModel,
+                            IsFromLiveRead = result.VerifiedByReadback
+                        };
+                        ParameterEditor.ApplySnapshot(
+                            newBaseline,
+                            setAsLiveBaseline: true,
+                            AppStrings.Format("Str_BaselineLiveReadFormat", hwModel));
 
-                        StatusText = result.WasDryRun
-                            ? AppStrings.Format("Str_StatusWriteDriverDryRunFormat", schema.ModelId)
-                            : result.VerifiedByReadback
-                                ? AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", schema.ModelId)
-                                : AppStrings.Format("Str_StatusWriteDriverUnverifiedFormat", schema.ModelId);
+                        StatusText = result.VerifiedByReadback
+                            ? AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", schema.ModelId)
+                            : AppStrings.Format("Str_StatusWriteDriverUnverifiedFormat", schema.ModelId);
                     }
                     else
                     {
@@ -692,10 +656,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        var requestedModelId = DeviceBar.DryRunEnabled ? ParameterEditor.Schema?.ModelId : null;
         await ExecuteSafeAsync(async () =>
         {
-            var snapshot = await _activeHost.ReadProgrammerAsync(requestedModelId);
+            var snapshot = await _activeHost.ReadProgrammerAsync(modelId: null);
             var resolvedModelId = string.IsNullOrWhiteSpace(snapshot.ModelId)
                 ? snapshot.ReportedHardwareModelId
                 : snapshot.ModelId;
@@ -736,13 +699,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             WriteTargetKind.Programmer,
             schema,
             preflight,
-            DeviceBar.DryRunEnabled,
             async (forceOverride, ct) =>
             {
                 if (!preflight.IsValid)
                 {
                     var details = string.Join("; ", preflight.ValidationIssues.Select(i => $"{i.Key}: {i.Message}"));
-                    return new WriteExecutionResult(false, DeviceBar.DryRunEnabled, false, Array.Empty<ParameterDiffEntry>(), details);
+                    return new WriteExecutionResult(false, false, Array.Empty<ParameterDiffEntry>(), details);
                 }
 
                 if (preflight.HasModelMismatch && !forceOverride)
@@ -751,20 +713,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                         "Str_WriteDiffMismatchBannerFormat",
                         preflight.ReportedModelId ?? AppStrings.Get("Str_UnknownHardwareModel"),
                         preflight.SelectedModelId);
-                    return new WriteExecutionResult(false, DeviceBar.DryRunEnabled, false, Array.Empty<ParameterDiffEntry>(), mismatchMsg);
-                }
-
-                if (DeviceBar.DryRunEnabled)
-                {
-                    LogDryRunCaptureSummary(schema, WriteTargetKind.Programmer, preflight.Diffs.Count);
-                    StatusText = AppStrings.Format("Str_StatusWriteDriverDryRunFormat", schema.ModelId);
-                    return new WriteExecutionResult(true, true, false, Array.Empty<ParameterDiffEntry>(), null);
+                    return new WriteExecutionResult(false, false, Array.Empty<ParameterDiffEntry>(), mismatchMsg);
                 }
 
                 try
                 {
                     var host = await EnsureActiveHostAsync(schema.BrandId, ct);
-                    await host.WriteProgrammerAsync(proposed, dryRun: false, ct);
+                    await host.WriteProgrammerAsync(proposed, ct);
 
                     var caps = DeviceBar.ActiveCapabilities ?? await host.GetCapabilitiesAsync(ct);
                     if (caps.VerifiesDuringWrite)
@@ -782,7 +737,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                         StatusText = AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", schema.ModelId);
                         return new WriteExecutionResult(
                             Succeeded: true,
-                            WasDryRun: false,
                             VerifiedByReadback: true,
                             ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
                             ErrorMessage: null,
@@ -792,7 +746,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     if (!caps.SupportsReadbackVerify)
                     {
                         StatusText = AppStrings.Format("Str_StatusWriteDriverUnverifiedFormat", schema.ModelId);
-                        return new WriteExecutionResult(true, false, false, Array.Empty<ParameterDiffEntry>(), null);
+                        return new WriteExecutionResult(true, false, Array.Empty<ParameterDiffEntry>(), null);
                     }
 
                     var readback = await host.ReadProgrammerAsync(schema.ModelId, ct);
@@ -803,7 +757,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                         StatusText = AppStrings.Format("Str_StatusWriteFailedFormat", failMsg);
                         return new WriteExecutionResult(
                             Succeeded: false,
-                            WasDryRun: false,
                             VerifiedByReadback: false,
                             ReadbackMismatches: comparison.Mismatches,
                             ErrorMessage: failMsg,
@@ -818,7 +771,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     StatusText = AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", schema.ModelId);
                     return new WriteExecutionResult(
                         Succeeded: true,
-                        WasDryRun: false,
                         VerifiedByReadback: true,
                         ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
                         ErrorMessage: null,
@@ -961,26 +913,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         });
     }
 
-    private void LogDryRunCaptureSummary(DriverSchema schema, WriteTargetKind targetKind, int diffCount)
-    {
-        var targetName = targetKind == WriteTargetKind.Driver
-            ? AppStrings.Get("Str_TargetDriver")
-            : AppStrings.Get("Str_TargetProgrammer");
-        var summary = AppStrings.Format(
-            "Str_CaptureDryRunSummaryFormat",
-            schema.ModelId,
-            targetName,
-            diffCount);
-
-        CaptureConsole.AppendFrame(new CaptureFrameEntry(
-            TimestampUtc: DateTimeOffset.UtcNow,
-            BrandId: schema.BrandId,
-            Direction: CaptureDirection.Info,
-            Transport: AppStrings.Get("Str_DryRun"),
-            Summary: summary,
-            HexPayload: null));
-    }
-
     public void SaveCurrentSettings()
     {
         try
@@ -991,7 +923,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 LastBrandId = DeviceBar.SelectedBrandId,
                 LastPortId = DeviceBar.SelectedPort?.Port.PortId,
                 LastTransportKind = DeviceBar.SelectedPort?.Port.Kind,
-                DryRunEnabled = DefaultDryRunSetting || DeviceBar.DryRunEnabled,
                 IsCaptureConsoleExpanded = CaptureConsole.IsExpanded,
                 FavoriteModelIds = _favoriteModelIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray()
             });
@@ -1034,7 +965,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             }
         }
         else if (e.PropertyName is nameof(DeviceBarViewModel.IsConnected) or
-                 nameof(DeviceBarViewModel.DryRunEnabled) or
                  nameof(DeviceBarViewModel.ActiveCapabilities) or
                  nameof(DeviceBarViewModel.SelectedPort) or
                  nameof(DeviceBarViewModel.IsBusy))

@@ -276,10 +276,10 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
         return InvokeAsync<DriverSchema>("adapter.getModelSchema", new { modelId }, ct);
     }
 
-    public async Task ConnectAsync(string portId, TransportKind transportKind, bool dryRun, CancellationToken ct = default)
+    public async Task ConnectAsync(string portId, TransportKind transportKind, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(portId);
-        await InvokeRawAsync("adapter.connect", new { portId, transportKind, dryRun }, ct).ConfigureAwait(false);
+        await InvokeRawAsync("adapter.connect", new { portId, transportKind }, ct).ConfigureAwait(false);
     }
 
     public async Task DisconnectAsync(CancellationToken ct = default)
@@ -293,10 +293,10 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
         return InvokeAsync<DriverSnapshot>("adapter.readDriver", new { modelId = normalizedModelId, target }, ct);
     }
 
-    public async Task WriteDriverAsync(DriverSnapshot snapshot, TargetAddress? target = null, bool dryRun = false, CancellationToken ct = default)
+    public async Task WriteDriverAsync(DriverSnapshot snapshot, TargetAddress? target = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        await InvokeRawAsync("adapter.writeDriver", new { snapshot, target, dryRun }, ct).ConfigureAwait(false);
+        await InvokeRawAsync("adapter.writeDriver", new { snapshot, target }, ct).ConfigureAwait(false);
     }
 
     public Task<DriverSnapshot> ReadProgrammerAsync(string? modelId = null, CancellationToken ct = default)
@@ -305,10 +305,10 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
         return InvokeAsync<DriverSnapshot>("adapter.readProgrammer", new { modelId = normalizedModelId }, ct);
     }
 
-    public async Task WriteProgrammerAsync(DriverSnapshot snapshot, bool dryRun = false, CancellationToken ct = default)
+    public async Task WriteProgrammerAsync(DriverSnapshot snapshot, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        await InvokeRawAsync("adapter.writeProgrammer", new { snapshot, dryRun }, ct).ConfigureAwait(false);
+        await InvokeRawAsync("adapter.writeProgrammer", new { snapshot }, ct).ConfigureAwait(false);
     }
 
     public Task<VendorFileData> ImportVendorFileAsync(string path, CancellationToken ct = default)

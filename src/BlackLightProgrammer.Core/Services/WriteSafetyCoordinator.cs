@@ -30,7 +30,6 @@ public sealed record ReadbackComparisonResult(
 
 public sealed record WriteExecutionResult(
     bool Succeeded,
-    bool WasDryRun,
     bool VerifiedByReadback,
     IReadOnlyList<ParameterDiffEntry> ReadbackMismatches,
     string? ErrorMessage,
@@ -97,7 +96,6 @@ public sealed class WriteSafetyCoordinator
         DriverSchema schema,
         DriverSnapshot proposed,
         DriverSnapshot? liveReadBaseline,
-        bool dryRun,
         bool forceModelMismatchOverride,
         TargetAddress? target = null,
         CancellationToken ct = default)
@@ -112,7 +110,6 @@ public sealed class WriteSafetyCoordinator
             var details = string.Join("; ", preflight.ValidationIssues.Select(i => $"{i.Key}: {i.Message}"));
             return new WriteExecutionResult(
                 Succeeded: false,
-                WasDryRun: dryRun,
                 VerifiedByReadback: false,
                 ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
                 ErrorMessage: $"Validation failed: {details}");
@@ -122,30 +119,18 @@ public sealed class WriteSafetyCoordinator
         {
             return new WriteExecutionResult(
                 Succeeded: false,
-                WasDryRun: dryRun,
                 VerifiedByReadback: false,
                 ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
                 ErrorMessage: $"Hardware model mismatch: connected '{preflight.ReportedModelId}' does not match selected '{preflight.SelectedModelId}'. Enable Force Override to proceed.");
         }
 
-        if (dryRun)
-        {
-            return new WriteExecutionResult(
-                Succeeded: true,
-                WasDryRun: true,
-                VerifiedByReadback: false,
-                ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
-                ErrorMessage: null);
-        }
-
-        await client.WriteDriverAsync(proposed, target, dryRun: false, ct).ConfigureAwait(false);
+        await client.WriteDriverAsync(proposed, target, ct).ConfigureAwait(false);
 
         var capabilities = await client.GetCapabilitiesAsync(ct).ConfigureAwait(false);
         if (capabilities.VerifiesDuringWrite)
         {
             return new WriteExecutionResult(
                 Succeeded: true,
-                WasDryRun: false,
                 VerifiedByReadback: true,
                 ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
                 ErrorMessage: null,
@@ -156,7 +141,6 @@ public sealed class WriteSafetyCoordinator
         {
             return new WriteExecutionResult(
                 Succeeded: true,
-                WasDryRun: false,
                 VerifiedByReadback: false,
                 ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
                 ErrorMessage: null);
@@ -168,7 +152,6 @@ public sealed class WriteSafetyCoordinator
         {
             return new WriteExecutionResult(
                 Succeeded: false,
-                WasDryRun: false,
                 VerifiedByReadback: false,
                 ReadbackMismatches: comparison.Mismatches,
                 ErrorMessage: $"Readback verification detected {comparison.Mismatches.Count} mismatched parameter(s).",
@@ -178,7 +161,6 @@ public sealed class WriteSafetyCoordinator
 
         return new WriteExecutionResult(
             Succeeded: true,
-            WasDryRun: false,
             VerifiedByReadback: true,
             ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
             ErrorMessage: null,

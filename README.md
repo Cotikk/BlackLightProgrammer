@@ -47,7 +47,7 @@
 - **Donanım Güvenlik Kontrolleri:**
   - **Voltaj Düzenleme Kilidi (`Allow Voltage Editing`):** Onay kutusu işaretlenmediği sürece `Output Voltage` alanı ve slider'ı kilitli kalır.
   - **Yazma Öncesi Fark Penceresi (`WriteDiffDialog`) & Geri Okuma Doğrulaması:** Donanıma yazmadan önce değişen her parametreyi (`Önce → Sonra`) gösterir ve desteklenen cihazlarda yazma sonrası geri okuma doğrulaması yapar.
-  - **Deneme Modu (`Dry-Run`) ve Tek Cihaz Port Kilidi (`TransportLeaseManager`):** Çevrimdışı test yapmayı sağlar ve aynı porta birden fazla adaptörün eşzamanlı erişmesini engeller.
+  - **Tek Cihaz Port Kilidi (`TransportLeaseManager`):** Aynı porta birden fazla adaptörün eşzamanlı erişmesini engeller.
   - **Pasif COM / FTDI Tespiti ve El Sıkışma Doğrulaması:** Bilinmeyen portları körü körüne yoklamadan FTDI seri numaralarını (`[SN: ...]`) ayrıştırır ve Sosen CRC-16/CCITT-FALSE kimlik doğrulama paketini (`FE 01 FF 00`) kontrol eder.
 
 ---

@@ -97,7 +97,7 @@ public sealed class SosenAdapterIpcTests
     }
 
     [Fact]
-    public async Task Win64Host_To_Win86SosenWorker_LoadsCapabilitiesModelsAndDryRunWrite()
+    public async Task Win64Host_To_Win86SosenWorker_LoadsCapabilitiesModelsAndVendorFiles()
     {
         Assert.Equal(Architecture.X64, RuntimeInformation.ProcessArchitecture);
 
@@ -162,16 +162,6 @@ public sealed class SosenAdapterIpcTests
             Assert.Contains(daliSchema.Parameters, p => p.Group == "DALI" && p.Key == "dali_min_level_decreasing");
             Assert.Contains(daliSchema.Parameters, p => p.Group == "DALI" && p.Key == "dali_output_response_time_level");
 
-            // Connect in Dry-Run mode (must touch zero hardware ports).
-            await leaseManager.AcquireAsync(
-                brandId: "sosen",
-                portId: "DRYRUN-COM1",
-                kind: TransportKind.SerialCom,
-                disconnectActiveAsync: _ => Task.CompletedTask);
-
-            await host.ConnectAsync("DRYRUN-COM1", TransportKind.SerialCom, dryRun: true);
-            Assert.Contains(capturedFrames.ToArray(), f => f.Direction == CaptureDirection.Info && f.BrandId == "sosen");
-
             ParameterDescriptor currentDesc = schema.Parameters.First(p => p.Key == "output_current_ma");
             double initialMa = currentDesc.DefaultValue.NumberValue!.Value;
             double minMa = currentDesc.Min ?? 100;
@@ -188,18 +178,15 @@ public sealed class SosenAdapterIpcTests
                 IsFromLiveRead: false);
 
             var coordinator = new WriteSafetyCoordinator();
-            WriteExecutionResult safetyDryRun = await coordinator.ExecuteWriteAsync(
-                client: host,
+            WritePreflightReport safetyPreflight = coordinator.BuildPreflight(
                 schema: schema,
                 proposed: proposedSnapshot,
-                liveReadBaseline: null,
-                dryRun: true,
-                forceModelMismatchOverride: false);
+                liveReadBaseline: null);
 
-            Assert.True(safetyDryRun.Succeeded, safetyDryRun.ErrorMessage);
-            Assert.True(safetyDryRun.WasDryRun);
+            Assert.True(safetyPreflight.IsValid);
+            Assert.Contains(safetyPreflight.Diffs, d => d.Key == "output_current_ma");
 
-            // Also verify DALI model defaults + modified 824 register & 1005 level pass WriteSafetyCoordinator end-to-end across IPC.
+            // Also verify DALI model defaults + modified 824 register & 1005 level pass WriteSafetyCoordinator preflight end-to-end.
             var daliValues = daliSchema.Parameters.ToDictionary(p => p.Key, p => p.DefaultValue, StringComparer.Ordinal);
             daliValues["dali_extended_flag_824"] = ParameterValue.FromNumber(42);
             daliValues["dali_min_level_increasing"] = ParameterValue.FromNumber(10);
@@ -210,32 +197,12 @@ public sealed class SosenAdapterIpcTests
                 Values: daliValues,
                 IsFromLiveRead: false);
 
-            WriteExecutionResult daliSafetyDryRun = await coordinator.ExecuteWriteAsync(
-                client: host,
+            WritePreflightReport daliSafetyPreflight = coordinator.BuildPreflight(
                 schema: daliSchema,
                 proposed: proposedDali,
-                liveReadBaseline: null,
-                dryRun: true,
-                forceModelMismatchOverride: false);
-            Assert.True(daliSafetyDryRun.Succeeded, daliSafetyDryRun.ErrorMessage);
-            Assert.True(daliSafetyDryRun.WasDryRun);
-
-            while (capturedFrames.TryDequeue(out _))
-            {
-            }
-
-            // Direct worker dryRun write must emit simulated TX/RX capture frames without calling hardware writes.
-            await host.WriteDriverAsync(proposedSnapshot, dryRun: true);
-            CaptureFrameEntry[] dryRunFrames = capturedFrames.ToArray();
-            Assert.Contains(dryRunFrames, f => f.Direction == CaptureDirection.Tx && !string.IsNullOrWhiteSpace(f.HexPayload));
-            Assert.Contains(dryRunFrames, f => f.Direction == CaptureDirection.Rx && !string.IsNullOrWhiteSpace(f.HexPayload));
-
-            DriverSnapshot dryDriverReadback = await host.ReadDriverAsync(schema.ModelId);
-            Assert.Equal(targetMa, dryDriverReadback.Values["output_current_ma"].NumberValue);
-
-            await host.WriteProgrammerAsync(proposedSnapshot, dryRun: true);
-            DriverSnapshot dryProgrammerReadback = await host.ReadProgrammerAsync(schema.ModelId);
-            Assert.Equal(targetMa, dryProgrammerReadback.Values["output_current_ma"].NumberValue);
+                liveReadBaseline: null);
+            Assert.True(daliSafetyPreflight.IsValid);
+            Assert.Contains(daliSafetyPreflight.Diffs, d => d.Key == "dali_extended_flag_824");
 
             // Vendor file export & import round-trip (.dbo) across x64 <-> x86 IPC.
             string tempDbo = Path.Combine(Path.GetTempPath(), $"blp-sosen-ipc-{Guid.NewGuid():N}.dbo");
@@ -267,15 +234,13 @@ public sealed class SosenAdapterIpcTests
             Assert.NotEqual(0, rpcEx.ErrorCode);
             Assert.True(host.IsRunning);
 
-            await host.DisconnectAsync();
-
             // Missing hardware port on live connect returns AdapterRpcException without crashing worker.
             var portEx = await Assert.ThrowsAsync<AdapterRpcException>(
-                () => host.ConnectAsync("COM_NONEXISTENT_999", TransportKind.SerialCom, dryRun: false));
+                () => host.ConnectAsync("COM_NONEXISTENT_999", TransportKind.SerialCom));
             Assert.NotEqual(0, portEx.ErrorCode);
             Assert.True(host.IsRunning);
 
-            await leaseManager.ReleaseAsync("sosen");
+            Assert.Null(leaseManager.ActiveLease);
         }
 
         Assert.Null(leaseManager.ActiveLease);

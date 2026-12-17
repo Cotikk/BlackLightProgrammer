@@ -76,7 +76,7 @@ public class AdapterProcessHostTests
         Assert.Contains(schema.Parameters, p => p.Kind == ParameterKind.Curve);
 
         var serialPort = ports.First(p => p.Kind == TransportKind.SerialCom);
-        await host.ConnectAsync(serialPort.PortId, TransportKind.SerialCom, dryRun: false);
+        await host.ConnectAsync(serialPort.PortId, TransportKind.SerialCom);
 
         var initialSnapshot = await host.ReadDriverAsync("MOCK-CC-150W");
         Assert.Equal("mock", initialSnapshot.BrandId);
@@ -95,7 +95,7 @@ public class AdapterProcessHostTests
         {
         }
 
-        await host.WriteDriverAsync(updatedSnapshot, dryRun: false);
+        await host.WriteDriverAsync(updatedSnapshot);
 
         var writeFrames = capturedFrames.ToArray();
         Assert.Contains(writeFrames, f => f.Direction == CaptureDirection.Tx && !string.IsNullOrWhiteSpace(f.HexPayload));
@@ -172,7 +172,7 @@ public class AdapterProcessHostTests
             portId: "MOCK-COM1",
             kind: TransportKind.SerialCom,
             disconnectActiveAsync: _ => Task.CompletedTask);
-        await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom, dryRun: false);
+        await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom);
 
         Assert.NotNull(leaseManager.ActiveLease);
 
@@ -207,7 +207,7 @@ public class AdapterProcessHostTests
         await host.StartAsync();
         var ports = await host.ListPortsAsync();
         var nfcPort = ports.First(p => p.Kind == TransportKind.FeigNfc);
-        await host.ConnectAsync(nfcPort.PortId, TransportKind.FeigNfc, dryRun: false);
+        await host.ConnectAsync(nfcPort.PortId, TransportKind.FeigNfc);
 
         var initial = await host.ReadProgrammerAsync("MOCK-NFC-75W");
         Assert.Equal("MOCK-NFC-75W", initial.ModelId);
@@ -217,7 +217,7 @@ public class AdapterProcessHostTests
         {
             ["output_current_ma"] = ParameterValue.FromNumber(nextCurrent)
         };
-        await host.WriteProgrammerAsync(initial with { Values = updatedValues }, dryRun: false);
+        await host.WriteProgrammerAsync(initial with { Values = updatedValues });
 
         var verified = await host.ReadProgrammerAsync("MOCK-NFC-75W");
         Assert.Equal(nextCurrent, verified.Values["output_current_ma"].NumberValue);
@@ -254,7 +254,7 @@ public class AdapterProcessHostTests
             TimeSpan.FromSeconds(10));
 
         await host.StartAsync();
-        await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom, dryRun: false);
+        await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom);
 
         var schema = await host.GetModelSchemaAsync("MOCK-CC-150W");
         var baseline = await host.ReadDriverAsync("MOCK-CC-150W");
@@ -271,11 +271,9 @@ public class AdapterProcessHostTests
             schema: schema,
             proposed: proposed,
             liveReadBaseline: baseline,
-            dryRun: false,
             forceModelMismatchOverride: false);
 
         Assert.True(result.Succeeded, result.ErrorMessage);
-        Assert.False(result.WasDryRun);
         Assert.True(result.VerifiedByReadback);
         Assert.Empty(result.ReadbackMismatches);
     }
@@ -299,7 +297,7 @@ public class AdapterProcessHostTests
         };
 
         await host.StartAsync();
-        await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom, dryRun: false);
+        await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom);
 
         var completed = await Task.WhenAny(diagnosticReceived.Task, Task.Delay(TimeSpan.FromSeconds(2)));
         Assert.Same(diagnosticReceived.Task, completed);
@@ -323,7 +321,7 @@ public class AdapterProcessHostTests
             portId: "MOCK-COM1",
             kind: TransportKind.SerialCom,
             disconnectActiveAsync: _ => Task.CompletedTask);
-        await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom, dryRun: false);
+        await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom);
 
         var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var raceViolations = new ConcurrentQueue<string>();
@@ -392,7 +390,7 @@ public class AdapterProcessHostTests
                 portId: "MOCK-COM1",
                 kind: TransportKind.SerialCom,
                 disconnectActiveAsync: _ => Task.CompletedTask);
-            await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom, dryRun: false);
+            await host.ConnectAsync("MOCK-COM1", TransportKind.SerialCom);
 
             var pendingCrashTask = host.InvokeRawAsync("debug.crash");
 

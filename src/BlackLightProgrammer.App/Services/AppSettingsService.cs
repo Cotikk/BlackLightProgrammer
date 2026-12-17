@@ -9,7 +9,6 @@ public sealed record AppSettings(
     string? LastBrandId = null,
     string? LastPortId = null,
     TransportKind? LastTransportKind = null,
-    bool DryRunEnabled = false,
     bool IsCaptureConsoleExpanded = true,
     double WindowWidth = 1280,
     double WindowHeight = 720,

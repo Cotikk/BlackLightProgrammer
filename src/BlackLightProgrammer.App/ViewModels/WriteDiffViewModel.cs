@@ -37,13 +37,11 @@ public sealed partial class WriteDiffViewModel : ObservableObject
         WriteTargetKind targetKind,
         DriverSchema schema,
         WritePreflightReport preflight,
-        bool isDryRun,
         Func<bool, CancellationToken, Task<WriteExecutionResult>> executeWriteAsync)
     {
         TargetKind = targetKind;
         Schema = schema ?? throw new ArgumentNullException(nameof(schema));
         Preflight = preflight ?? throw new ArgumentNullException(nameof(preflight));
-        IsDryRun = isDryRun;
         _executeWriteAsync = executeWriteAsync ?? throw new ArgumentNullException(nameof(executeWriteAsync));
 
         DiffRows = new ObservableCollection<DiffRowItem>(
@@ -60,8 +58,6 @@ public sealed partial class WriteDiffViewModel : ObservableObject
     public DriverSchema Schema { get; }
 
     public WritePreflightReport Preflight { get; }
-
-    public bool IsDryRun { get; }
 
     public ObservableCollection<DiffRowItem> DiffRows { get; }
 
@@ -104,9 +100,7 @@ public sealed partial class WriteDiffViewModel : ObservableObject
         Preflight.IsValid &&
         (!Preflight.HasModelMismatch || ForceOverride);
 
-    public string ConfirmButtonText => IsDryRun
-        ? AppStrings.Get("Str_WriteDiffConfirmDryRun")
-        : AppStrings.Get("Str_WriteDiffConfirm");
+    public string ConfirmButtonText => AppStrings.Get("Str_WriteDiffConfirm");
 
     public string CancelOrCloseButtonText => HasResult
         ? AppStrings.Get("Str_WriteDiffClose")
@@ -131,11 +125,6 @@ public sealed partial class WriteDiffViewModel : ObservableObject
 
             if (ExecutionResult.Succeeded)
             {
-                if (ExecutionResult.WasDryRun)
-                {
-                    return AppStrings.Get("Str_WriteDiffResultDryRun");
-                }
-
                 if (!ExecutionResult.VerifiedByReadback)
                 {
                     return AppStrings.Get("Str_WriteDiffResultUnverified");
@@ -213,7 +202,6 @@ public sealed partial class WriteDiffViewModel : ObservableObject
         {
             ExecutionResult = new WriteExecutionResult(
                 Succeeded: false,
-                WasDryRun: IsDryRun,
                 VerifiedByReadback: false,
                 ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
                 ErrorMessage: ex.Message);

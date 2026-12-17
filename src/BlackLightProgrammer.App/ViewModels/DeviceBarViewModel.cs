@@ -45,9 +45,6 @@ public sealed partial class DeviceBarViewModel : ObservableObject
     private TransportKind? _connectedTransport;
 
     [ObservableProperty]
-    private bool _dryRunEnabled;
-
-    [ObservableProperty]
     private string _daliShortAddressText = string.Empty;
 
     [ObservableProperty]
@@ -100,9 +97,7 @@ public sealed partial class DeviceBarViewModel : ObservableObject
         SelectedPort?.Port.Kind == TransportKind.DaliBus || SupportsDaliBus;
 
     public string ConnectionStatusText => IsConnected
-        ? (DryRunEnabled
-            ? AppStrings.Get("Str_StatusConnectedDryRun")
-            : AppStrings.Get("Str_StatusConnected"))
+        ? AppStrings.Get("Str_StatusConnected")
         : AppStrings.Get("Str_StatusDisconnected");
 
     public string ConnectButtonText => IsConnected
@@ -128,11 +123,6 @@ public sealed partial class DeviceBarViewModel : ObservableObject
         OnPropertyChanged(nameof(CanEditConnectionSettings));
         OnPropertyChanged(nameof(ConnectionStatusText));
         OnPropertyChanged(nameof(ConnectButtonText));
-    }
-
-    partial void OnDryRunEnabledChanged(bool value)
-    {
-        OnPropertyChanged(nameof(ConnectionStatusText));
     }
 
     partial void OnIsBusyChanged(bool value)

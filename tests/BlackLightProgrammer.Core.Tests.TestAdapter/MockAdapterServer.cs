@@ -27,7 +27,6 @@ internal sealed class MockAdapterServer
     private bool _isConnected;
     private string? _connectedPortId;
     private TransportKind _connectedTransport = TransportKind.SerialCom;
-    private bool _connectedDryRun;
 
     public MockAdapterServer(JsonRpcLineChannel channel)
     {
@@ -117,18 +116,16 @@ internal sealed class MockAdapterServer
             {
                 var portId = RequireStringParam(request.Params, "portId");
                 var transportKind = GetEnumParam(request.Params, "transportKind", TransportKind.SerialCom);
-                var dryRun = GetBoolParam(request.Params, "dryRun", defaultValue: false);
 
                 _isConnected = true;
                 _connectedPortId = portId;
                 _connectedTransport = transportKind;
-                _connectedDryRun = dryRun;
 
-                Console.Out.WriteLine($"[Adapter.Mock] Connected port={portId} transport={transportKind} dryRun={dryRun}");
+                Console.Out.WriteLine($"[Adapter.Mock] Connected port={portId} transport={transportKind}");
 
                 await EmitCaptureAsync(
                     CaptureDirection.Info,
-                    $"Connected to {portId} ({transportKind}, dryRun={dryRun})",
+                    $"Connected to {portId} ({transportKind})",
                     hexPayload: null,
                     ct).ConfigureAwait(false);
 
@@ -140,7 +137,6 @@ internal sealed class MockAdapterServer
                 var previousPort = _connectedPortId ?? "none";
                 _isConnected = false;
                 _connectedPortId = null;
-                _connectedDryRun = false;
 
                 await EmitCaptureAsync(
                     CaptureDirection.Info,
@@ -153,7 +149,7 @@ internal sealed class MockAdapterServer
 
             case "adapter.readDriver":
             {
-                EnsureConnected(allowDryRun: false);
+                EnsureConnected();
                 var modelId = GetOptionalStringParam(request.Params, "modelId") ?? _catalog.ListModels()[0].ModelId;
                 var target = GetOptionalParam<TargetAddress>(request.Params, "target");
                 var schema = RequireSchema(modelId);
@@ -179,33 +175,29 @@ internal sealed class MockAdapterServer
 
             case "adapter.writeDriver":
             {
+                EnsureConnected();
                 var snapshot = RequireParam<DriverSnapshot>(request.Params, "snapshot");
                 var target = GetOptionalParam<TargetAddress>(request.Params, "target");
-                var dryRun = GetBoolParam(request.Params, "dryRun", defaultValue: _connectedDryRun);
-                EnsureConnected(allowDryRun: dryRun);
 
                 var schema = RequireSchema(snapshot.ModelId);
                 var currentMa = ExtractCurrentMa(snapshot.Values);
 
                 await EmitProtocolExchangeAsync(
-                    txSummary: $"{(dryRun ? "DRY_RUN_" : string.Empty)}WRITE_DRIVER model={schema.ModelId} current={currentMa}mA",
+                    txSummary: $"WRITE_DRIVER model={schema.ModelId} current={currentMa}mA",
                     txHex: BuildFrameHex(opcode: 0x10, schema.ModelId, currentMa),
-                    rxSummary: $"{(dryRun ? "DRY_RUN_" : string.Empty)}WRITE_DRIVER_ACK model={schema.ModelId}",
+                    rxSummary: $"WRITE_DRIVER_ACK model={schema.ModelId}",
                     rxHex: BuildFrameHex(opcode: 0x90, schema.ModelId, currentMa),
                     ct).ConfigureAwait(false);
 
-                if (!dryRun)
-                {
-                    var stored = GetOrCreateDriverMemory(schema, target);
-                    MergeValues(schema, stored, snapshot.Values);
-                }
+                var stored = GetOrCreateDriverMemory(schema, target);
+                MergeValues(schema, stored, snapshot.Values);
 
                 return JsonRpcResponse.Success(request.Id, new { ok = true });
             }
 
             case "adapter.readProgrammer":
             {
-                EnsureConnected(allowDryRun: false);
+                EnsureConnected();
                 var modelId = GetOptionalStringParam(request.Params, "modelId") ?? _catalog.ListModels()[0].ModelId;
                 var schema = RequireSchema(modelId);
                 var values = GetOrCreateProgrammerMemory(schema);
@@ -230,25 +222,21 @@ internal sealed class MockAdapterServer
 
             case "adapter.writeProgrammer":
             {
+                EnsureConnected();
                 var snapshot = RequireParam<DriverSnapshot>(request.Params, "snapshot");
-                var dryRun = GetBoolParam(request.Params, "dryRun", defaultValue: _connectedDryRun);
-                EnsureConnected(allowDryRun: dryRun);
 
                 var schema = RequireSchema(snapshot.ModelId);
                 var currentMa = ExtractCurrentMa(snapshot.Values);
 
                 await EmitProtocolExchangeAsync(
-                    txSummary: $"{(dryRun ? "DRY_RUN_" : string.Empty)}WRITE_PROGRAMMER model={schema.ModelId} current={currentMa}mA",
+                    txSummary: $"WRITE_PROGRAMMER model={schema.ModelId} current={currentMa}mA",
                     txHex: BuildFrameHex(opcode: 0x14, schema.ModelId, currentMa),
-                    rxSummary: $"{(dryRun ? "DRY_RUN_" : string.Empty)}WRITE_PROGRAMMER_ACK model={schema.ModelId}",
+                    rxSummary: $"WRITE_PROGRAMMER_ACK model={schema.ModelId}",
                     rxHex: BuildFrameHex(opcode: 0x94, schema.ModelId, currentMa),
                     ct).ConfigureAwait(false);
 
-                if (!dryRun)
-                {
-                    var stored = GetOrCreateProgrammerMemory(schema);
-                    MergeValues(schema, stored, snapshot.Values);
-                }
+                var stored = GetOrCreateProgrammerMemory(schema);
+                MergeValues(schema, stored, snapshot.Values);
 
                 return JsonRpcResponse.Success(request.Id, new { ok = true });
             }
@@ -325,9 +313,9 @@ internal sealed class MockAdapterServer
         }
     }
 
-    private void EnsureConnected(bool allowDryRun)
+    private void EnsureConnected()
     {
-        if (!_isConnected && !allowDryRun)
+        if (!_isConnected)
         {
             throw new InvalidOperationException("Mock adapter is not connected to a port. Call adapter.connect first.");
         }
@@ -506,24 +494,6 @@ internal sealed class MockAdapterServer
         }
 
         return prop.Deserialize<T>(JsonRpcSerializer.Options);
-    }
-
-    private static bool GetBoolParam(JsonElement? @params, string propertyName, bool defaultValue)
-    {
-        if (@params is not JsonElement root ||
-            root.ValueKind != JsonValueKind.Object ||
-            !root.TryGetProperty(propertyName, out var prop) ||
-            prop.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-        {
-            return defaultValue;
-        }
-
-        return prop.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            _ => defaultValue
-        };
     }
 
     private static TEnum GetEnumParam<TEnum>(JsonElement? @params, string propertyName, TEnum defaultValue)

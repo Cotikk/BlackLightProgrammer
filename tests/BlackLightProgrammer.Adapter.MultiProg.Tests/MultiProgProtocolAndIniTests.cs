@@ -700,7 +700,7 @@ public class MultiProgProtocolAndIniTests
         var inputJson = new StringBuilder()
             .AppendLine("BLP-RPC:{\"id\":\"1\",\"method\":\"adapter.getCapabilities\",\"params\":{}}")
             .AppendLine("BLP-RPC:{\"id\":\"2\",\"method\":\"adapter.listPorts\",\"params\":{}}")
-            .AppendLine("BLP-RPC:{\"id\":\"3\",\"method\":\"adapter.connect\",\"params\":{\"portId\":\"29267646\",\"transportKind\":\"FeigNfc\",\"dryRun\":false}}")
+            .AppendLine("BLP-RPC:{\"id\":\"3\",\"method\":\"adapter.connect\",\"params\":{\"portId\":\"29267646\",\"transportKind\":\"FeigNfc\"}}")
             .AppendLine("BLP-RPC:{\"id\":\"4\",\"method\":\"adapter.readDriver\",\"params\":{}}")
             .AppendLine("BLP-RPC:{\"id\":\"5\",\"method\":\"adapter.writeDriver\",\"params\":{\"snapshot\":{\"brandId\":\"multiprog\",\"modelId\":\"NFM-680S270Gx\",\"reportedHardwareModelId\":\"NFM-680S270Gx\",\"values\":{\"output_current_ma\":{\"numberValue\":2000,\"readOnly\":false}},\"isFromLiveRead\":true}}}")
             .AppendLine("BLP-RPC:{\"id\":\"6\",\"method\":\"adapter.readDriver\",\"params\":{}}")

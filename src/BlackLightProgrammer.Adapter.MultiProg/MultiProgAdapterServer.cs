@@ -34,8 +34,6 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
     private readonly SemaphoreSlim _ioGate = new(1, 1);
     private readonly WriteSafetyCoordinator _safetyCoordinator = new();
     private readonly Dictionary<string, DriverSchema> _schemaCache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Dictionary<string, ParameterValue>> _dryRunDriverMemory = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Dictionary<string, ParameterValue>> _dryRunProgrammerMemory = new(StringComparer.OrdinalIgnoreCase);
     private readonly Channel<CaptureWorkItem> _captureChannel = Channel.CreateUnbounded<CaptureWorkItem>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private readonly CancellationTokenSource _shutdownCts = new();
@@ -50,7 +48,6 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
     private bool _isConnected;
     private string? _connectedPortId;
     private TransportKind _connectedTransport = TransportKind.SerialCom;
-    private bool _connectedDryRun;
     private bool _disposed;
 
     public MultiProgAdapterServer(JsonRpcLineChannel channel)
@@ -233,7 +230,6 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
     {
         var portId = ReadRequiredStringParam(request.Params, "portId").Trim();
         var transport = ReadRequiredTransportParam(request.Params, "transportKind");
-        var dryRun = ReadOptionalBoolParam(request.Params, "dryRun") ?? false;
 
         if (transport != TransportKind.SerialCom && transport != TransportKind.FeigNfc)
         {
@@ -241,7 +237,7 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
                 $"Transport '{transport}' is not supported by MultiProg adapter; use SerialCom or FeigNfc.");
         }
 
-        if (transport == TransportKind.FeigNfc && !dryRun)
+        if (transport == TransportKind.FeigNfc)
         {
             var bridge = await EnsureNfcBridgeAsync(ct).ConfigureAwait(false);
             await _ioGate.WaitAsync(ct).ConfigureAwait(false);
@@ -262,12 +258,11 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
         _isConnected = true;
         _connectedPortId = portId;
         _connectedTransport = transport;
-        _connectedDryRun = dryRun;
 
         QueueCaptureFrame(
             CaptureDirection.Info,
             transport.ToString(),
-            $"Connected port={_connectedPortId} transport={transport} dryRun={dryRun}");
+            $"Connected port={_connectedPortId} transport={transport}");
         await FlushCapturesAsync(ct).ConfigureAwait(false);
 
         return JsonRpcResponse.Success(request.Id, new { connected = true });
@@ -278,7 +273,7 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
         var prevPort = _connectedPortId ?? "none";
         var prevTransport = _connectedTransport;
 
-        if (prevTransport == TransportKind.FeigNfc && !_connectedDryRun && _nfcBridge is not null)
+        if (prevTransport == TransportKind.FeigNfc && _nfcBridge is not null)
         {
             await _ioGate.WaitAsync(ct).ConfigureAwait(false);
             try
@@ -293,7 +288,6 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
 
         _isConnected = false;
         _connectedPortId = null;
-        _connectedDryRun = false;
 
         QueueCaptureFrame(
             CaptureDirection.Info,
@@ -308,24 +302,6 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
     {
         EnsureConnected();
         var modelId = ReadOptionalStringParam(request.Params, "modelId");
-
-        if (_connectedDryRun)
-        {
-            var catalog = await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
-            var model = !string.IsNullOrWhiteSpace(modelId)
-                ? ResolveModelFromCatalog(catalog, modelId)
-                : catalog.ResolveDefaultDryRunModel();
-            var schema = GetOrBuildSchema(model);
-            var snapshot = BuildDryRunSnapshot(model, schema, _dryRunDriverMemory);
-
-            QueueCaptureFrame(
-                CaptureDirection.Rx,
-                _connectedTransport.ToString(),
-                $"Dry-Run ReadDriver model={model.ModelId} port={_connectedPortId}");
-            await FlushCapturesAsync(ct).ConfigureAwait(false);
-
-            return JsonRpcResponse.Success(request.Id, snapshot);
-        }
 
         _ = await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
 
@@ -366,22 +342,9 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
     {
         EnsureConnected();
         var snapshot = ReadRequiredParam<DriverSnapshot>(request.Params, "snapshot");
-        var callDryRun = ReadOptionalBoolParam(request.Params, "dryRun") ?? false;
-        var isDryRun = _connectedDryRun || callDryRun;
 
         var (model, schema) = await ResolveModelAndSchemaAsync(snapshot.ModelId, ct).ConfigureAwait(false);
         ValidateSnapshot(schema, snapshot);
-
-        if (isDryRun)
-        {
-            SaveDryRunSnapshot(model.ModelId, schema, snapshot, _dryRunDriverMemory);
-            QueueCaptureFrame(
-                CaptureDirection.Tx,
-                _connectedTransport.ToString(),
-                $"Dry-Run WriteDriver model={model.ModelId} port={_connectedPortId} params={snapshot.Values.Count}");
-            await FlushCapturesAsync(ct).ConfigureAwait(false);
-            return JsonRpcResponse.Success(request.Id, new { written = true, dryRun = true });
-        }
 
         await _ioGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -411,7 +374,7 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
             }
 
             await FlushCapturesAsync(ct).ConfigureAwait(false);
-            return JsonRpcResponse.Success(request.Id, new { written = true, dryRun = false });
+            return JsonRpcResponse.Success(request.Id, new { written = true });
         }
         finally
         {
@@ -419,53 +382,18 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
         }
     }
 
-    private async Task<JsonRpcResponse> HandleReadProgrammerAsync(JsonRpcRequest request, CancellationToken ct)
+    private Task<JsonRpcResponse> HandleReadProgrammerAsync(JsonRpcRequest request, CancellationToken ct)
     {
         EnsureConnected();
-        if (!_connectedDryRun)
-        {
-            throw new InvalidOperationException(
-                "Offline programmer memory is not supported yet by Inventronics Multi Programmer adapter; use Driver Read/Write.");
-        }
-
-        var modelId = ReadOptionalStringParam(request.Params, "modelId");
-        var catalog = await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
-        var model = !string.IsNullOrWhiteSpace(modelId)
-            ? ResolveModelFromCatalog(catalog, modelId)
-            : catalog.ResolveDefaultDryRunModel();
-        var schema = GetOrBuildSchema(model);
-        var snapshot = BuildDryRunSnapshot(model, schema, _dryRunProgrammerMemory);
-
-        QueueCaptureFrame(
-            CaptureDirection.Rx,
-            _connectedTransport.ToString(),
-            $"Dry-Run ReadProgrammer model={model.ModelId} port={_connectedPortId}");
-        await FlushCapturesAsync(ct).ConfigureAwait(false);
-
-        return JsonRpcResponse.Success(request.Id, snapshot);
+        throw new InvalidOperationException(
+            "Offline programmer memory is not supported yet by Inventronics Multi Programmer adapter; use Driver Read/Write.");
     }
 
-    private async Task<JsonRpcResponse> HandleWriteProgrammerAsync(JsonRpcRequest request, CancellationToken ct)
+    private Task<JsonRpcResponse> HandleWriteProgrammerAsync(JsonRpcRequest request, CancellationToken ct)
     {
         EnsureConnected();
-        if (!_connectedDryRun)
-        {
-            throw new InvalidOperationException(
-                "Offline programmer memory is not supported yet by Inventronics Multi Programmer adapter; use Driver Read/Write.");
-        }
-
-        var snapshot = ReadRequiredParam<DriverSnapshot>(request.Params, "snapshot");
-        var (model, schema) = await ResolveModelAndSchemaAsync(snapshot.ModelId, ct).ConfigureAwait(false);
-        ValidateSnapshot(schema, snapshot);
-
-        SaveDryRunSnapshot(model.ModelId, schema, snapshot, _dryRunProgrammerMemory);
-        QueueCaptureFrame(
-            CaptureDirection.Tx,
-            _connectedTransport.ToString(),
-            $"Dry-Run WriteProgrammer model={model.ModelId} port={_connectedPortId} params={snapshot.Values.Count}");
-        await FlushCapturesAsync(ct).ConfigureAwait(false);
-
-        return JsonRpcResponse.Success(request.Id, new { written = true, dryRun = true });
+        throw new InvalidOperationException(
+            "Offline programmer memory is not supported yet by Inventronics Multi Programmer adapter; use Driver Read/Write.");
     }
 
     private async Task<JsonRpcResponse> HandleImportVendorFileAsync(JsonRpcRequest request, CancellationToken ct)
@@ -525,52 +453,6 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
             var summary = string.Join("; ", report.ValidationIssues.Select(i => i.Message));
             throw new InvalidOperationException($"Parameter validation failed: {summary}");
         }
-    }
-
-    private static DriverSnapshot BuildDryRunSnapshot(
-        MultiProgCatalogModel model,
-        DriverSchema schema,
-        Dictionary<string, Dictionary<string, ParameterValue>> memory)
-    {
-        Dictionary<string, ParameterValue> values;
-        if (memory.TryGetValue(model.ModelId, out var stored))
-        {
-            values = new Dictionary<string, ParameterValue>(stored, StringComparer.OrdinalIgnoreCase);
-        }
-        else
-        {
-            values = schema.Parameters.ToDictionary(
-                p => p.Key,
-                p => p.DefaultValue,
-                StringComparer.OrdinalIgnoreCase);
-            memory[model.ModelId] = new Dictionary<string, ParameterValue>(values, StringComparer.OrdinalIgnoreCase);
-        }
-
-        return new DriverSnapshot(
-            BrandId: "multiprog",
-            ModelId: model.ModelId,
-            ReportedHardwareModelId: model.ModelId,
-            Values: values,
-            IsFromLiveRead: true);
-    }
-
-    private static void SaveDryRunSnapshot(
-        string modelId,
-        DriverSchema schema,
-        DriverSnapshot incoming,
-        Dictionary<string, Dictionary<string, ParameterValue>> memory)
-    {
-        var merged = schema.Parameters.ToDictionary(
-            p => p.Key,
-            p => p.DefaultValue,
-            StringComparer.OrdinalIgnoreCase);
-
-        foreach (var (key, val) in incoming.Values)
-        {
-            merged[key] = val;
-        }
-
-        memory[modelId] = merged;
     }
 
     private async Task<(MultiProgCatalogModel Model, DriverSchema Schema)> ResolveModelAndSchemaAsync(
@@ -757,29 +639,6 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
             if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
             {
                 return prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString() : null;
-            }
-        }
-
-        return null;
-    }
-
-    private static bool? ReadOptionalBoolParam(JsonElement? @params, string name)
-    {
-        if (!@params.HasValue || @params.Value.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        foreach (var prop in @params.Value.EnumerateObject())
-        {
-            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
-            {
-                return prop.Value.ValueKind switch
-                {
-                    JsonValueKind.True => true,
-                    JsonValueKind.False => false,
-                    _ => null
-                };
             }
         }
 
