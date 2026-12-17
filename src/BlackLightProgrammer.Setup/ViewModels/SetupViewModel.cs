@@ -89,8 +89,6 @@ public sealed class SetupViewModel : INotifyPropertyChanged
         IsOfflineMode = SfxPayloadService.TryInspectOverlay(_currentExePath, out _embeddedOverlay) && _embeddedOverlay != null;
 
         _installDirectory = _installEngine.ResolvePreferredInstallDirectory(cliInstallDir);
-        RefreshInstallLocationDiagnostics();
-
         _currentPage = startInUninstallMode ? SetupPage.UninstallConfirm : SetupPage.Welcome;
 
         InstallCommand = new SetupRelayCommand(_ => _ = StartInstallAsync(), _ => CanStartInstall);
@@ -102,6 +100,8 @@ public sealed class SetupViewModel : INotifyPropertyChanged
         ConfirmUninstallCommand = new SetupRelayCommand(_ => _ = StartUninstallAsync(), _ => !_isRunningOperation);
         RetryCommand = new SetupRelayCommand(_ => HandleRetry());
         ToggleLanguageCommand = new SetupRelayCommand(_ => ToggleLanguage());
+
+        RefreshInstallLocationDiagnostics();
 
         Strings.PropertyChanged += (_, _) => NotifyAllStringsChanged();
     }
@@ -170,7 +170,7 @@ public sealed class SetupViewModel : INotifyPropertyChanged
             _installDirectory = value;
             OnPropertyChanged();
             RefreshInstallLocationDiagnostics();
-            InstallCommand.RaiseCanExecuteChanged();
+            InstallCommand?.RaiseCanExecuteChanged();
         }
     }
 
@@ -207,7 +207,7 @@ public sealed class SetupViewModel : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(ExistingInstallBannerText));
             OnPropertyChanged(nameof(InstallPrimaryButtonText));
-            SwitchToUninstallCommand.RaiseCanExecuteChanged();
+            SwitchToUninstallCommand?.RaiseCanExecuteChanged();
         }
     }
 

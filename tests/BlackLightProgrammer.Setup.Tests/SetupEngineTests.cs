@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using BlackLightProgrammer.Setup.Localization;
 using BlackLightProgrammer.Setup.Services;
+using BlackLightProgrammer.Setup.ViewModels;
+using BlackLightProgrammer.Setup.Views;
 using Xunit;
 
 namespace BlackLightProgrammer.Setup.Tests;
@@ -211,6 +214,87 @@ public sealed class SetupEngineTests : IDisposable
         Assert.Equal("BlackLightProgrammer-v0.1.0-win-x64-full.zip", info.AssetName);
         Assert.Equal("https://example.invalid/full.zip", info.DownloadUrl);
         Assert.Equal(216900000L, info.SizeBytes);
+    }
+
+    [Fact]
+    public void SetupViewModel_ConstructsCleanly_InOfflineOnlineAndUninstallModes()
+    {
+        var stubPath = Path.Combine(_tempRoot, "WebSetup.exe");
+        var zipPath = Path.Combine(_tempRoot, "payload.zip");
+        var sfxPath = Path.Combine(_tempRoot, "OfflineSetup.exe");
+
+        var stubBytes = Encoding.ASCII.GetBytes("MZ-STUB-TEST");
+        File.WriteAllBytes(stubPath, stubBytes);
+        CreateSampleZip(zipPath, new Dictionary<string, string> { ["BlackLightProgrammer.App.exe"] = "bin" });
+        SfxPayloadService.AppendOverlay(stubPath, zipPath, sfxPath);
+
+        var fakeWin = new FakeWindowsIntegration(_tempRoot);
+        var engine = new InstallEngine(fakeWin, _tempRoot);
+        var releaseClient = new OnlineReleaseClient();
+
+        // Online Web-Setup mode
+        var onlineVm = new SetupViewModel(stubPath, engine, releaseClient, new SetupStrings(isTurkish: true), startInUninstallMode: false, cliInstallDir: _tempRoot);
+        Assert.False(onlineVm.IsOfflineMode);
+        Assert.True(onlineVm.IsWelcomePage);
+        Assert.NotNull(onlineVm.InstallCommand);
+        Assert.NotNull(onlineVm.SwitchToUninstallCommand);
+
+        // Offline SFX mode
+        var offlineVm = new SetupViewModel(sfxPath, engine, releaseClient, new SetupStrings(isTurkish: false), startInUninstallMode: false, cliInstallDir: _tempRoot);
+        Assert.True(offlineVm.IsOfflineMode);
+        Assert.True(offlineVm.IsWelcomePage);
+        Assert.True(offlineVm.InstallCommand.CanExecute(null));
+
+        // Uninstall mode
+        var uninstallVm = new SetupViewModel(stubPath, engine, releaseClient, new SetupStrings(isTurkish: true), startInUninstallMode: true, cliInstallDir: _tempRoot);
+        Assert.True(uninstallVm.IsUninstallConfirmPage);
+
+        // Live property & language toggle work without exceptions
+        offlineVm.ToggleLanguageCommand.Execute(null);
+        offlineVm.InstallDirectory = Path.Combine(_tempRoot, "CustomTarget");
+    }
+
+    [Fact]
+    public void SetupWindow_ConstructsCleanly_WithoutXamlResourceErrors()
+    {
+        Exception? threadEx = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (System.Windows.Application.Current == null)
+                {
+                    var app = new BlackLightProgrammer.Setup.App();
+                    app.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+                    app.InitializeComponent();
+                }
+
+                var stubPath = Path.Combine(_tempRoot, "WindowTestSetup.exe");
+                File.WriteAllBytes(stubPath, Encoding.ASCII.GetBytes("MZ-STUB"));
+
+                var fakeWin = new FakeWindowsIntegration(_tempRoot);
+                var engine = new InstallEngine(fakeWin, _tempRoot);
+                var releaseClient = new OnlineReleaseClient();
+                var vm = new SetupViewModel(stubPath, engine, releaseClient, new SetupStrings(isTurkish: true), startInUninstallMode: false, cliInstallDir: _tempRoot);
+
+                var window = new SetupWindow(vm);
+                Assert.NotNull(window.Title);
+                window.Close();
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+        });
+
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (threadEx != null)
+        {
+            ExceptionDispatchInfo.Capture(threadEx).Throw();
+        }
     }
 
     private static void CreateSampleZip(string zipPath, IReadOnlyDictionary<string, string> entries)

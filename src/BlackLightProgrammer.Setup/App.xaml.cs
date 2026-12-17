@@ -53,30 +53,42 @@ public partial class App : Application
             }
         }
 
-        var strings = new SetupStrings();
-        var engine = new InstallEngine();
-        var releaseClient = new OnlineReleaseClient();
-        var vm = new SetupViewModel(exePath, engine, releaseClient, strings, isUninstall, cliInstallDir);
-
-        if (isQuiet)
+        try
         {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            try
+            var strings = new SetupStrings();
+            var engine = new InstallEngine();
+            var releaseClient = new OnlineReleaseClient();
+            var vm = new SetupViewModel(exePath, engine, releaseClient, strings, isUninstall, cliInstallDir);
+
+            if (isQuiet)
             {
-                var ok = await vm.RunQuietAsync();
-                Shutdown(ok ? 0 : 1);
-            }
-            catch
-            {
-                Shutdown(1);
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                try
+                {
+                    var ok = await vm.RunQuietAsync();
+                    Shutdown(ok ? 0 : 1);
+                }
+                catch
+                {
+                    Shutdown(1);
+                }
+
+                return;
             }
 
-            return;
+            var window = new SetupWindow(vm);
+            MainWindow = window;
+            ShutdownMode = ShutdownMode.OnMainWindowClose;
+            window.Show();
         }
-
-        var window = new SetupWindow(vm);
-        MainWindow = window;
-        ShutdownMode = ShutdownMode.OnMainWindowClose;
-        window.Show();
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                ex.ToString(),
+                "BlackLightProgrammer Setup Error",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            Shutdown(1);
+        }
     }
 }
