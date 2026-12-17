@@ -75,7 +75,7 @@ public sealed partial class ParameterItemViewModel : ObservableObject
 
     public string Key => Descriptor.Key;
 
-    public string Label => Descriptor.Label;
+    public string Label => LocalizationService.TranslateParameterLabel(Descriptor.Key, Descriptor.Label);
 
     public string Group => Descriptor.Group;
 
@@ -150,6 +150,13 @@ public sealed partial class ParameterItemViewModel : ObservableObject
     public bool CanEditCurve => !IsReadOnly;
 
     public bool CanRemoveCurvePoint => !IsReadOnly && CurvePoints.Count > 1;
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(Label));
+        OnPropertyChanged(nameof(RangeHint));
+        OnPropertyChanged(nameof(CurvePointCountText));
+    }
 
     public void ApplyValue(ParameterValue value, bool updateBaseline)
     {
@@ -585,6 +592,11 @@ public sealed partial class OutputOperatingWindowViewModel : ObservableObject
         ? AppStrings.Get("Str_OutputWindowInRange")
         : AppStrings.Get("Str_OutputWindowOutOfRange");
 
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(StatusBadgeText));
+    }
+
     public void Refresh()
     {
         var iMin = ReadBound(_currentMinItem, _currentItem.Descriptor.Min, 0);
@@ -700,7 +712,7 @@ public sealed partial class OutputOperatingWindowViewModel : ObservableObject
     }
 }
 
-public sealed class ParameterGroupViewModel
+public sealed partial class ParameterGroupViewModel : ObservableObject
 {
     private const int MaxTimerStages = 8;
 
@@ -740,6 +752,18 @@ public sealed class ParameterGroupViewModel
     }
 
     public string GroupName { get; }
+
+    public string DisplayName => LocalizationService.TranslateGroupName(GroupName);
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(DisplayName));
+        OutputOperatingWindow?.RefreshLocalization();
+        foreach (var item in Parameters)
+        {
+            item.RefreshLocalization();
+        }
+    }
 
     public ObservableCollection<ParameterItemViewModel> Parameters { get; }
 
@@ -941,6 +965,10 @@ public sealed class ParameterGroupViewModel
 
 public sealed partial class ParameterEditorViewModel : ObservableObject
 {
+    private string? _baselineResourceKey;
+    private string? _baselineResourceArg;
+    private string? _customBaselineText;
+
     [ObservableProperty]
     private DriverSchema? _schema;
 
@@ -1022,7 +1050,7 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
 
         Schema = schema;
         LiveReadBaseline = null;
-        BaselineBannerText = AppStrings.Get("Str_BaselineDefaults");
+        SetBaselineResource("Str_BaselineDefaults");
         Groups.Clear();
 
         var orderedGroups = new List<string>();
@@ -1031,7 +1059,7 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         foreach (var descriptor in schema.Parameters)
         {
             var groupName = string.IsNullOrWhiteSpace(descriptor.Group)
-                ? AppStrings.Get("Str_ParametersHeader")
+                ? "General"
                 : descriptor.Group;
 
             if (!groupedItems.TryGetValue(groupName, out var list))
@@ -1063,12 +1091,27 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         RecalculateModifiedCount();
     }
 
-    public void ApplySnapshot(DriverSnapshot snapshot, bool setAsLiveBaseline, string baselineDescription)
+    public void ApplySnapshot(
+        DriverSnapshot snapshot,
+        bool setAsLiveBaseline,
+        string baselineDescription,
+        string? baselineResourceKey = null,
+        string? baselineResourceArg = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
         LiveReadBaseline = setAsLiveBaseline ? snapshot : null;
-        BaselineBannerText = baselineDescription;
+        if (!string.IsNullOrWhiteSpace(baselineResourceKey))
+        {
+            SetBaselineResource(baselineResourceKey, baselineResourceArg);
+        }
+        else
+        {
+            _baselineResourceKey = null;
+            _baselineResourceArg = null;
+            _customBaselineText = baselineDescription;
+            BaselineBannerText = baselineDescription;
+        }
 
         foreach (var item in EnumerateItems())
         {
@@ -1100,7 +1143,7 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         }
 
         LiveReadBaseline = null;
-        BaselineBannerText = AppStrings.Get("Str_BaselineDefaults");
+        SetBaselineResource("Str_BaselineDefaults");
 
         foreach (var item in EnumerateItems())
         {
@@ -1160,10 +1203,43 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         LiveReadBaseline = null;
         SelectedGroup = null;
         Groups.Clear();
+        _baselineResourceKey = null;
+        _baselineResourceArg = null;
+        _customBaselineText = null;
         BaselineBannerText = string.Empty;
         ModifiedCount = 0;
         OnPropertyChanged(nameof(ModelSummaryText));
         OnPropertyChanged(nameof(HasModelSummary));
+    }
+
+    public void RefreshLocalization()
+    {
+        if (!string.IsNullOrWhiteSpace(_baselineResourceKey))
+        {
+            BaselineBannerText = string.IsNullOrWhiteSpace(_baselineResourceArg)
+                ? AppStrings.Get(_baselineResourceKey)
+                : AppStrings.Format(_baselineResourceKey, _baselineResourceArg);
+        }
+        else if (_customBaselineText is not null)
+        {
+            BaselineBannerText = _customBaselineText;
+        }
+
+        OnPropertyChanged(nameof(ModifiedSummaryText));
+        foreach (var group in Groups)
+        {
+            group.RefreshLocalization();
+        }
+    }
+
+    private void SetBaselineResource(string resourceKey, string? formatArg = null)
+    {
+        _baselineResourceKey = resourceKey;
+        _baselineResourceArg = formatArg;
+        _customBaselineText = null;
+        BaselineBannerText = string.IsNullOrWhiteSpace(formatArg)
+            ? AppStrings.Get(resourceKey)
+            : AppStrings.Format(resourceKey, formatArg);
     }
 
     private string BuildModelSummaryText()

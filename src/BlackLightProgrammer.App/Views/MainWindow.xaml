@@ -841,10 +841,11 @@
                                                    Width="150"
                                                    VerticalAlignment="Center"
                                                    Foreground="{DynamicResource Brush_TextSecondary}" />
-                                        <ComboBox Width="260" SelectedIndex="0" Padding="8,5">
-                                            <ComboBoxItem Content="{DynamicResource Str_SettingsLanguageEn}" />
-                                            <ComboBoxItem Content="{DynamicResource Str_SettingsLanguageTrComingSoon}" IsEnabled="False" />
-                                        </ComboBox>
+                                        <ComboBox Width="260"
+                                                  Padding="8,5"
+                                                  ItemsSource="{Binding AvailableLanguages}"
+                                                  SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                                                  DisplayMemberPath="DisplayName" />
                                     </StackPanel>
 
                                     <CheckBox Content="{DynamicResource Str_SettingsQuickWrite}"

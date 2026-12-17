@@ -16,5 +16,5 @@ internal static class AppStrings
     }
 
     public static string Format(string key, params object?[] args) =>
-        string.Format(CultureInfo.CurrentCulture, Get(key), args);
+        string.Format(LocalizationService.CurrentUiCulture, Get(key), args);
 }

@@ -14,7 +14,8 @@ public sealed record AppSettings(
     double WindowHeight = 720,
     IReadOnlyList<string>? FavoriteModelIds = null,
     bool AutoCheckUpdatesOnStartup = true,
-    bool QuickWriteWithoutConfirmation = false);
+    bool QuickWriteWithoutConfirmation = false,
+    string? LanguageCode = null);
 
 public sealed class AppSettingsService
 {

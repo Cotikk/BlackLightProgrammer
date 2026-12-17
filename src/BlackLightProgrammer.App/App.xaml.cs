@@ -18,6 +18,19 @@ public partial class App : Application
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+        AppSettingsService? preloadedSettingsService = null;
+        AppSettings? preloadedSettings = null;
+        try
+        {
+            preloadedSettingsService = new AppSettingsService();
+            preloadedSettings = preloadedSettingsService.Load();
+            LocalizationService.ApplyLanguage(preloadedSettings.LanguageCode);
+        }
+        catch
+        {
+            LocalizationService.ApplyLanguage(null);
+        }
+
         var splash = new Views.SplashWindow();
         var closingSplashProgrammatically = false;
         var splashClosedByUser = false;
@@ -35,8 +48,8 @@ public partial class App : Application
         {
             var stopwatch = Stopwatch.StartNew();
 
-            _settingsService = new AppSettingsService();
-            var initialSettings = _settingsService.Load();
+            _settingsService = preloadedSettingsService ?? new AppSettingsService();
+            var initialSettings = preloadedSettings ?? _settingsService.Load();
 
             var portBindingStore = new PortBindingStore(_settingsService.PortBindingsFilePath);
             var leaseManager = new TransportLeaseManager();

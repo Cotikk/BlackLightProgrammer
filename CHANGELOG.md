@@ -2,6 +2,15 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.2.0] - 2026-12-17
+
+**Faz E:** Yeniden başlatma gerektirmeyen **Türkçe (`tr-TR`) Hibrit Yerelleştirme** ve canlı arayüz dili değiştirme desteği eklendi.
+
+### Yenilikler
+- **Tam Türkçe ve İngilizce Arayüz Desteği (`Strings.tr-TR.xaml`):** Üst sekmeler, ayarlar, katalog, bağlantı/cihaz yönetimi, yazma önizleme, V–I Çalışma Aralığı grafiği (`Aralık İçinde` / `Aralık Dışında`), kayıt konsolu ve güncelleme ekranları tamamen Türkçeleştirildi.
+- **Hibrit Teknik Parametre Çevirisi (`LocalizationService`):** Temel elektriksel kavramlar ve alt sekmeler (*Çıkış, Dimleme, Zamanlayıcı Dimleme, Termal Koruma, Çalışma Modu, Cihaz Bilgisi*) Türkçeleştirilirken `DALI`, `DT8`, `D4i`, `CLO`, `NTC`, `OTP`, `PWM`, `0–10V`, `COM`, `NFC`, `GTIN` gibi uluslararası teknik kısaltmalar ve birimler korundu.
+- **Canlı Dil Değişimi ve Otomatik Algılama:** İlk açılışta Windows sistem diline göre otomatik dil seçimi yapılır; `Ayarlar -> Genel Tercihler` altındaki `Arayüz Dili` seçicisiyle uygulama yeniden başlatılmadan açılış ekranı dahil tüm arayüz anında geçiş yapar (`en-US` taban sözlüğüyle tam yedekleme korumalı).
+
 ## [v0.1.2] - 2026-12-17
 
 Uygulama içi güncellemenin indirme sonrasında sessizce kapanıp dosyaları uygulamadan çıkmasına neden olan PowerShell argüman hatası giderildi.

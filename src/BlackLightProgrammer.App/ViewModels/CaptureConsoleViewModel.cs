@@ -55,18 +55,31 @@ public sealed partial class CaptureConsoleViewModel : ObservableObject
     {
         _dispatchToUi = dispatchToUi ?? DefaultDispatchToUi;
 
-        DirectionFilters = new ObservableCollection<CaptureDirectionFilterOption>
-        {
-            new(null, AppStrings.Get("Str_CaptureAllDirections")),
-            new(CaptureDirection.Tx, AppStrings.Get("Str_CaptureDirTx")),
-            new(CaptureDirection.Rx, AppStrings.Get("Str_CaptureDirRx")),
-            new(CaptureDirection.Info, AppStrings.Get("Str_CaptureDirInfo")),
-            new(CaptureDirection.Error, AppStrings.Get("Str_CaptureDirError"))
-        };
-        _selectedDirectionFilter = DirectionFilters[0];
+        DirectionFilters = new ObservableCollection<CaptureDirectionFilterOption>();
+        RebuildDirectionFilters(null);
 
         FilteredEntries = CollectionViewSource.GetDefaultView(Entries);
         FilteredEntries.Filter = FilterEntry;
+    }
+
+    public void RefreshLocalization()
+    {
+        var currentDirection = SelectedDirectionFilter?.Direction;
+        RebuildDirectionFilters(currentDirection);
+        OnPropertyChanged(nameof(StatsText));
+    }
+
+    private void RebuildDirectionFilters(CaptureDirection? selectedDirection)
+    {
+        DirectionFilters.Clear();
+        DirectionFilters.Add(new(null, AppStrings.Get("Str_CaptureAllDirections")));
+        DirectionFilters.Add(new(CaptureDirection.Tx, AppStrings.Get("Str_CaptureDirTx")));
+        DirectionFilters.Add(new(CaptureDirection.Rx, AppStrings.Get("Str_CaptureDirRx")));
+        DirectionFilters.Add(new(CaptureDirection.Info, AppStrings.Get("Str_CaptureDirInfo")));
+        DirectionFilters.Add(new(CaptureDirection.Error, AppStrings.Get("Str_CaptureDirError")));
+
+        SelectedDirectionFilter = DirectionFilters.FirstOrDefault(f => f.Direction == selectedDirection)
+            ?? DirectionFilters[0];
     }
 
     public ObservableCollection<CaptureEntryItem> Entries { get; } = new();

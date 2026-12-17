@@ -72,8 +72,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private AdapterProcessHost? _activeHost;
     private UpdateCheckResult? _latestUpdateResult;
+    private string? _lastQuickWriteBannerKey;
+    private DateTime? _lastQuickWriteTime;
     private string? _loadedCatalogBrandId;
     private bool _suppressBrandChange;
+    private bool _suppressLanguageChange;
     private bool _initialized;
 
     [ObservableProperty]
@@ -148,6 +151,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private int _updateDownloadProgressPercent;
 
+    [ObservableProperty]
+    private LanguageOption? _selectedLanguage;
+
     public MainViewModel(
         AppSettingsService settingsService,
         PortBindingStore portBindingStore,
@@ -175,18 +181,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _activeTransferSummary = AppStrings.Format("Str_StatusBarTransferFormat", AppStrings.Get("Str_StatusBarTransferNone"));
         _updateStatusText = AppStrings.Get("Str_UpdateStatusIdle");
 
-        TransportFilters = new ObservableCollection<TransportFilterOption>
-        {
-            new(null, AppStrings.Get("Str_CatalogTransportAll")),
-            new(TransportKind.SerialCom, AppStrings.Get("Str_TransportSerialCom")),
-            new(TransportKind.FeigNfc, AppStrings.Get("Str_TransportFeigNfc")),
-            new(TransportKind.DaliBus, AppStrings.Get("Str_TransportDaliBus"))
-        };
-        _selectedTransportFilter = TransportFilters[0];
+        TransportFilters = new ObservableCollection<TransportFilterOption>();
+        RebuildTransportFilters(null);
 
+        _suppressLanguageChange = true;
+        _selectedLanguage = ResolveLanguageOption(LocalizationService.CurrentLanguageCode);
+        _suppressLanguageChange = false;
+
+        LocalizationService.LanguageChanged += OnLanguageChanged;
         DeviceBar.PropertyChanged += OnDeviceBarPropertyChanged;
         ParameterEditor.PropertyChanged += OnParameterEditorPropertyChanged;
     }
+
+    public IReadOnlyList<LanguageOption> AvailableLanguages => LocalizationService.SupportedLanguages;
 
     public DeviceBarViewModel DeviceBar { get; }
 
@@ -365,6 +372,24 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     partial void OnIsDownloadingUpdateChanged(bool value) => NotifyUpdateCommands();
 
+    partial void OnSelectedLanguageChanged(LanguageOption? value)
+    {
+        if (_suppressLanguageChange || value is null)
+        {
+            return;
+        }
+
+        if (!string.Equals(value.Code, LocalizationService.CurrentLanguageCode, StringComparison.OrdinalIgnoreCase))
+        {
+            LocalizationService.ApplyLanguage(value.Code);
+        }
+
+        if (_initialized)
+        {
+            SaveCurrentSettings();
+        }
+    }
+
     public async Task InitializeAsync()
     {
         if (_initialized)
@@ -376,6 +401,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         CaptureConsole.IsExpanded = settings.IsCaptureConsoleExpanded;
         AutoCheckUpdatesOnStartup = settings.AutoCheckUpdatesOnStartup;
         QuickWriteWithoutConfirmation = settings.QuickWriteWithoutConfirmation;
+
+        var resolvedLang = LocalizationService.ResolveInitialLanguageCode(settings.LanguageCode);
+        if (!string.Equals(resolvedLang, LocalizationService.CurrentLanguageCode, StringComparison.OrdinalIgnoreCase))
+        {
+            LocalizationService.ApplyLanguage(resolvedLang);
+        }
+
+        _suppressLanguageChange = true;
+        SelectedLanguage = ResolveLanguageOption(resolvedLang);
+        _suppressLanguageChange = false;
 
         _favoriteModelIds.Clear();
         if (settings.FavoriteModelIds is not null)
@@ -648,7 +683,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             ParameterEditor.ApplySnapshot(
                 snapshot,
                 setAsLiveBaseline: true,
-                AppStrings.Format("Str_BaselineLiveReadFormat", hwModel));
+                AppStrings.Format("Str_BaselineLiveReadFormat", hwModel),
+                "Str_BaselineLiveReadFormat",
+                hwModel);
             NotifyActionCommands();
             StatusText = AppStrings.Format("Str_StatusReadDriverOkFormat", resolvedModelId ?? hwModel);
         });
@@ -705,7 +742,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                         ParameterEditor.ApplySnapshot(
                             newBaseline,
                             setAsLiveBaseline: true,
-                            AppStrings.Format("Str_BaselineLiveReadFormat", hwModel));
+                            AppStrings.Format("Str_BaselineLiveReadFormat", hwModel),
+                            "Str_BaselineLiveReadFormat",
+                            hwModel);
 
                         StatusText = result.VerifiedByReadback
                             ? AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", schema.ModelId)
@@ -755,7 +794,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             ParameterEditor.ApplySnapshot(
                 snapshot,
                 setAsLiveBaseline: true,
-                AppStrings.Format("Str_BaselineProgrammerFormat", hwModel));
+                AppStrings.Format("Str_BaselineProgrammerFormat", hwModel),
+                "Str_BaselineProgrammerFormat",
+                hwModel);
             NotifyActionCommands();
             StatusText = AppStrings.Format("Str_StatusReadProgrammerOkFormat", resolvedModelId ?? hwModel);
         });
@@ -812,7 +853,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                         ParameterEditor.ApplySnapshot(
                             verifiedBaseline,
                             setAsLiveBaseline: true,
-                            AppStrings.Format("Str_BaselineProgrammerFormat", hwModel));
+                            AppStrings.Format("Str_BaselineProgrammerFormat", hwModel),
+                            "Str_BaselineProgrammerFormat",
+                            hwModel);
                         StatusText = AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", schema.ModelId);
                         return new WriteExecutionResult(
                             Succeeded: true,
@@ -843,10 +886,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                             QuantizedAdjustments: comparison.QuantizedAdjustments);
                     }
 
+                    var readbackHw = readback.ReportedHardwareModelId ?? schema.ModelId;
                     ParameterEditor.ApplySnapshot(
                         readback,
                         setAsLiveBaseline: true,
-                        AppStrings.Format("Str_BaselineProgrammerFormat", readback.ReportedHardwareModelId ?? schema.ModelId));
+                        AppStrings.Format("Str_BaselineProgrammerFormat", readbackHw),
+                        "Str_BaselineProgrammerFormat",
+                        readbackHw);
                     StatusText = AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", schema.ModelId);
                     return new WriteExecutionResult(
                         Succeeded: true,
@@ -895,12 +941,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     var badgeKey = result.VerifiedByReadback
                         ? "Str_QuickWriteSuccessBadgeFormat"
                         : "Str_QuickWriteUnverifiedBadgeFormat";
-                    SetQuickWriteBanner(AppStrings.Format(badgeKey, DateTime.Now), isSuccess: true);
+                    SetQuickWriteBanner(badgeKey, DateTime.Now, isSuccess: true);
                 }
                 else
                 {
                     failureResult = result;
-                    SetQuickWriteBanner(AppStrings.Format("Str_QuickWriteFailedBadgeFormat", DateTime.Now), isSuccess: false);
+                    SetQuickWriteBanner("Str_QuickWriteFailedBadgeFormat", DateTime.Now, isSuccess: false);
                 }
             }
             catch (Exception ex)
@@ -910,7 +956,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     VerifiedByReadback: false,
                     ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
                     ErrorMessage: ex.Message);
-                SetQuickWriteBanner(AppStrings.Format("Str_QuickWriteFailedBadgeFormat", DateTime.Now), isSuccess: false);
+                SetQuickWriteBanner("Str_QuickWriteFailedBadgeFormat", DateTime.Now, isSuccess: false);
                 if (ex is not AdapterCrashedException)
                 {
                     StatusText = AppStrings.Format("Str_StatusWriteFailedFormat", ex.Message);
@@ -927,13 +973,17 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private void ClearQuickWriteBanner()
     {
+        _lastQuickWriteBannerKey = null;
+        _lastQuickWriteTime = null;
         HasQuickWriteBanner = false;
         QuickWriteBannerText = string.Empty;
     }
 
-    private void SetQuickWriteBanner(string text, bool isSuccess)
+    private void SetQuickWriteBanner(string resourceKey, DateTime timestamp, bool isSuccess)
     {
-        QuickWriteBannerText = text;
+        _lastQuickWriteBannerKey = resourceKey;
+        _lastQuickWriteTime = timestamp;
+        QuickWriteBannerText = AppStrings.Format(resourceKey, timestamp);
         IsQuickWriteBannerSuccess = isSuccess;
         HasQuickWriteBanner = true;
     }
@@ -975,10 +1025,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             var schema = await _activeHost.GetModelSchemaAsync(vendorFile.ModelId);
             ClearQuickWriteBanner();
             ParameterEditor.LoadSchema(schema);
+            var vendorFileName = Path.GetFileName(vendorFile.FilePath);
             ParameterEditor.ApplySnapshot(
                 vendorFile.Snapshot,
                 setAsLiveBaseline: false,
-                AppStrings.Format("Str_BaselineVendorFileFormat", Path.GetFileName(vendorFile.FilePath)));
+                AppStrings.Format("Str_BaselineVendorFileFormat", vendorFileName),
+                "Str_BaselineVendorFileFormat",
+                vendorFileName);
 
             SelectedTabIndex = (int)WorkspaceTab.Programming;
             NotifyActionCommands();
@@ -1264,7 +1317,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 IsCaptureConsoleExpanded = CaptureConsole.IsExpanded,
                 FavoriteModelIds = _favoriteModelIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray(),
                 AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
-                QuickWriteWithoutConfirmation = QuickWriteWithoutConfirmation
+                QuickWriteWithoutConfirmation = QuickWriteWithoutConfirmation,
+                LanguageCode = SelectedLanguage?.Code ?? LocalizationService.CurrentLanguageCode
             });
         }
         catch
@@ -1275,6 +1329,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
         SaveCurrentSettings();
 
         try
@@ -1297,6 +1352,63 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         await _adapterRegistry.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private static LanguageOption ResolveLanguageOption(string? languageCode)
+    {
+        var normalized = LocalizationService.ResolveInitialLanguageCode(languageCode);
+        return LocalizationService.SupportedLanguages.FirstOrDefault(l =>
+                   string.Equals(l.Code, normalized, StringComparison.OrdinalIgnoreCase))
+               ?? LocalizationService.SupportedLanguages[0];
+    }
+
+    private void RebuildTransportFilters(TransportKind? selectedTransport)
+    {
+        TransportFilters.Clear();
+        TransportFilters.Add(new(null, AppStrings.Get("Str_CatalogTransportAll")));
+        TransportFilters.Add(new(TransportKind.SerialCom, AppStrings.Get("Str_TransportSerialCom")));
+        TransportFilters.Add(new(TransportKind.FeigNfc, AppStrings.Get("Str_TransportFeigNfc")));
+        TransportFilters.Add(new(TransportKind.DaliBus, AppStrings.Get("Str_TransportDaliBus")));
+
+        SelectedTransportFilter = TransportFilters.FirstOrDefault(f => f.Transport == selectedTransport)
+            ?? TransportFilters[0];
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        _suppressLanguageChange = true;
+        SelectedLanguage = ResolveLanguageOption(LocalizationService.CurrentLanguageCode);
+        _suppressLanguageChange = false;
+
+        RebuildTransportFilters(SelectedTransportFilter?.Transport);
+
+        OnPropertyChanged(nameof(WindowTitle));
+        OnPropertyChanged(nameof(CatalogCountText));
+        OnPropertyChanged(nameof(FavoritesCountText));
+        OnPropertyChanged(nameof(ActiveModelStatusText));
+        OnPropertyChanged(nameof(HeaderUpdateBadgeText));
+        OnPropertyChanged(nameof(WriteDriverButtonText));
+        OnPropertyChanged(nameof(WriteProgrammerButtonText));
+
+        if (HasQuickWriteBanner && _lastQuickWriteBannerKey is not null && _lastQuickWriteTime.HasValue)
+        {
+            QuickWriteBannerText = AppStrings.Format(_lastQuickWriteBannerKey, _lastQuickWriteTime.Value);
+        }
+
+        UpdateLeaseStatus();
+
+        if (_latestUpdateResult is not null)
+        {
+            ApplyUpdateCheckResult(_latestUpdateResult);
+        }
+        else if (!IsCheckingUpdates && !IsDownloadingUpdate)
+        {
+            UpdateStatusText = AppStrings.Get("Str_UpdateStatusIdle");
+        }
+
+        DeviceBar.RefreshLocalization();
+        CaptureConsole.RefreshLocalization();
+        ParameterEditor.RefreshLocalization();
     }
 
     private void OnDeviceBarPropertyChanged(object? sender, PropertyChangedEventArgs e)

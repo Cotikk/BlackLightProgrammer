@@ -100,8 +100,8 @@
     <!-- Settings Tab -->
     <sys:String x:Key="Str_SettingsGeneralHeader">General Preferences</sys:String>
     <sys:String x:Key="Str_SettingsLanguageLabel">Interface Language:</sys:String>
-    <sys:String x:Key="Str_SettingsLanguageEn">English (en-US) — Active</sys:String>
-    <sys:String x:Key="Str_SettingsLanguageTrComingSoon">Türkçe (tr-TR) — Coming in Phase 4</sys:String>
+    <sys:String x:Key="Str_SettingsLanguageEn">English (en-US)</sys:String>
+    <sys:String x:Key="Str_SettingsLanguageTr">Türkçe (tr-TR)</sys:String>
     <sys:String x:Key="Str_SettingsQuickWrite">Quick Write (skip confirmation dialog when safe)</sys:String>
     <sys:String x:Key="Str_SettingsQuickWriteHint">Writes immediately without the preview dialog when valid and model matches. Validation errors, model mismatches, and write/readback failures still open the safety dialog.</sys:String>
     <sys:String x:Key="Str_SettingsStorageHeader">Local Configuration Storage</sys:String>

@@ -104,6 +104,12 @@ public sealed partial class DeviceBarViewModel : ObservableObject
         ? AppStrings.Get("Str_Disconnect")
         : AppStrings.Get("Str_Connect");
 
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(ConnectionStatusText));
+        OnPropertyChanged(nameof(ConnectButtonText));
+    }
+
     partial void OnSelectedBrandIdChanged(string? value)
     {
         OnPropertyChanged(nameof(CanBindPort));

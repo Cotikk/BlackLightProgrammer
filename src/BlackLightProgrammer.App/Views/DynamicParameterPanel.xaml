@@ -378,7 +378,7 @@
                         Padding="12,8,12,10">
                 <TabControl.ItemTemplate>
                     <DataTemplate>
-                        <TextBlock Text="{Binding GroupName}" />
+                        <TextBlock Text="{Binding DisplayName}" />
                     </DataTemplate>
                 </TabControl.ItemTemplate>
                 <TabControl.ContentTemplate>

@@ -36,6 +36,7 @@ public partial class OutputOperatingWindowControl : UserControl
     private static readonly FontFamily MonoFont = new("Consolas");
 
     private OutputOperatingWindowViewModel? _boundVm;
+    private bool _languageHooked;
 
     static OutputOperatingWindowControl()
     {
@@ -59,12 +60,33 @@ public partial class OutputOperatingWindowControl : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (!_languageHooked)
+        {
+            LocalizationService.LanguageChanged += OnLanguageChanged;
+            _languageHooked = true;
+        }
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        if (_languageHooked)
+        {
+            LocalizationService.LanguageChanged -= OnLanguageChanged;
+            _languageHooked = false;
+        }
+
         DetachViewModel();
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        Redraw();
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
