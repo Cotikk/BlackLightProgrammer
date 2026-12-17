@@ -2,6 +2,14 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.1.2] - 2026-12-17
+
+Uygulama içi güncellemenin indirme sonrasında sessizce kapanıp dosyaları uygulamadan çıkmasına neden olan PowerShell argüman hatası giderildi.
+
+### Hata Düzeltmeleri ve İyileştirmeler
+- **Sondaki Ters Eğik Çizgi (`\`) Argüman Kaçış Hatası Düzeltildi:** `AppContext.BaseDirectory` yolunun sonundaki `\` karakterinin `CreateProcess` / `powershell.exe` komut satırında kapanış tırnağını bozarak `-RelaunchExe` ve `-CleanupDir` parametrelerini yutmasına neden olan hata giderildi. Dizin yolları artık normalize ediliyor ve `ProcessStartInfo.ArgumentList` ile güvenli şekilde aktarılıyor.
+- **Güncelleyici Tanı Günlüğü ve Kayıt Defteri Senkronizasyonu:** Güncelleme betiği adımları `%LOCALAPPDATA%\BlackLightProgrammer\last-update.log` dosyasına kaydedilir hale getirildi; dosya kopyalama yeniden deneme sayısı artırıldı (20 × 300 ms) ve Windows Kaldır (`DisplayVersion`) sürümü güncelleme sonrası otomatik güncellenir yapıldı.
+
 ## [v0.1.1] - 2026-12-17
 
 Seri programlama hızını artıran Hızlı Yazma modu ve kısayol iyileştirmeleri.

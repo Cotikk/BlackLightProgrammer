@@ -41,8 +41,8 @@ public sealed class UpdateServiceTests : IDisposable
         var version = AppVersionInfo.GetCurrentVersion(typeof(AppVersionInfo).Assembly);
         var display = AppVersionInfo.GetDisplayVersion(typeof(AppVersionInfo).Assembly);
 
-        Assert.Equal("0.1.0", version);
-        Assert.Equal("v0.1.0", display);
+        Assert.True(SemanticVersion.TryParse(version, out _));
+        Assert.Equal($"v{version}", display);
     }
 
     [Fact]
@@ -300,6 +300,113 @@ public sealed class UpdateServiceTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => traversalService.DownloadAndPrepareUpdateAsync(
             update with { DownloadUrl = "https://example.invalid/traversal.zip", RemoteManifest = null },
             installDir));
+    }
+
+    [Fact]
+    public async Task LaunchUpdaterScript_WithTrailingBackslashAndSpaces_AppliesFilesAndCleansUp()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var installDir = Path.Combine(_tempRoot, "Install With Spaces");
+        Directory.CreateDirectory(Path.Combine(installDir, "adapters"));
+
+        var oldAppBytes = Encoding.UTF8.GetBytes("old-app-payload");
+        var newAppBytes = Encoding.UTF8.GetBytes("updated-app-payload-v012");
+        await File.WriteAllBytesAsync(Path.Combine(installDir, "BlackLightProgrammer.App.dll"), oldAppBytes);
+
+        var uniqueVersion = "9.9.2-" + Guid.NewGuid().ToString("N")[..6];
+        var remoteManifest = new UpdateManifest(
+            SchemaVersion: 1,
+            Version: uniqueVersion,
+            RuntimeFingerprint: "rt-1",
+            VendorsFingerprint: "vnd-1",
+            AppUpdateAssetName: $"BlackLightProgrammer-v{uniqueVersion}-app-update.zip",
+            FullAssetName: $"BlackLightProgrammer-v{uniqueVersion}-win-x64-full.zip",
+            AppFiles: new Dictionary<string, string>
+            {
+                ["BlackLightProgrammer.App.dll"] = ComputeBytesSha256Hex(newAppBytes)
+            });
+
+        var manifestBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(remoteManifest));
+        var deltaZip = CreateZipBytes(new Dictionary<string, byte[]>
+        {
+            ["BlackLightProgrammer.App.dll"] = newAppBytes,
+            ["update-manifest.json"] = manifestBytes
+        });
+
+        using var http = new HttpClient(new StubHttpHandler(new Dictionary<string, (HttpStatusCode, byte[])>
+        {
+            ["https://example.invalid/delta-v2.zip"] = (HttpStatusCode.OK, deltaZip)
+        }));
+        using var service = new UpdateService(http);
+
+        var update = new UpdateCheckResult(
+            UpdateCheckStatus.UpdateAvailable,
+            CurrentVersion: "0.1.0",
+            LatestVersion: uniqueVersion,
+            PackageKind: UpdatePackageKind.AppDelta,
+            DownloadUrl: "https://example.invalid/delta-v2.zip",
+            AssetName: remoteManifest.AppUpdateAssetName,
+            DownloadSizeBytes: deltaZip.Length,
+            ChangedFileCount: 1,
+            RemoteManifest: remoteManifest);
+
+        // Pass trailing backslash like AppContext.BaseDirectory does.
+        var prepared = await service.DownloadAndPrepareUpdateAsync(
+            update,
+            installDir + Path.DirectorySeparatorChar);
+
+        Assert.False(prepared.TargetDirectory.EndsWith(Path.DirectorySeparatorChar));
+        Assert.False(prepared.TargetDirectory.EndsWith(Path.AltDirectorySeparatorChar));
+
+        var updatedDllPath = Path.Combine(installDir, "BlackLightProgrammer.App.dll");
+        var updatedManifestPath = Path.Combine(installDir, "update-manifest.json");
+        var updateWorkRoot = Path.GetDirectoryName(prepared.UpdaterScriptPath)!;
+
+        try
+        {
+            UpdateService.LaunchUpdaterScript(
+                prepared,
+                currentProcessId: 99999999,
+                relaunchExecutablePath: Path.Combine(installDir, "nonexistent-relaunch.exe"));
+
+            var deadline = DateTime.UtcNow.AddSeconds(12);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (File.Exists(updatedManifestPath) &&
+                    !Directory.Exists(prepared.StagingDirectory))
+                {
+                    var currentBytes = await File.ReadAllBytesAsync(updatedDllPath);
+                    if (currentBytes.AsSpan().SequenceEqual(newAppBytes))
+                    {
+                        break;
+                    }
+                }
+
+                await Task.Delay(150);
+            }
+
+            Assert.True(File.Exists(updatedManifestPath), "update-manifest.json was not copied by updater script.");
+            Assert.Equal(newAppBytes, await File.ReadAllBytesAsync(updatedDllPath));
+            Assert.False(Directory.Exists(prepared.StagingDirectory), "Updater staging directory was not cleaned up.");
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(updateWorkRoot))
+                {
+                    Directory.Delete(updateWorkRoot, recursive: true);
+                }
+            }
+            catch
+            {
+                // Ignore cleanup races.
+            }
+        }
     }
 
     private static string BuildReleaseJson(string tag, UpdateManifest manifest, long deltaSize, long fullSize) =>

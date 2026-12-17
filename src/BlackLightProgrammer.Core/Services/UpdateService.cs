@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
@@ -211,7 +212,7 @@ public sealed class UpdateService : IDisposable
         }
 
         var version = string.IsNullOrWhiteSpace(update.LatestVersion) ? "latest" : update.LatestVersion;
-        var installRoot = Path.GetFullPath(appInstallDirectory);
+        var installRoot = NormalizeDirectoryPath(appInstallDirectory);
         var updateWorkRoot = Path.Combine(
             Path.GetTempPath(),
             "BlackLightProgrammer-Update",
@@ -225,7 +226,7 @@ public sealed class UpdateService : IDisposable
         Directory.CreateDirectory(updateWorkRoot);
         var packageZipPath = Path.Combine(updateWorkRoot, "package.zip");
         var extractedDir = Path.Combine(updateWorkRoot, "extracted");
-        var stagedDir = Path.Combine(updateWorkRoot, "staged");
+        var stagedDir = NormalizeDirectoryPath(Path.Combine(updateWorkRoot, "staged"));
         Directory.CreateDirectory(extractedDir);
         Directory.CreateDirectory(stagedDir);
 
@@ -345,30 +346,58 @@ public sealed class UpdateService : IDisposable
     {
         ArgumentNullException.ThrowIfNull(prepared);
 
+        var stagedDir = NormalizeDirectoryPath(prepared.StagingDirectory);
+        var targetDir = NormalizeDirectoryPath(prepared.TargetDirectory);
         var relaunchExe = !string.IsNullOrWhiteSpace(relaunchExecutablePath)
-            ? relaunchExecutablePath
-            : Path.Combine(prepared.TargetDirectory, "BlackLightProgrammer.App.exe");
+            ? Path.GetFullPath(relaunchExecutablePath)
+            : Path.Combine(targetDir, "BlackLightProgrammer.App.exe");
 
-        var cleanupDir = Path.GetDirectoryName(prepared.UpdaterScriptPath) ?? prepared.StagingDirectory;
-        var args =
-            $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden " +
-            $"-File \"{prepared.UpdaterScriptPath}\" " +
-            $"-ParentPid {currentProcessId} " +
-            $"-StagedDir \"{prepared.StagingDirectory}\" " +
-            $"-TargetDir \"{prepared.TargetDirectory}\" " +
-            $"-RelaunchExe \"{relaunchExe}\" " +
-            $"-CleanupDir \"{cleanupDir}\"";
+        var cleanupDir = NormalizeDirectoryPath(
+            Path.GetDirectoryName(prepared.UpdaterScriptPath) ?? stagedDir);
 
         var psi = new ProcessStartInfo
         {
             FileName = "powershell.exe",
-            Arguments = args,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Path.GetTempPath()
         };
 
+        psi.ArgumentList.Add("-NoProfile");
+        psi.ArgumentList.Add("-NonInteractive");
+        psi.ArgumentList.Add("-ExecutionPolicy");
+        psi.ArgumentList.Add("Bypass");
+        psi.ArgumentList.Add("-WindowStyle");
+        psi.ArgumentList.Add("Hidden");
+        psi.ArgumentList.Add("-File");
+        psi.ArgumentList.Add(Path.GetFullPath(prepared.UpdaterScriptPath));
+        psi.ArgumentList.Add("-ParentPid");
+        psi.ArgumentList.Add(currentProcessId.ToString(CultureInfo.InvariantCulture));
+        psi.ArgumentList.Add("-StagedDir");
+        psi.ArgumentList.Add(stagedDir);
+        psi.ArgumentList.Add("-TargetDir");
+        psi.ArgumentList.Add(targetDir);
+        psi.ArgumentList.Add("-RelaunchExe");
+        psi.ArgumentList.Add(relaunchExe);
+        psi.ArgumentList.Add("-CleanupDir");
+        psi.ArgumentList.Add(cleanupDir);
+        psi.ArgumentList.Add("-NewVersion");
+        psi.ArgumentList.Add(prepared.Version ?? string.Empty);
+
         Process.Start(psi);
+    }
+
+    private static string NormalizeDirectoryPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(full);
+        if (!string.IsNullOrEmpty(root) &&
+            string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+        {
+            return full;
+        }
+
+        return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
     public static string ComputeFileSha256Hex(string filePath)
@@ -545,50 +574,95 @@ public sealed class UpdateService : IDisposable
             [Parameter(Mandatory = $true)][string]$StagedDir,
             [Parameter(Mandatory = $true)][string]$TargetDir,
             [Parameter(Mandatory = $true)][string]$RelaunchExe,
-            [Parameter(Mandatory = $true)][string]$CleanupDir
+            [Parameter(Mandatory = $true)][string]$CleanupDir,
+            [string]$NewVersion = ''
         )
 
         $ErrorActionPreference = 'Stop'
 
-        # Wait up to 30 seconds for the main app and adapter processes to exit cleanly.
-        for ($i = 0; $i -lt 120; $i++) {
-            $proc = Get-Process -Id $ParentPid -ErrorAction SilentlyContinue
-            if ($null -eq $proc -or $proc.HasExited) {
-                break
+        $logPath = Join-Path $env:LOCALAPPDATA 'BlackLightProgrammer\last-update.log'
+        function Write-UpdateLog([string]$Message) {
+            try {
+                $logDir = [System.IO.Path]::GetDirectoryName($logPath)
+                if (-not [string]::IsNullOrEmpty($logDir) -and -not (Test-Path -LiteralPath $logDir -PathType Container)) {
+                    [void][System.IO.Directory]::CreateDirectory($logDir)
+                }
+                Add-Content -LiteralPath $logPath -Value ("[{0:yyyy-MM-dd HH:mm:ss}] {1}" -f (Get-Date), $Message) -Encoding UTF8
             }
-            Start-Sleep -Milliseconds 250
+            catch {
+            }
         }
 
-        $stagedFull = [System.IO.Path]::GetFullPath($StagedDir).TrimEnd('\', '/')
-        $targetFull = [System.IO.Path]::GetFullPath($TargetDir).TrimEnd('\', '/')
+        try {
+            Write-UpdateLog "Updater started (ParentPid=$ParentPid, NewVersion='$NewVersion', TargetDir='$TargetDir')."
 
-        foreach ($file in Get-ChildItem -LiteralPath $stagedFull -Recurse -File) {
-            $rel = $file.FullName.Substring($stagedFull.Length).TrimStart('\', '/')
-            $dest = Join-Path $targetFull $rel
-            $destParent = [System.IO.Path]::GetDirectoryName($dest)
-            if (-not [string]::IsNullOrEmpty($destParent) -and -not (Test-Path -LiteralPath $destParent -PathType Container)) {
-                [void][System.IO.Directory]::CreateDirectory($destParent)
-            }
-
-            for ($attempt = 0; $attempt -lt 12; $attempt++) {
-                try {
-                    [System.IO.File]::Copy($file.FullName, $dest, $true)
+            # Wait up to 30 seconds for the main app and adapter processes to exit cleanly.
+            for ($i = 0; $i -lt 120; $i++) {
+                $proc = Get-Process -Id $ParentPid -ErrorAction SilentlyContinue
+                if ($null -eq $proc -or $proc.HasExited) {
                     break
                 }
-                catch {
-                    if ($attempt -eq 11) { throw }
-                    Start-Sleep -Milliseconds 300
+                Start-Sleep -Milliseconds 250
+            }
+
+            Start-Sleep -Milliseconds 250
+
+            $stagedFull = [System.IO.Path]::GetFullPath($StagedDir).TrimEnd('\', '/')
+            $targetFull = [System.IO.Path]::GetFullPath($TargetDir).TrimEnd('\', '/')
+            $copiedCount = 0
+
+            foreach ($file in Get-ChildItem -LiteralPath $stagedFull -Recurse -File) {
+                $rel = $file.FullName.Substring($stagedFull.Length).TrimStart('\', '/')
+                $dest = Join-Path $targetFull $rel
+                $destParent = [System.IO.Path]::GetDirectoryName($dest)
+                if (-not [string]::IsNullOrEmpty($destParent) -and -not (Test-Path -LiteralPath $destParent -PathType Container)) {
+                    [void][System.IO.Directory]::CreateDirectory($destParent)
+                }
+
+                for ($attempt = 0; $attempt -lt 20; $attempt++) {
+                    try {
+                        [System.IO.File]::Copy($file.FullName, $dest, $true)
+                        $copiedCount++
+                        break
+                    }
+                    catch {
+                        if ($attempt -eq 19) { throw }
+                        Start-Sleep -Milliseconds 300
+                    }
                 }
             }
-        }
 
-        if (Test-Path -LiteralPath $RelaunchExe -PathType Leaf) {
-            Start-Process -FilePath $RelaunchExe -WorkingDirectory $targetFull | Out-Null
-        }
+            Write-UpdateLog "Copied $copiedCount staged file(s) to '$targetFull'."
 
-        Start-Sleep -Milliseconds 400
-        if (-not [string]::IsNullOrWhiteSpace($CleanupDir) -and (Test-Path -LiteralPath $CleanupDir -PathType Container)) {
-            Remove-Item -LiteralPath $CleanupDir -Recurse -Force -ErrorAction SilentlyContinue
+            if (-not [string]::IsNullOrWhiteSpace($NewVersion)) {
+                try {
+                    $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BlackLightProgrammer'
+                    if (Test-Path -LiteralPath $uninstallKey) {
+                        Set-ItemProperty -LiteralPath $uninstallKey -Name 'DisplayVersion' -Value $NewVersion.TrimStart('v', 'V') -ErrorAction SilentlyContinue
+                    }
+                }
+                catch {
+                }
+            }
+
+            if (Test-Path -LiteralPath $RelaunchExe -PathType Leaf) {
+                Write-UpdateLog "Relaunching '$RelaunchExe'."
+                Start-Process -FilePath $RelaunchExe -WorkingDirectory $targetFull | Out-Null
+            }
+            else {
+                Write-UpdateLog "Relaunch executable not found at '$RelaunchExe' (skipping relaunch)."
+            }
+
+            Start-Sleep -Milliseconds 400
+            if (-not [string]::IsNullOrWhiteSpace($CleanupDir) -and (Test-Path -LiteralPath $CleanupDir -PathType Container)) {
+                Remove-Item -LiteralPath $CleanupDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+
+            Write-UpdateLog "Updater finished successfully."
+        }
+        catch {
+            Write-UpdateLog ("ERROR: " + $_.Exception.ToString())
+            throw
         }
         """;
 
