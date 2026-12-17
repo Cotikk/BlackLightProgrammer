@@ -10,7 +10,7 @@ public class AdapterProcessHostTests
 {
     private static AdapterLaunchSpec CreateMockLaunchSpec()
     {
-        var mockDllPath = Path.Combine(AppContext.BaseDirectory, "BlackLightProgrammer.Adapter.Mock.dll");
+        var mockDllPath = Path.Combine(AppContext.BaseDirectory, "BlackLightProgrammer.Core.Tests.TestAdapter.dll");
         var dotnetPath = ResolveDotnetExecutable();
 
         return new AdapterLaunchSpec(

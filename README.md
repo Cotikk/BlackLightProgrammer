@@ -73,8 +73,8 @@ flowchart LR
     UI --> Core["BlackLightProgrammer.Core<br/>WriteSafetyCoordinator · TransportLeaseManager<br/>WindowsPortDiscoveryService"]
 
     Host -->|stdio JSON-RPC| Sosen["Adapter.Sosen (win-x86)<br/>SosenNativeBridge · Callback1 · CRC-16"]
-    Host -->|stdio JSON-RPC| Mock["Adapter.Mock (win-x64)<br/>Çevrimdışı Simülatör"]
-    Host -.->|Faz 2 / 3| Inv["Gelecek Adaptörler<br/>T4TP · Multi Programmer"]
+    Host -->|stdio JSON-RPC| T4TP["Adapter.T4TP (win-x86)<br/>ProgrammingAPI · OnPrem · FEIG/DALI"]
+    Host -->|stdio JSON-RPC| MultiProg["Adapter.MultiProg (win-x86)<br/>PRG-MUL2 Serial/DALI-2 · FEIG NFC"]
 
     Sosen -->|P/Invoke __stdcall| DLL["Programmer3.dll (x86)<br/>DBase · feusb.dll · COM/FTDI"]
 ```
@@ -99,7 +99,7 @@ flowchart LR
 
 ### 1. Klonlama ve Derleme *(Üretici Dosyaları Olmadan Çalışır)*
 
-6 projenin tamamı (`Core`, `App`, `Adapter.Sosen`, `Adapter.Mock` ve test projeleri) GitHub'dan temiz klonlandıktan hemen sonra doğrudan derlenir:
+Tüm projeler (`Core`, `App`, `Adapter.Sosen`, `Adapter.T4TP`, `Adapter.MultiProg` ve test projeleri) GitHub'dan temiz klonlandıktan hemen sonra doğrudan derlenir:
 
 ```powershell
 git clone https://github.com/Cotikk/BlackLightProgrammer.git
@@ -128,29 +128,29 @@ dotnet build BlackLightProgrammer.sln
 
 ---
 
-### 3. Yerelde Çalıştırma (`Mock` / `Dry-Run` veya Hazırlanmış `Sosen`)
+### 3. Yerelde Çalıştırma
 
 ```powershell
 dotnet run --project src\BlackLightProgrammer.App\BlackLightProgrammer.App.csproj
 ```
 
-Üretici dosyaları eklenmeden de **Mock** adaptörü ve tüm monokrom arayüz eksiksiz çalışır.
-
 ---
 
-### 4. Sosen Çalışma Zamanını Hazırlama ve Taşınabilir Paket Oluşturma
+### 4. Üretici Çalışma Zamanlarını Hazırlama ve Taşınabilir Paket Oluşturma
 
 Üçüncü taraf üretici yazılımları (`SosenProgrammerV2_V02.261104/`, `T4TP/`, `Inventronics-Multi-Programmer-Setup-1-1/`) [`.gitignore`](.gitignore) ile hariç tutulmuştur ve bu depoda dağıtılmaz.
 
-Orijinal `SosenProgrammerV2_V02.261104/` klasörünü depo kök dizinine yerleştirdikten sonra:
+Orijinal üretici kurulumlarını depo kök dizinine yerleştirdikten sonra:
 
-1. **Yerel hata ayıklama/test için Sosen çalışma dosyalarını kopyalayın** (orijinal üretici klasörüne hiç dokunmadan gerekli 96 dosyayı — `Programmer3.dll`, şifreli `DBase_*.db`, `feusb.dll`, `Config\CfgFeig.ini` vb. — `vendors\sosen` altına aktarır):
+1. **Yerel hata ayıklama/test için üretici çalışma dosyalarını kopyalayın** (`stage-sosen-vendor.ps1`, `stage-t4tp-vendor.ps1`, `stage-multiprog-vendor.ps1` betikleri gerekli dosyaları `vendors\` altına aktarır):
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\stage-sosen-vendor.ps1
+   powershell -ExecutionPolicy Bypass -File scripts\stage-t4tp-vendor.ps1
+   powershell -ExecutionPolicy Bypass -File scripts\stage-multiprog-vendor.ps1
    ```
 
-2. **Bağımsız taşınabilir (self-contained) paket üretin** (`win-x64` App + `win-x86` Sosen adaptörü + `win-x64` Mock adaptörü + Sosen çalışma zamanı):
+2. **Bağımsız taşınabilir (self-contained) paket üretin** (`win-x64` App + `win-x86` `sosen` / `t4tp` / `multiprog` adaptörleri + üretici çalışma zamanları):
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\publish-standalone.ps1
@@ -173,13 +173,17 @@ BlackLightProgrammer/
 │   ├── publish-standalone.ps1             # Taşınabilir Win64 + x86 adaptör paketleme betiği
 │   └── stage-sosen-vendor.ps1             # Sosen çalışma dosyalarını zarar vermeden kopyalama betiği
 ├── src/
-│   ├── BlackLightProgrammer.App/          # WPF (.NET 8 win-x64) masaüstü arayüzü, temalar ve ViewModel'ler
-│   ├── BlackLightProgrammer.Core/         # Marka bağımsız sözleşmeler, JSON-RPC istemcisi, güvenlik ve port keşfi
-│   ├── BlackLightProgrammer.Adapter.Sosen/# 32-bit x86 Sosen yerel köprüsü, şema eşleyici ve CRC-16 doğrulayıcı
-│   └── BlackLightProgrammer.Adapter.Mock/ # Çevrimdışı Mock adaptör ve test kataloğu
+│   ├── BlackLightProgrammer.App/                # WPF (.NET 8 win-x64) masaüstü arayüzü, temalar ve ViewModel'ler
+│   ├── BlackLightProgrammer.Core/               # Marka bağımsız sözleşmeler, JSON-RPC istemcisi, güvenlik ve port keşfi
+│   ├── BlackLightProgrammer.Adapter.Sosen/      # 32-bit x86 Sosen yerel köprüsü, şema eşleyici ve CRC-16 doğrulayıcı
+│   ├── BlackLightProgrammer.Adapter.T4TP/       # 32-bit x86 T4TP köprüsü ve OnPrem üretim motoru
+│   └── BlackLightProgrammer.Adapter.MultiProg/  # 32-bit x86 Multi Programmer (PRG-MUL2 + FEIG NFC) adaptörü
 └── tests/
     ├── BlackLightProgrammer.Core.Tests/
-    └── BlackLightProgrammer.Adapter.Sosen.Tests/
+    ├── BlackLightProgrammer.Core.Tests.TestAdapter/
+    ├── BlackLightProgrammer.Adapter.Sosen.Tests/
+    ├── BlackLightProgrammer.Adapter.T4TP.Tests/
+    └── BlackLightProgrammer.Adapter.MultiProg.Tests/
 ```
 
 ---

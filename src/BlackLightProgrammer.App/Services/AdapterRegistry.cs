@@ -26,7 +26,6 @@ public sealed class AdapterRegistry : IAsyncDisposable
             Register(CreateSosenAdapterSpec());
             Register(CreateT4tpAdapterSpec());
             Register(CreateMultiProgAdapterSpec());
-            Register(CreateMockAdapterSpec());
         }
     }
 
@@ -370,51 +369,6 @@ public sealed class AdapterRegistry : IAsyncDisposable
         return CreateLaunchSpecForTarget("multiprog", fallbackExe, environment);
     }
 
-    public static AdapterLaunchSpec CreateMockAdapterSpec()
-    {
-        var baseDir = AppContext.BaseDirectory;
-        var standaloneCandidates = new[]
-        {
-            Path.Combine(baseDir, "adapters", "mock", "BlackLightProgrammer.Adapter.Mock.exe"),
-            Path.Combine(baseDir, "BlackLightProgrammer.Adapter.Mock.exe"),
-            Path.Combine(baseDir, "adapters", "mock", "BlackLightProgrammer.Adapter.Mock.dll"),
-            Path.Combine(baseDir, "BlackLightProgrammer.Adapter.Mock.dll")
-        };
-
-        foreach (var candidate in standaloneCandidates)
-        {
-            if (File.Exists(candidate))
-            {
-                return CreateLaunchSpecForTarget("mock", candidate);
-            }
-        }
-
-        var devRelativeCandidates = new[]
-        {
-            Path.Combine("src", "BlackLightProgrammer.Adapter.Mock", "bin", "Debug", "net8.0", "BlackLightProgrammer.Adapter.Mock.dll"),
-            Path.Combine("src", "BlackLightProgrammer.Adapter.Mock", "bin", "Release", "net8.0", "BlackLightProgrammer.Adapter.Mock.dll"),
-            Path.Combine("src", "BlackLightProgrammer.Adapter.Mock", "bin", "Debug", "net8.0", "BlackLightProgrammer.Adapter.Mock.exe"),
-            Path.Combine("src", "BlackLightProgrammer.Adapter.Mock", "bin", "Release", "net8.0", "BlackLightProgrammer.Adapter.Mock.exe")
-        };
-
-        var current = new DirectoryInfo(baseDir);
-        for (var depth = 0; depth < 8 && current is not null; depth++, current = current.Parent)
-        {
-            foreach (var relative in devRelativeCandidates)
-            {
-                var fullPath = Path.Combine(current.FullName, relative);
-                if (File.Exists(fullPath))
-                {
-                    return CreateLaunchSpecForTarget("mock", fullPath);
-                }
-            }
-        }
-
-        // Fallback spec referencing standard standalone location so RegisteredBrands stays populated.
-        var fallbackDll = Path.Combine(baseDir, "adapters", "mock", "BlackLightProgrammer.Adapter.Mock.dll");
-        return CreateLaunchSpecForTarget("mock", fallbackDll);
-    }
-
     internal static TimeSpan ResolveRpcTimeout(string brandId)
     {
         if (string.Equals(brandId, "sosen", StringComparison.OrdinalIgnoreCase))
@@ -528,7 +482,8 @@ public sealed class AdapterRegistry : IAsyncDisposable
         if (targetPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
         {
             var isX86Brand = string.Equals(brandId, "sosen", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(brandId, "t4tp", StringComparison.OrdinalIgnoreCase);
+                             string.Equals(brandId, "t4tp", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(brandId, "multiprog", StringComparison.OrdinalIgnoreCase);
             var dotnetExe = isX86Brand
                 ? ResolveX86DotnetExecutable()
                 : ResolveDotnetExecutable();

@@ -134,12 +134,10 @@ $appProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.App\BlackL
 $sosenProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.Sosen\BlackLightProgrammer.Adapter.Sosen.csproj'
 $t4tpProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.T4TP\BlackLightProgrammer.Adapter.T4TP.csproj'
 $multiProgProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.MultiProg\BlackLightProgrammer.Adapter.MultiProg.csproj'
-$mockProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.Mock\BlackLightProgrammer.Adapter.Mock.csproj'
 
 $sosenOutput = Join-Path $resolvedOutput 'adapters\sosen'
 $t4tpOutput = Join-Path $resolvedOutput 'adapters\t4tp'
 $multiProgOutput = Join-Path $resolvedOutput 'adapters\multiprog'
-$mockOutput = Join-Path $resolvedOutput 'adapters\mock'
 $sosenVendorOutput = Join-Path $resolvedOutput 'vendors\sosen'
 $t4tpVendorOutput = Join-Path $resolvedOutput 'vendors\t4tp'
 $multiProgVendorOutput = Join-Path $resolvedOutput 'vendors\multiprog'
@@ -169,13 +167,6 @@ Write-Output "Publishing BlackLightProgrammer.Adapter.MultiProg ($Configuration,
 dotnet publish $multiProgProject -c $Configuration -r win-x86 --self-contained true -o $multiProgOutput
 if ($LASTEXITCODE -ne 0) {
     [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.MultiProg (exit code $LASTEXITCODE).")
-    exit $LASTEXITCODE
-}
-
-Write-Output "Publishing BlackLightProgrammer.Adapter.Mock ($Configuration, win-x64, self-contained)..."
-dotnet publish $mockProject -c $Configuration -r win-x64 --self-contained true -o $mockOutput
-if ($LASTEXITCODE -ne 0) {
-    [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.Mock (exit code $LASTEXITCODE).")
     exit $LASTEXITCODE
 }
 
@@ -230,8 +221,6 @@ $requiredOutputs = @(
     'adapters\t4tp\coreclr.dll',
     'adapters\multiprog\BlackLightProgrammer.Adapter.MultiProg.exe',
     'adapters\multiprog\coreclr.dll',
-    'adapters\mock\BlackLightProgrammer.Adapter.Mock.exe',
-    'adapters\mock\coreclr.dll',
     'vendors\sosen\Programmer3.dll',
     'vendors\sosen\Config\CfgFeig.ini',
     'vendors\sosen\DllExport\DBase\DBase_N1.db',

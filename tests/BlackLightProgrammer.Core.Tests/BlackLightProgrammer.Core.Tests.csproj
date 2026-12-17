@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\BlackLightProgrammer.Core\BlackLightProgrammer.Core.csproj" />
-    <ProjectReference Include="..\..\src\BlackLightProgrammer.Adapter.Mock\BlackLightProgrammer.Adapter.Mock.csproj" />
+    <ProjectReference Include="..\BlackLightProgrammer.Core.Tests.TestAdapter\BlackLightProgrammer.Core.Tests.TestAdapter.csproj" />
   </ItemGroup>
 
   <ItemGroup>
