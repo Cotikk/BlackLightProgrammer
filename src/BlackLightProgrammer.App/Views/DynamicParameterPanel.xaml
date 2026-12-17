@@ -485,24 +485,65 @@
                                    FontSize="12"
                                    Foreground="{DynamicResource Brush_TextMuted}"
                                    Visibility="{Binding ShowDisconnectedActionHint, Converter={StaticResource BoolToVis}}" />
+                        <Border Visibility="{Binding HasQuickWriteBanner, Converter={StaticResource BoolToVis}}"
+                                CornerRadius="5"
+                                BorderThickness="1"
+                                Padding="10,4"
+                                Margin="10,0,0,0"
+                                VerticalAlignment="Center">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="#FEF2F2" />
+                                    <Setter Property="BorderBrush" Value="#FCA5A5" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsQuickWriteBannerSuccess}" Value="True">
+                                            <Setter Property="Background" Value="#F0FDF4" />
+                                            <Setter Property="BorderBrush" Value="#86EFAC" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding QuickWriteBannerText}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#991B1B" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsQuickWriteBannerSuccess}" Value="True">
+                                                <Setter Property="Foreground" Value="#166534" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Border>
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Right"
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Right">
+                        <CheckBox Content="{DynamicResource Str_QuickWriteToggle}"
+                                  IsChecked="{Binding QuickWriteWithoutConfirmation, Mode=TwoWay}"
+                                  ToolTip="{DynamicResource Str_QuickWriteTooltip}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,12,0"
+                                  FontSize="12"
+                                  Foreground="{DynamicResource Brush_TextSecondary}" />
                         <Button Content="{DynamicResource Str_ReadProgrammer}"
                                 Command="{Binding ReadProgrammerCommand}"
                                 Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}"
                                 Margin="0,0,8,0" />
-                        <Button Content="{DynamicResource Str_WriteProgrammer}"
+                        <Button Content="{Binding WriteProgrammerButtonText}"
                                 Command="{Binding WriteProgrammerCommand}"
                                 Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}"
                                 Margin="0,0,12,0" />
                         <Button Content="{DynamicResource Str_ReadDriver}"
                                 Command="{Binding ReadDriverCommand}"
                                 Margin="0,0,8,0" />
-                        <Button Content="{DynamicResource Str_WriteDriver}"
+                        <Button Content="{Binding WriteDriverButtonText}"
                                 Command="{Binding WriteDriverCommand}"
+                                ToolTip="{DynamicResource Str_WriteDriverTooltip}"
                                 Style="{DynamicResource PrimaryActionButtonStyle}" />
                     </StackPanel>
                 </DockPanel>

@@ -13,7 +13,8 @@ public sealed record AppSettings(
     double WindowWidth = 1280,
     double WindowHeight = 720,
     IReadOnlyList<string>? FavoriteModelIds = null,
-    bool AutoCheckUpdatesOnStartup = true);
+    bool AutoCheckUpdatesOnStartup = true,
+    bool QuickWriteWithoutConfirmation = false);
 
 public sealed class AppSettingsService
 {

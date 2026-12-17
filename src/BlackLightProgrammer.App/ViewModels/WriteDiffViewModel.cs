@@ -173,6 +173,24 @@ public sealed partial class WriteDiffViewModel : ObservableObject
         ConfirmWriteCommand.NotifyCanExecuteChanged();
     }
 
+    public void PopulateResult(WriteExecutionResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        ReadbackMismatchRows.Clear();
+        foreach (var mismatch in result.ReadbackMismatches)
+        {
+            ReadbackMismatchRows.Add(new DiffRowItem(
+                mismatch.Key,
+                mismatch.Label,
+                mismatch.Baseline.ToDisplayString(),
+                mismatch.Proposed.ToDisplayString(),
+                mismatch.Unit ?? string.Empty));
+        }
+
+        ExecutionResult = result;
+    }
+
     [RelayCommand(CanExecute = nameof(CanConfirmWrite))]
     private async Task ConfirmWriteAsync()
     {
@@ -185,26 +203,15 @@ public sealed partial class WriteDiffViewModel : ObservableObject
         try
         {
             var result = await _executeWriteAsync(ForceOverride, CancellationToken.None);
-            ReadbackMismatchRows.Clear();
-            foreach (var mismatch in result.ReadbackMismatches)
-            {
-                ReadbackMismatchRows.Add(new DiffRowItem(
-                    mismatch.Key,
-                    mismatch.Label,
-                    mismatch.Baseline.ToDisplayString(),
-                    mismatch.Proposed.ToDisplayString(),
-                    mismatch.Unit ?? string.Empty));
-            }
-
-            ExecutionResult = result;
+            PopulateResult(result);
         }
         catch (Exception ex)
         {
-            ExecutionResult = new WriteExecutionResult(
+            PopulateResult(new WriteExecutionResult(
                 Succeeded: false,
                 VerifiedByReadback: false,
                 ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
-                ErrorMessage: ex.Message);
+                ErrorMessage: ex.Message));
         }
         finally
         {

@@ -113,6 +113,18 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private bool _autoCheckUpdatesOnStartup = true;
 
     [ObservableProperty]
+    private bool _quickWriteWithoutConfirmation;
+
+    [ObservableProperty]
+    private string _quickWriteBannerText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasQuickWriteBanner;
+
+    [ObservableProperty]
+    private bool _isQuickWriteBannerSuccess;
+
+    [ObservableProperty]
     private string _updateStatusText;
 
     [ObservableProperty]
@@ -258,7 +270,17 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public bool ShowDisconnectedActionHint => !DeviceBar.IsConnected;
 
+    public string WriteDriverButtonText => QuickWriteWithoutConfirmation
+        ? AppStrings.Get("Str_WriteDriverDirect")
+        : AppStrings.Get("Str_WriteDriver");
+
+    public string WriteProgrammerButtonText => QuickWriteWithoutConfirmation
+        ? AppStrings.Get("Str_WriteProgrammerDirect")
+        : AppStrings.Get("Str_WriteProgrammer");
+
     public Func<WriteDiffViewModel, bool?>? ShowWriteDiffDialogHandler { get; set; }
+
+    public Func<bool>? IsShiftPressedHandler { get; set; }
 
     public Action<ParameterEditorViewModel>? ShowModelDetailsHandler { get; set; }
 
@@ -324,6 +346,17 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    partial void OnQuickWriteWithoutConfirmationChanged(bool value)
+    {
+        OnPropertyChanged(nameof(WriteDriverButtonText));
+        OnPropertyChanged(nameof(WriteProgrammerButtonText));
+
+        if (_initialized)
+        {
+            SaveCurrentSettings();
+        }
+    }
+
     partial void OnHasAvailableUpdateChanged(bool value) => NotifyUpdateCommands();
 
     partial void OnAvailableUpdateVersionChanged(string value) => OnPropertyChanged(nameof(HeaderUpdateBadgeText));
@@ -342,6 +375,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var settings = _settingsService.Load();
         CaptureConsole.IsExpanded = settings.IsCaptureConsoleExpanded;
         AutoCheckUpdatesOnStartup = settings.AutoCheckUpdatesOnStartup;
+        QuickWriteWithoutConfirmation = settings.QuickWriteWithoutConfirmation;
 
         _favoriteModelIds.Clear();
         if (settings.FavoriteModelIds is not null)
@@ -595,6 +629,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         await ExecuteSafeAsync(async () =>
         {
+            ClearQuickWriteBanner();
             var snapshot = await _activeHost.ReadDriverAsync(modelId: null, target);
             var resolvedModelId = string.IsNullOrWhiteSpace(snapshot.ModelId)
                 ? snapshot.ReportedHardwareModelId
@@ -620,7 +655,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     [RelayCommand(CanExecute = nameof(CanWriteDriver))]
-    private void WriteDriver()
+    private async Task WriteDriverAsync()
     {
         if (!CanWriteDriver || ParameterEditor.Schema is null)
         {
@@ -639,7 +674,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var liveBaseline = ParameterEditor.LiveReadBaseline;
         var preflight = _writeSafetyCoordinator.BuildPreflight(schema, proposed, liveBaseline);
 
-        var dialogVm = new WriteDiffViewModel(
+        await ExecuteWriteOrShowDialogAsync(
             WriteTargetKind.Driver,
             schema,
             preflight,
@@ -689,8 +724,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     throw;
                 }
             });
-
-        ShowWriteDiffDialogHandler?.Invoke(dialogVm);
     }
 
     [RelayCommand(CanExecute = nameof(CanReadProgrammer))]
@@ -703,6 +736,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         await ExecuteSafeAsync(async () =>
         {
+            ClearQuickWriteBanner();
             var snapshot = await _activeHost.ReadProgrammerAsync(modelId: null);
             var resolvedModelId = string.IsNullOrWhiteSpace(snapshot.ModelId)
                 ? snapshot.ReportedHardwareModelId
@@ -728,7 +762,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     [RelayCommand(CanExecute = nameof(CanWriteProgrammer))]
-    private void WriteProgrammer()
+    private async Task WriteProgrammerAsync()
     {
         if (!CanWriteProgrammer || ParameterEditor.Schema is null)
         {
@@ -740,7 +774,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var liveBaseline = ParameterEditor.LiveReadBaseline;
         var preflight = _writeSafetyCoordinator.BuildPreflight(schema, proposed, liveBaseline);
 
-        var dialogVm = new WriteDiffViewModel(
+        await ExecuteWriteOrShowDialogAsync(
             WriteTargetKind.Programmer,
             schema,
             preflight,
@@ -828,13 +862,86 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     throw;
                 }
             });
+    }
 
-        ShowWriteDiffDialogHandler?.Invoke(dialogVm);
+    private async Task ExecuteWriteOrShowDialogAsync(
+        WriteTargetKind targetKind,
+        DriverSchema schema,
+        WritePreflightReport preflight,
+        Func<bool, CancellationToken, Task<WriteExecutionResult>> executeWriteAsync)
+    {
+        var dialogVm = new WriteDiffViewModel(targetKind, schema, preflight, executeWriteAsync);
+        var forcePreview = IsShiftPressedHandler?.Invoke() ?? false;
+        var canQuickWrite = QuickWriteWithoutConfirmation &&
+                            !forcePreview &&
+                            preflight.IsValid &&
+                            !preflight.HasModelMismatch;
+
+        if (!canQuickWrite)
+        {
+            ShowWriteDiffDialogHandler?.Invoke(dialogVm);
+            return;
+        }
+
+        WriteExecutionResult? failureResult = null;
+        await ExecuteSafeAsync(async () =>
+        {
+            StatusText = AppStrings.Get("Str_WriteDiffExecuting");
+            try
+            {
+                var result = await executeWriteAsync(false, CancellationToken.None);
+                if (result.Succeeded)
+                {
+                    var badgeKey = result.VerifiedByReadback
+                        ? "Str_QuickWriteSuccessBadgeFormat"
+                        : "Str_QuickWriteUnverifiedBadgeFormat";
+                    SetQuickWriteBanner(AppStrings.Format(badgeKey, DateTime.Now), isSuccess: true);
+                }
+                else
+                {
+                    failureResult = result;
+                    SetQuickWriteBanner(AppStrings.Format("Str_QuickWriteFailedBadgeFormat", DateTime.Now), isSuccess: false);
+                }
+            }
+            catch (Exception ex)
+            {
+                failureResult = new WriteExecutionResult(
+                    Succeeded: false,
+                    VerifiedByReadback: false,
+                    ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
+                    ErrorMessage: ex.Message);
+                SetQuickWriteBanner(AppStrings.Format("Str_QuickWriteFailedBadgeFormat", DateTime.Now), isSuccess: false);
+                if (ex is not AdapterCrashedException)
+                {
+                    StatusText = AppStrings.Format("Str_StatusWriteFailedFormat", ex.Message);
+                }
+            }
+        });
+
+        if (failureResult is not null)
+        {
+            dialogVm.PopulateResult(failureResult);
+            ShowWriteDiffDialogHandler?.Invoke(dialogVm);
+        }
+    }
+
+    private void ClearQuickWriteBanner()
+    {
+        HasQuickWriteBanner = false;
+        QuickWriteBannerText = string.Empty;
+    }
+
+    private void SetQuickWriteBanner(string text, bool isSuccess)
+    {
+        QuickWriteBannerText = text;
+        IsQuickWriteBannerSuccess = isSuccess;
+        HasQuickWriteBanner = true;
     }
 
     [RelayCommand(CanExecute = nameof(CanResetDefaults))]
     private void ResetDefaults()
     {
+        ClearQuickWriteBanner();
         ParameterEditor.ResetToDefaults();
         NotifyActionCommands();
     }
@@ -866,6 +973,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             }
 
             var schema = await _activeHost.GetModelSchemaAsync(vendorFile.ModelId);
+            ClearQuickWriteBanner();
             ParameterEditor.LoadSchema(schema);
             ParameterEditor.ApplySnapshot(
                 vendorFile.Snapshot,
@@ -1155,7 +1263,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 LastTransportKind = DeviceBar.SelectedPort?.Port.Kind,
                 IsCaptureConsoleExpanded = CaptureConsole.IsExpanded,
                 FavoriteModelIds = _favoriteModelIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray(),
-                AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup
+                AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
+                QuickWriteWithoutConfirmation = QuickWriteWithoutConfirmation
             });
         }
         catch
@@ -1329,6 +1438,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         AllModels.Clear();
         SelectedModel = null;
         ApplyModelFilter();
+        ClearQuickWriteBanner();
         ParameterEditor.Clear();
         NotifyActionCommands();
     }
@@ -1350,6 +1460,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private async Task LoadModelSchemaInternalAsync(AdapterProcessHost host, string modelId)
     {
+        ClearQuickWriteBanner();
         var schema = await host.GetModelSchemaAsync(modelId);
         ParameterEditor.LoadSchema(schema);
         NotifyActionCommands();

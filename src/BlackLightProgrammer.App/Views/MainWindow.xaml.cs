@@ -52,6 +52,9 @@ public partial class MainWindow : Window
             return dialog.ShowDialog();
         };
 
+        _viewModel.IsShiftPressedHandler = () =>
+            (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+
         _viewModel.ShowModelDetailsHandler = editorVm =>
         {
             var dialog = new ModelDetailsDialog(editorVm)

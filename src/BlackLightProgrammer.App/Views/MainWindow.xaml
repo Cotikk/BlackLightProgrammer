@@ -24,6 +24,10 @@
         <views:InverseBooleanConverter x:Key="InvBool" />
     </Window.Resources>
 
+    <Window.InputBindings>
+        <KeyBinding Key="F5" Command="{Binding WriteDriverCommand}" />
+    </Window.InputBindings>
+
     <Border x:Name="RootWindowBorder"
             Background="{DynamicResource Brush_Canvas}"
             BorderBrush="{DynamicResource Brush_Border}"
@@ -832,7 +836,7 @@
                                                Foreground="{DynamicResource Brush_TextPrimary}"
                                                Margin="0,0,0,12" />
 
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                                         <TextBlock Text="{DynamicResource Str_SettingsLanguageLabel}"
                                                    Width="150"
                                                    VerticalAlignment="Center"
@@ -842,6 +846,18 @@
                                             <ComboBoxItem Content="{DynamicResource Str_SettingsLanguageTrComingSoon}" IsEnabled="False" />
                                         </ComboBox>
                                     </StackPanel>
+
+                                    <CheckBox Content="{DynamicResource Str_SettingsQuickWrite}"
+                                              IsChecked="{Binding QuickWriteWithoutConfirmation, Mode=TwoWay}"
+                                              FontSize="12.5"
+                                              FontWeight="Medium"
+                                              Foreground="{DynamicResource Brush_TextPrimary}"
+                                              Margin="0,0,0,4" />
+                                    <TextBlock Text="{DynamicResource Str_SettingsQuickWriteHint}"
+                                               TextWrapping="Wrap"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource Brush_TextMuted}"
+                                               Margin="22,0,0,0" />
                                 </StackPanel>
                             </Border>
 

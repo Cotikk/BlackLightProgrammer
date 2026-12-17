@@ -2,6 +2,14 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.1.1] - 2026-12-17
+
+Seri programlama hızını artıran Hızlı Yazma modu ve kısayol iyileştirmeleri.
+
+### Yenilikler
+- **Hızlı Yazma Modu (`Quick Write`) + Akıllı Güvenlik Kalkanı:** Alt eylem çubuğuna ve `Settings -> General Preferences` altına kalıcı `Quick Write` seçeneği eklendi. Açıkken doğrulama hatası veya donanım model uyuşmazlığı yoksa onay penceresi atlanarak doğrudan sürücü/programlayıcı yazımı yapılır; aralık dışı değer, model uyuşmazlığı veya yazma/readback hatasında güvenlik penceresi otomatik açılır.
+- **Anlık Yazım Rozeti ve Kısayollar:** Hızlı yazma sonucunda alt çubukta saat damgalı yeşil/kırmızı durum rozeti gösterilir. `F5` tuşu ile doğrudan `Write Driver` tetiklenebilir; `Shift + Tık` ile her zaman fark önizleme penceresi açılabilir.
+
 ## [v0.1.0] - 2026-12-17
 
 İlk birleşik LED sürücü programlama sürümü (`win-x64` arayüz + izole `win-x86` donanım adaptörleri).
