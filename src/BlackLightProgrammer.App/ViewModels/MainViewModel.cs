@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
-using System.Reflection;
 using BlackLightProgrammer.App.Services;
 using BlackLightProgrammer.Core.Models;
 using BlackLightProgrammer.Core.Services;
@@ -64,11 +64,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly WindowsPortDiscoveryService _portDiscoveryService;
     private readonly AdapterRegistry _adapterRegistry;
     private readonly WriteSafetyCoordinator _writeSafetyCoordinator;
+    private readonly UpdateService _updateService;
+    private readonly bool _ownsUpdateService;
     private readonly HashSet<AdapterProcessHost> _subscribedHosts = new();
     private readonly HashSet<string> _favoriteModelIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _operationGate = new(1, 1);
 
     private AdapterProcessHost? _activeHost;
+    private UpdateCheckResult? _latestUpdateResult;
     private string? _loadedCatalogBrandId;
     private bool _suppressBrandChange;
     private bool _initialized;
@@ -106,13 +109,41 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private bool _isBusy;
 
+    [ObservableProperty]
+    private bool _autoCheckUpdatesOnStartup = true;
+
+    [ObservableProperty]
+    private string _updateStatusText;
+
+    [ObservableProperty]
+    private bool _hasAvailableUpdate;
+
+    [ObservableProperty]
+    private string _availableUpdateVersion = string.Empty;
+
+    [ObservableProperty]
+    private string _availableUpdateNotes = string.Empty;
+
+    [ObservableProperty]
+    private string _availableUpdatePackageSummary = string.Empty;
+
+    [ObservableProperty]
+    private bool _isCheckingUpdates;
+
+    [ObservableProperty]
+    private bool _isDownloadingUpdate;
+
+    [ObservableProperty]
+    private int _updateDownloadProgressPercent;
+
     public MainViewModel(
         AppSettingsService settingsService,
         PortBindingStore portBindingStore,
         TransportLeaseManager leaseManager,
         WindowsPortDiscoveryService portDiscoveryService,
         AdapterRegistry adapterRegistry,
-        WriteSafetyCoordinator writeSafetyCoordinator)
+        WriteSafetyCoordinator writeSafetyCoordinator,
+        UpdateService? updateService = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _portBindingStore = portBindingStore ?? throw new ArgumentNullException(nameof(portBindingStore));
@@ -120,6 +151,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _portDiscoveryService = portDiscoveryService ?? throw new ArgumentNullException(nameof(portDiscoveryService));
         _adapterRegistry = adapterRegistry ?? throw new ArgumentNullException(nameof(adapterRegistry));
         _writeSafetyCoordinator = writeSafetyCoordinator ?? throw new ArgumentNullException(nameof(writeSafetyCoordinator));
+        _updateService = updateService ?? new UpdateService();
+        _ownsUpdateService = updateService is null;
 
         DeviceBar = new DeviceBarViewModel();
         ParameterEditor = new ParameterEditorViewModel();
@@ -128,6 +161,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _statusText = AppStrings.Get("Str_StatusReady");
         _leaseStatusText = AppStrings.Get("Str_LeaseNone");
         _activeTransferSummary = AppStrings.Format("Str_StatusBarTransferFormat", AppStrings.Get("Str_StatusBarTransferNone"));
+        _updateStatusText = AppStrings.Get("Str_UpdateStatusIdle");
 
         TransportFilters = new ObservableCollection<TransportFilterOption>
         {
@@ -176,23 +210,17 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public string AppDataDirectory => _settingsService.BaseDirectory;
 
-    public string AppVersionText
-    {
-        get
-        {
-            var version = typeof(MainViewModel).Assembly
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
-                .InformationalVersion;
-            if (!string.IsNullOrWhiteSpace(version))
-            {
-                var plusIdx = version.IndexOf('+');
-                return "v" + (plusIdx > 0 ? version[..plusIdx] : version);
-            }
+    public string AppVersionText => AppVersionInfo.GetDisplayVersion(typeof(MainViewModel).Assembly);
 
-            var asmVer = typeof(MainViewModel).Assembly.GetName().Version;
-            return asmVer is not null ? $"v{asmVer.Major}.{asmVer.Minor}.{asmVer.Build}" : "v1.0.0";
-        }
-    }
+    public string HeaderUpdateBadgeText => string.IsNullOrWhiteSpace(AvailableUpdateVersion)
+        ? string.Empty
+        : AppStrings.Format("Str_UpdateAvailableBadgeFormat", AvailableUpdateVersion);
+
+    public bool CanInstallAvailableUpdate => HasAvailableUpdate && !IsCheckingUpdates && !IsDownloadingUpdate;
+
+    public bool CanOpenReleasePage => !string.IsNullOrWhiteSpace(_latestUpdateResult?.ReleaseHtmlUrl);
+
+    public Func<Task>? RequestShutdownForUpdateHandler { get; set; }
 
     public string ActiveModelStatusText => ParameterEditor.Schema is { } schema
         ? AppStrings.Format("Str_StatusBarActiveModelFormat", schema.ModelId)
@@ -288,6 +316,22 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(CanLoadCatalogModel));
     }
 
+    partial void OnAutoCheckUpdatesOnStartupChanged(bool value)
+    {
+        if (_initialized)
+        {
+            SaveCurrentSettings();
+        }
+    }
+
+    partial void OnHasAvailableUpdateChanged(bool value) => NotifyUpdateCommands();
+
+    partial void OnAvailableUpdateVersionChanged(string value) => OnPropertyChanged(nameof(HeaderUpdateBadgeText));
+
+    partial void OnIsCheckingUpdatesChanged(bool value) => NotifyUpdateCommands();
+
+    partial void OnIsDownloadingUpdateChanged(bool value) => NotifyUpdateCommands();
+
     public async Task InitializeAsync()
     {
         if (_initialized)
@@ -297,6 +341,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         var settings = _settingsService.Load();
         CaptureConsole.IsExpanded = settings.IsCaptureConsoleExpanded;
+        AutoCheckUpdatesOnStartup = settings.AutoCheckUpdatesOnStartup;
 
         _favoriteModelIds.Clear();
         if (settings.FavoriteModelIds is not null)
@@ -913,6 +958,191 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         });
     }
 
+    public async Task CheckForUpdatesSilentlyInBackgroundAsync()
+    {
+        try
+        {
+            await Task.Delay(2500);
+            if (!AutoCheckUpdatesOnStartup || IsCheckingUpdates || IsDownloadingUpdate)
+            {
+                return;
+            }
+
+            var currentVersion = AppVersionInfo.GetCurrentVersion(typeof(MainViewModel).Assembly);
+            var result = await _updateService.CheckForUpdateAsync(currentVersion, AppContext.BaseDirectory);
+            if (result.Status == UpdateCheckStatus.UpdateAvailable)
+            {
+                ApplyUpdateCheckResult(result);
+            }
+        }
+        catch
+        {
+            // Startup update check is strictly best-effort and silent on network/404 failure.
+        }
+    }
+
+    [RelayCommand]
+    private void OpenUpdateSettings()
+    {
+        SelectedTabIndex = (int)WorkspaceTab.Settings;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCheckForUpdates))]
+    private async Task CheckForUpdatesAsync()
+    {
+        IsCheckingUpdates = true;
+        UpdateStatusText = AppStrings.Get("Str_UpdateStatusChecking");
+
+        try
+        {
+            var currentVersion = AppVersionInfo.GetCurrentVersion(typeof(MainViewModel).Assembly);
+            var result = await _updateService.CheckForUpdateAsync(currentVersion, AppContext.BaseDirectory);
+            ApplyUpdateCheckResult(result);
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = AppStrings.Format("Str_UpdateStatusErrorFormat", ex.Message);
+        }
+        finally
+        {
+            IsCheckingUpdates = false;
+        }
+    }
+
+    private bool CanCheckForUpdates() => !IsCheckingUpdates && !IsDownloadingUpdate;
+
+    [RelayCommand(CanExecute = nameof(CanInstallAvailableUpdate))]
+    private async Task InstallAvailableUpdateAsync()
+    {
+        if (_latestUpdateResult is not { Status: UpdateCheckStatus.UpdateAvailable } update)
+        {
+            return;
+        }
+
+        IsDownloadingUpdate = true;
+        UpdateDownloadProgressPercent = 0;
+
+        try
+        {
+            var progress = new Progress<UpdateDownloadProgress>(p =>
+            {
+                UpdateDownloadProgressPercent = p.Percentage;
+                UpdateStatusText = AppStrings.Format("Str_UpdateDownloadingFormat", p.StageMessage, p.Percentage);
+            });
+
+            var prepared = await _updateService.DownloadAndPrepareUpdateAsync(
+                update,
+                AppContext.BaseDirectory,
+                progress);
+
+            UpdateStatusText = AppStrings.Get("Str_UpdateApplyingRestart");
+            SaveCurrentSettings();
+
+            var appExePath = Path.Combine(AppContext.BaseDirectory, "BlackLightProgrammer.App.exe");
+            UpdateService.LaunchUpdaterScript(prepared, Environment.ProcessId, appExePath);
+
+            if (RequestShutdownForUpdateHandler is not null)
+            {
+                await RequestShutdownForUpdateHandler.Invoke();
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = AppStrings.Format("Str_UpdateStatusErrorFormat", ex.Message);
+        }
+        finally
+        {
+            IsDownloadingUpdate = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanOpenReleasePage))]
+    private void OpenReleasePage()
+    {
+        var url = _latestUpdateResult?.ReleaseHtmlUrl;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo(url)
+        {
+            UseShellExecute = true
+        });
+    }
+
+    private void ApplyUpdateCheckResult(UpdateCheckResult result)
+    {
+        _latestUpdateResult = result;
+        OnPropertyChanged(nameof(CanOpenReleasePage));
+        OpenReleasePageCommand.NotifyCanExecuteChanged();
+
+        switch (result.Status)
+        {
+            case UpdateCheckStatus.UpdateAvailable:
+                AvailableUpdateVersion = result.LatestVersion ?? string.Empty;
+                AvailableUpdateNotes = result.ReleaseNotes ?? string.Empty;
+                AvailableUpdatePackageSummary = FormatUpdatePackageSummary(result);
+                HasAvailableUpdate = true;
+                UpdateStatusText = AppStrings.Format("Str_UpdateStatusAvailableFormat", AvailableUpdateVersion);
+                break;
+
+            case UpdateCheckStatus.UpToDate:
+                HasAvailableUpdate = false;
+                AvailableUpdateVersion = string.Empty;
+                AvailableUpdateNotes = string.Empty;
+                AvailableUpdatePackageSummary = string.Empty;
+                UpdateStatusText = AppStrings.Get("Str_UpdateStatusUpToDate");
+                break;
+
+            case UpdateCheckStatus.NoReleasesFound:
+                HasAvailableUpdate = false;
+                AvailableUpdateVersion = string.Empty;
+                AvailableUpdateNotes = string.Empty;
+                AvailableUpdatePackageSummary = string.Empty;
+                UpdateStatusText = AppStrings.Get("Str_UpdateStatusNoReleases");
+                break;
+
+            default:
+                HasAvailableUpdate = false;
+                UpdateStatusText = AppStrings.Format(
+                    "Str_UpdateStatusErrorFormat",
+                    result.ErrorMessage ?? "Unknown error");
+                break;
+        }
+    }
+
+    private static string FormatUpdatePackageSummary(UpdateCheckResult result)
+    {
+        var sizeText = FormatByteSize(result.DownloadSizeBytes);
+        return result.PackageKind == UpdatePackageKind.AppDelta
+            ? AppStrings.Format("Str_UpdateDeltaPackageSummaryFormat", sizeText, Math.Max(1, result.ChangedFileCount))
+            : AppStrings.Format("Str_UpdateFullPackageSummaryFormat", sizeText);
+    }
+
+    private static string FormatByteSize(long bytes)
+    {
+        if (bytes <= 0)
+        {
+            return "unknown size";
+        }
+
+        if (bytes < 1024 * 1024)
+        {
+            return $"{Math.Max(1, bytes / 1024.0):0.#} KB";
+        }
+
+        return $"{bytes / (1024.0 * 1024.0):0.#} MB";
+    }
+
+    private void NotifyUpdateCommands()
+    {
+        OnPropertyChanged(nameof(CanInstallAvailableUpdate));
+        CheckForUpdatesCommand.NotifyCanExecuteChanged();
+        InstallAvailableUpdateCommand.NotifyCanExecuteChanged();
+        OpenReleasePageCommand.NotifyCanExecuteChanged();
+    }
+
     public void SaveCurrentSettings()
     {
         try
@@ -924,7 +1154,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 LastPortId = DeviceBar.SelectedPort?.Port.PortId,
                 LastTransportKind = DeviceBar.SelectedPort?.Port.Kind,
                 IsCaptureConsoleExpanded = CaptureConsole.IsExpanded,
-                FavoriteModelIds = _favoriteModelIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray()
+                FavoriteModelIds = _favoriteModelIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray(),
+                AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup
             });
         }
         catch
@@ -949,6 +1180,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         catch
         {
             // Ignore disconnect failures during shutdown.
+        }
+
+        if (_ownsUpdateService)
+        {
+            _updateService.Dispose();
         }
 
         await _adapterRegistry.DisposeAsync().ConfigureAwait(false);

@@ -147,16 +147,26 @@ $commonPublishProps = @(
     '-p:SatelliteResourceLanguages=en'
 )
 
-if (-not [string]::IsNullOrWhiteSpace($Version)) {
-    $cleanVer = $Version.Trim().TrimStart('v', 'V')
-    $asmVer = ($cleanVer -split '-')[0] + '.0'
-    $commonPublishProps += @(
-        "-p:Version=$cleanVer",
-        "-p:AssemblyVersion=$asmVer",
-        "-p:FileVersion=$asmVer",
-        "-p:InformationalVersion=$cleanVer"
-    )
+$resolvedVersion = if (-not [string]::IsNullOrWhiteSpace($Version)) {
+    $Version.Trim().TrimStart('v', 'V')
+} else {
+    $propsPath = Join-Path $normalizedRepoRoot 'Directory.Build.props'
+    if (Test-Path -LiteralPath $propsPath -PathType Leaf) {
+        [xml]$propsXml = Get-Content -LiteralPath $propsPath
+        $propsVer = $propsXml.Project.PropertyGroup.Version
+        if (-not [string]::IsNullOrWhiteSpace($propsVer)) { $propsVer.Trim().TrimStart('v', 'V') } else { '0.1.0' }
+    } else {
+        '0.1.0'
+    }
 }
+
+$asmVer = ($resolvedVersion -split '-')[0] + '.0'
+$commonPublishProps += @(
+    "-p:Version=$resolvedVersion",
+    "-p:AssemblyVersion=$asmVer",
+    "-p:FileVersion=$asmVer",
+    "-p:InformationalVersion=$resolvedVersion"
+)
 
 Write-Output "Publishing BlackLightProgrammer.App ($Configuration, win-x64, self-contained)..."
 dotnet publish $appProject -c $Configuration -r win-x64 --self-contained true @commonPublishProps -o $resolvedOutput
@@ -271,6 +281,82 @@ if (Test-Path -LiteralPath $excludedT4tFe) {
     exit 1
 }
 
+# Generate update-manifest.json for delta update verification
+Write-Output "Generating update-manifest.json (v$resolvedVersion)..."
+$manifestFileName = 'update-manifest.json'
+$manifestPath = Join-Path $resolvedOutput $manifestFileName
+if (Test-Path -LiteralPath $manifestPath) {
+    Remove-Item -LiteralPath $manifestPath -Force
+}
+
+$resolvedOutputPrefix = $resolvedOutput.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+$appFilesMap = [System.Collections.Generic.SortedDictionary[string, string]]::new([System.StringComparer]::Ordinal)
+$runtimeLines = New-Object System.Collections.Generic.List[string]
+$vendorLines = New-Object System.Collections.Generic.List[string]
+
+$sha256 = [System.Security.Cryptography.SHA256]::Create()
+try {
+    foreach ($file in Get-ChildItem -LiteralPath $resolvedOutput -Recurse -File) {
+        if ($file.Name.Equals($manifestFileName, [System.StringComparison]::OrdinalIgnoreCase)) {
+            continue
+        }
+
+        $relNative = $file.FullName.Substring($resolvedOutputPrefix.Length)
+        $relForward = $relNative.Replace('\', '/')
+
+        $fs = [System.IO.File]::OpenRead($file.FullName)
+        try {
+            $hashBytes = $sha256.ComputeHash($fs)
+        }
+        finally {
+            $fs.Dispose()
+        }
+        $shaHex = [System.BitConverter]::ToString($hashBytes).Replace('-', '').ToLowerInvariant()
+
+        if ($relForward.StartsWith('vendors/', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $vendorLines.Add("${relForward}:${shaHex}")
+        }
+        elseif ($file.Name.StartsWith('BlackLightProgrammer.', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $appFilesMap[$relForward] = $shaHex
+        }
+        else {
+            $runtimeLines.Add("${relForward}:${shaHex}")
+        }
+    }
+
+    $runtimeLines.Sort([System.StringComparer]::Ordinal)
+    $vendorLines.Sort([System.StringComparer]::Ordinal)
+
+    $runtimeFingerprint = [System.BitConverter]::ToString(
+        $sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes(($runtimeLines -join "`n")))
+    ).Replace('-', '').ToLowerInvariant()
+
+    $vendorsFingerprint = [System.BitConverter]::ToString(
+        $sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes(($vendorLines -join "`n")))
+    ).Replace('-', '').ToLowerInvariant()
+}
+finally {
+    $sha256.Dispose()
+}
+
+$orderedAppFiles = [ordered]@{}
+foreach ($kv in $appFilesMap.GetEnumerator()) {
+    $orderedAppFiles[$kv.Key] = $kv.Value
+}
+
+$manifestObj = [ordered]@{
+    schemaVersion      = 1
+    version            = $resolvedVersion
+    runtimeFingerprint = $runtimeFingerprint
+    vendorsFingerprint = $vendorsFingerprint
+    appUpdateAssetName = "BlackLightProgrammer-v${resolvedVersion}-app-update.zip"
+    fullAssetName      = "BlackLightProgrammer-v${resolvedVersion}-win-x64-full.zip"
+    appFiles           = $orderedAppFiles
+}
+
+$manifestJson = $manifestObj | ConvertTo-Json -Depth 4
+[System.IO.File]::WriteAllText($manifestPath, $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
+
 $stats = Get-ChildItem -LiteralPath $resolvedOutput -Recurse -File | Measure-Object -Property Length -Sum
 $totalMb = [Math]::Round($stats.Sum / 1MB, 1)
-Write-Output "Standalone publish succeeded: '$resolvedOutput' ($totalMb MB, $($stats.Count) files)"
+Write-Output "Standalone publish succeeded: '$resolvedOutput' ($totalMb MB, $($stats.Count) files, $($orderedAppFiles.Count) app delta files)"

@@ -242,4 +242,24 @@
     <sys:String x:Key="Str_OutputWindowLegendLimit">Power Limit</sys:String>
     <sys:String x:Key="Str_OutputWindowLegendPoint">Active Point</sys:String>
 
+    <!-- Updates & Release Versioning -->
+    <sys:String x:Key="Str_SettingsUpdatesHeader">Updates &amp; Version</sys:String>
+    <sys:String x:Key="Str_SettingsCurrentVersionLabel">Current Version:</sys:String>
+    <sys:String x:Key="Str_SettingsAutoCheckUpdates">Check for updates automatically on startup</sys:String>
+    <sys:String x:Key="Str_BtnCheckUpdates">Check for Updates</sys:String>
+    <sys:String x:Key="Str_BtnInstallUpdate">Download &amp; Install Update</sys:String>
+    <sys:String x:Key="Str_BtnOpenReleasePage">Open on GitHub</sys:String>
+    <sys:String x:Key="Str_UpdateAvailableBadgeFormat">Update v{0}</sys:String>
+    <sys:String x:Key="Str_UpdateStatusIdle">Click 'Check for Updates' to check GitHub Releases.</sys:String>
+    <sys:String x:Key="Str_UpdateStatusChecking">Checking GitHub Releases...</sys:String>
+    <sys:String x:Key="Str_UpdateStatusUpToDate">You are running the latest version.</sys:String>
+    <sys:String x:Key="Str_UpdateStatusNoReleases">No published releases found on GitHub yet.</sys:String>
+    <sys:String x:Key="Str_UpdateStatusAvailableFormat">Update v{0} is available.</sys:String>
+    <sys:String x:Key="Str_UpdateStatusErrorFormat">Update check failed: {0}</sys:String>
+    <sys:String x:Key="Str_UpdateDeltaPackageSummaryFormat">Delta App Update (~{0}, {1} changed file(s) — vendor packs unchanged)</sys:String>
+    <sys:String x:Key="Str_UpdateFullPackageSummaryFormat">Full Package (~{0})</sys:String>
+    <sys:String x:Key="Str_UpdatePatchNotesHeader">Release Notes</sys:String>
+    <sys:String x:Key="Str_UpdateDownloadingFormat">{0} ({1}%)</sys:String>
+    <sys:String x:Key="Str_UpdateApplyingRestart">Applying update and restarting...</sys:String>
+
 </ResourceDictionary>

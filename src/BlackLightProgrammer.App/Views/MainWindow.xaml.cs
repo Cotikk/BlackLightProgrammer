@@ -102,6 +102,11 @@ public partial class MainWindow : Window
             var hwnd = new WindowInteropHelper(this).Handle;
             SetClipboardTextReliably(text, hwnd);
         };
+
+        _viewModel.RequestShutdownForUpdateHandler = () =>
+        {
+            return Dispatcher.InvokeAsync(Close).Task;
+        };
     }
 
     internal static void SetClipboardTextReliably(string text, IntPtr ownerHwnd = default)
@@ -247,6 +252,7 @@ public partial class MainWindow : Window
 
         _initialized = true;
         await _viewModel.InitializeAsync();
+        _ = _viewModel.CheckForUpdatesSilentlyInBackgroundAsync();
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)

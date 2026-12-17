@@ -1,0 +1,21 @@
+# Changelog
+
+Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
+
+## [v0.1.0] - 2026-12-17
+
+İlk birleşik LED sürücü programlama sürümü (`win-x64` arayüz + izole `win-x86` donanım adaptörleri).
+
+### Öne Çıkan Özellikler
+- **Çoklu Marka Desteği (İzole x86 Süreç Mimarisi):**
+  - **Sosen (`sosen`):** `Programmer3.dll` üzerinden Seri COM, FEIG NFC ve DALI haberleşmesi; `.dbo`, `.db`, `.ssl`, `.mdl` dosya içe/dışa aktarımı; tembel katalog yükleme, favori modeller ve donanım kimliği doğrulama (`CRC-16/CCITT-FALSE`).
+  - **Inventronics T4TP (`t4tp`):** `ProgrammingAPI.dll` donanım köprüsü (DALI, FEIG NFC, Seri COM), `.fea` şema eşlemesi, `.osrtup`/`.osrtur` proje içe/dışa aktarımı ve hızlandırılmış OnPrem motoru.
+  - **Inventronics Multi Programmer (`multiprog`):** 934 model kataloğu (`ConstantPower`, `DaliConstantPower`, `IntelligentDriver`), Seri COM ve FEIG NFC (`ID CPR30-USB` / `ID CPR30.xx`, `NFM-680S270GG` `4S` günlüklü protokolü dahil) desteği ile `.ini` içe/dışa aktarım.
+- **Canlı Görselleştirme ve Güvenlik:**
+  - `58/42` oranlı bölünmüş düzenleme panelinde canlı monokrom çalışma penceresi (`Operating Window V–I`) ve Dimming / Timer / CLO grafikleri.
+  - `Allow Voltage Editing` koruma kilidi, yazma öncesi `WriteDiffDialog` fark onayı ve otomatik geri okuma (`readback`) doğrulaması.
+  - FTDI seri numarası çözümleme ve port yinelenmesini (COM/DMX/FEIG) engelleyen port listesi.
+- **Dağıtım ve Güncelleme Altyapısı:**
+  - Geçici `Mock` adaptörü ve çevrimdışı `Dry-Run` modu üretim kodundan kaldırıldı.
+  - Üç adaptör (`Sosen`, `T4TP`, `MultiProg`) tek paylaşılan `win-x86` çalışma zamanı klasöründe (`adapters\`) birleştirilerek dağıtım boyutu ve dosya sayısı önemli ölçüde azaltıldı.
+  - GitHub Releases tabanlı güncelleme kontrolü (`Settings -> Updates & Version`) ve değişmeyen üretici paketlerini tekrar indirmeyen SHA-256 doğrulamalı **delta güncelleme** desteği (`app-update.zip` + `update-manifest.json`) eklendi.

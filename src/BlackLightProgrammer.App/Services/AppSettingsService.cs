@@ -12,7 +12,8 @@ public sealed record AppSettings(
     bool IsCaptureConsoleExpanded = true,
     double WindowWidth = 1280,
     double WindowHeight = 720,
-    IReadOnlyList<string>? FavoriteModelIds = null);
+    IReadOnlyList<string>? FavoriteModelIds = null,
+    bool AutoCheckUpdatesOnStartup = true);
 
 public sealed class AppSettingsService
 {

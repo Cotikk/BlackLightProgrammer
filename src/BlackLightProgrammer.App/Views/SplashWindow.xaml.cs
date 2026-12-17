@@ -9,10 +9,7 @@ public partial class SplashWindow : Window
     public SplashWindow()
     {
         InitializeComponent();
-        var version = Assembly.GetExecutingAssembly().GetName().Version;
-        VersionTextBlock.Text = version is not null
-            ? $"v{version.Major}.{version.Minor}"
-            : "v1.0";
+        VersionTextBlock.Text = Core.Services.AppVersionInfo.GetDisplayVersion(Assembly.GetExecutingAssembly());
     }
 
     public void SetStatus(string statusText)

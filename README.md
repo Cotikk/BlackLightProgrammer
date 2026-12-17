@@ -56,10 +56,9 @@
 
 | Marka / Adaptör | Mimari | İletişim Kanalları | Üretici Dosyaları | Durum |
 | :--- | :--- | :--- | :--- | :--- |
-| **Sosen** (`sosen`) | `win-x86` ayrı süreç (`Programmer3.dll` köprüsü) | COM (`SerialCom`), FEIG NFC (`FeigNfc`), DALI (`DaliBus`) | `.dbo`, `.db`, `.ssl`, `.mdl` | **Uygulandı** *(canlı saha doğrulaması bekleniyor)* |
-| **Mock** (`mock`) | `win-x64` ayrı süreç simülatörü | COM, NFC, DALI (simüle) | JSON mock verileri | **Uygulandı** |
-| **Inventronics T4TP** (`t4tp`) | Ayrı süreç adaptörü (`ProgrammingAPI.dll`) | USB / DALI | `.t4t` / `.xml` | **Planlandı** *(Faz 2 RE tamamlandı)* |
-| **Inventronics Multi Programmer** | Ayrı süreç adaptörü | COM / USB | Üretici profilleri | **Planlandı** *(Faz 3 RE başlatıldı)* |
+| **Sosen** (`sosen`) | `win-x86` paylaşılan çalışma zamanı (`Programmer3.dll`) | COM (`SerialCom`), FEIG NFC (`FeigNfc`), DALI (`DaliBus`) | `.dbo`, `.db`, `.ssl`, `.mdl` | **Uygulandı** *(donanım ile doğrulandı)* |
+| **Inventronics T4TP** (`t4tp`) | `win-x86` paylaşılan çalışma zamanı (`ProgrammingAPI.dll`) | COM / DALI / FEIG NFC | `.osrtup`, `.osrtur` | **Uygulandı** *(donanım ile doğrulandı)* |
+| **Inventronics Multi Programmer** (`multiprog`) | `win-x86` paylaşılan çalışma zamanı | COM (`SerialCom`), FEIG NFC (`FeigNfc`) | `.ini` | **Uygulandı** *(donanım ile doğrulandı)* |
 
 ---
 
@@ -156,7 +155,21 @@ Orijinal üretici kurulumlarını depo kök dizinine yerleştirdikten sonra:
    powershell -ExecutionPolicy Bypass -File scripts\publish-standalone.ps1
    ```
 
-   Hazır paket **`dist\BlackLightProgrammer\`** (`BlackLightProgrammer.App.exe`) içine oluşturulur ve herhangi bir 64-bit Windows bilgisayara USB ile doğrudan kopyalanıp ek kurulum gerektirmeden çalıştırılabilir.
+   Hazır paket **`dist\BlackLightProgrammer\`** (`BlackLightProgrammer.App.exe` + paylaşılan `adapters\` x86 çalışma zamanı + `update-manifest.json`) içine oluşturulur ve herhangi bir 64-bit Windows bilgisayara USB ile doğrudan kopyalanıp ek kurulum gerektirmeden çalıştırılabilir.
+
+---
+
+### 5. Sürümleme, Delta Güncelleme ve GitHub Release Paketleme (`v0.1.0`)
+
+- Sürüm numarası tek merkezden [`Directory.Build.props`](Directory.Build.props) üzerinden yönetilir ve sürüm notları [`CHANGELOG.md`](CHANGELOG.md) içinde tutulur.
+- Sürüm paketlerini (`-app-update.zip`, `-win-x64-full.zip`, `update-manifest.json`, `release-notes.md`) oluşturmak için:
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1
+  ```
+
+  *(İsteğe bağlı `-PublishGitHubRelease` bayrağı, `gh` CLI veya `GITHUB_TOKEN` mevcutsa GitHub Release'i otomatik yayınlar.)*
+- Uygulama içinden **Settings → Updates & Version** üzerinden yeni sürümler kontrol edilebilir; çalışma zamanı (`runtimeFingerprint`) ve üretici dosyaları (`vendorsFingerprint`) değişmemişse yalnızca değişen uygulama dosyalarını içeren hafif **delta paketi (`*-app-update.zip`)** indirilir.
 
 ---
 
@@ -164,14 +177,19 @@ Orijinal üretici kurulumlarını depo kök dizinine yerleştirdikten sonra:
 
 ```text
 BlackLightProgrammer/
+├── Directory.Build.props                  # Merkezi sürüm tanımı (v0.1.0)
+├── CHANGELOG.md                           # Gerçek sürüm/yama notları
 ├── docs/
 │   ├── re/                                # Tersine mühendislik notları (Sosen, T4TP, MultiProg)
 │   ├── screenshots/                       # Doğrulanmış uygulama ekran görüntüleri
 │   ├── superpowers/specs/                 # Sistem mimarisi ve monokrom arayüz spesifikasyonları
 │   └── testing/                           # İş yeri donanım doğrulama kontrol listesi
 ├── scripts/
-│   ├── publish-standalone.ps1             # Taşınabilir Win64 + x86 adaptör paketleme betiği
-│   └── stage-sosen-vendor.ps1             # Sosen çalışma dosyalarını zarar vermeden kopyalama betiği
+│   ├── publish-standalone.ps1             # Paylaşılan Win64 + x86 adaptör ve update-manifest.json paketleme betiği
+│   ├── release.ps1                        # Delta + tam GitHub Release varlıklarını üreten betik
+│   ├── stage-sosen-vendor.ps1             # Sosen çalışma dosyalarını kopyalama betiği
+│   ├── stage-t4tp-vendor.ps1              # T4TP çalışma dosyalarını kopyalama betiği
+│   └── stage-multiprog-vendor.ps1         # Multi Programmer katalog + çalışma dosyası betiği
 ├── src/
 │   ├── BlackLightProgrammer.App/                # WPF (.NET 8 win-x64) masaüstü arayüzü, temalar ve ViewModel'ler
 │   ├── BlackLightProgrammer.Core/               # Marka bağımsız sözleşmeler, JSON-RPC istemcisi, güvenlik ve port keşfi

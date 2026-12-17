@@ -74,6 +74,15 @@
                                        Foreground="{DynamicResource Brush_TextMuted}"
                                        FontFamily="Consolas" />
                         </Border>
+                        <Button Content="{Binding HeaderUpdateBadgeText}"
+                                Command="{Binding OpenUpdateSettingsCommand}"
+                                Visibility="{Binding HasAvailableUpdate, Converter={StaticResource BoolToVis}}"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                Margin="8,0,0,0"
+                                Padding="8,2"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                VerticalAlignment="Center" />
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Right"
@@ -808,62 +817,154 @@
 
                 <!-- TAB 4: Settings -->
                 <TabItem>
-                    <StackPanel Margin="14,10" MaxWidth="680" HorizontalAlignment="Left">
-                        <Border Background="{DynamicResource Brush_Surface}"
-                                BorderBrush="{DynamicResource Brush_Border}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="16"
-                                Margin="0,0,0,12">
-                            <StackPanel>
-                                <TextBlock Text="{DynamicResource Str_SettingsGeneralHeader}"
-                                           FontSize="15.5"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Brush_TextPrimary}"
-                                           Margin="0,0,0,12" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="14,10" MaxWidth="720" HorizontalAlignment="Left">
+                            <Border Background="{DynamicResource Brush_Surface}"
+                                    BorderBrush="{DynamicResource Brush_Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="16"
+                                    Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Str_SettingsGeneralHeader}"
+                                               FontSize="15.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush_TextPrimary}"
+                                               Margin="0,0,0,12" />
 
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                    <TextBlock Text="{DynamicResource Str_SettingsLanguageLabel}"
-                                               Width="150"
-                                               VerticalAlignment="Center"
-                                               Foreground="{DynamicResource Brush_TextSecondary}" />
-                                    <ComboBox Width="260" SelectedIndex="0" Padding="8,5">
-                                        <ComboBoxItem Content="{DynamicResource Str_SettingsLanguageEn}" />
-                                        <ComboBoxItem Content="{DynamicResource Str_SettingsLanguageTrComingSoon}" IsEnabled="False" />
-                                    </ComboBox>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Text="{DynamicResource Str_SettingsLanguageLabel}"
+                                                   Width="150"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush_TextSecondary}" />
+                                        <ComboBox Width="260" SelectedIndex="0" Padding="8,5">
+                                            <ComboBoxItem Content="{DynamicResource Str_SettingsLanguageEn}" />
+                                            <ComboBoxItem Content="{DynamicResource Str_SettingsLanguageTrComingSoon}" IsEnabled="False" />
+                                        </ComboBox>
+                                    </StackPanel>
                                 </StackPanel>
-                            </StackPanel>
-                        </Border>
+                            </Border>
 
-                        <Border Background="{DynamicResource Brush_Surface}"
-                                BorderBrush="{DynamicResource Brush_Border}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="16">
-                            <StackPanel>
-                                <TextBlock Text="{DynamicResource Str_SettingsStorageHeader}"
-                                           FontSize="15.5"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Brush_TextPrimary}"
-                                           Margin="0,0,0,10" />
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBlock Text="{DynamicResource Str_SettingsDataFolderLabel}"
-                                               Width="150"
-                                               VerticalAlignment="Center"
-                                               Foreground="{DynamicResource Brush_TextSecondary}" />
-                                    <TextBox Text="{Binding AppDataDirectory, Mode=OneWay}"
-                                             IsReadOnly="True"
-                                             Width="460"
-                                             FontFamily="Consolas"
-                                             FontSize="11.5"
-                                             Padding="6,4" />
+                            <Border Background="{DynamicResource Brush_Surface}"
+                                    BorderBrush="{DynamicResource Brush_Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="16"
+                                    Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Str_SettingsUpdatesHeader}"
+                                               FontSize="15.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush_TextPrimary}"
+                                               Margin="0,0,0,12" />
+
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Button DockPanel.Dock="Right"
+                                                Content="{DynamicResource Str_BtnCheckUpdates}"
+                                                Command="{Binding CheckForUpdatesCommand}" />
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{DynamicResource Str_SettingsCurrentVersionLabel}"
+                                                       Width="150"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush_TextSecondary}" />
+                                            <TextBlock Text="{Binding AppVersionText}"
+                                                       FontFamily="Consolas"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="13"
+                                                       Foreground="{DynamicResource Brush_TextPrimary}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </DockPanel>
+
+                                    <CheckBox Content="{DynamicResource Str_SettingsAutoCheckUpdates}"
+                                              IsChecked="{Binding AutoCheckUpdatesOnStartup, Mode=TwoWay}"
+                                              Margin="0,0,0,10" />
+
+                                    <TextBlock Text="{Binding UpdateStatusText}"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource Brush_TextSecondary}"
+                                               TextWrapping="Wrap" />
+
+                                    <Border Visibility="{Binding HasAvailableUpdate, Converter={StaticResource BoolToVis}}"
+                                            Background="{DynamicResource Brush_SurfaceMuted}"
+                                            BorderBrush="{DynamicResource Brush_BorderStrong}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="12"
+                                            Margin="0,12,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding AvailableUpdatePackageSummary}"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Brush_TextPrimary}"
+                                                       Margin="0,0,0,8" />
+
+                                            <TextBlock Text="{DynamicResource Str_UpdatePatchNotesHeader}"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource Brush_TextSecondary}"
+                                                       Margin="0,0,0,4" />
+
+                                            <TextBox Text="{Binding AvailableUpdateNotes, Mode=OneWay}"
+                                                     IsReadOnly="True"
+                                                     AcceptsReturn="True"
+                                                     TextWrapping="Wrap"
+                                                     VerticalScrollBarVisibility="Auto"
+                                                     MaxHeight="180"
+                                                     FontFamily="Consolas"
+                                                     FontSize="11.5"
+                                                     Padding="8,6"
+                                                     Margin="0,0,0,10" />
+
+                                            <ProgressBar Height="6"
+                                                         Minimum="0"
+                                                         Maximum="100"
+                                                         Value="{Binding UpdateDownloadProgressPercent, Mode=OneWay}"
+                                                         Visibility="{Binding IsDownloadingUpdate, Converter={StaticResource BoolToVis}}"
+                                                         Margin="0,0,0,10" />
+
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Content="{DynamicResource Str_BtnInstallUpdate}"
+                                                        Command="{Binding InstallAvailableUpdateCommand}"
+                                                        Style="{DynamicResource PrimaryActionButtonStyle}"
+                                                        Margin="0,0,8,0" />
+                                                <Button Content="{DynamicResource Str_BtnOpenReleasePage}"
+                                                        Command="{Binding OpenReleasePageCommand}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
-                                <TextBlock Text="{Binding FavoritesCountText}"
-                                           FontSize="12.5"
-                                           Foreground="{DynamicResource Brush_TextSecondary}" />
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource Brush_Surface}"
+                                    BorderBrush="{DynamicResource Brush_Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="16">
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Str_SettingsStorageHeader}"
+                                               FontSize="15.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush_TextPrimary}"
+                                               Margin="0,0,0,10" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <TextBlock Text="{DynamicResource Str_SettingsDataFolderLabel}"
+                                                   Width="150"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush_TextSecondary}" />
+                                        <TextBox Text="{Binding AppDataDirectory, Mode=OneWay}"
+                                                 IsReadOnly="True"
+                                                 Width="460"
+                                                 FontFamily="Consolas"
+                                                 FontSize="11.5"
+                                                 Padding="6,4" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding FavoritesCountText}"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource Brush_TextSecondary}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
                 </TabItem>
             </TabControl>
 
