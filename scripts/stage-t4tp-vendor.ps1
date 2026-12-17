@@ -351,7 +351,7 @@ try {
         -FilterProgExecutables
 
     $onPremCount = 0
-    $onPremItems = @('data', 'ddstoreapi', 't4tapi', 'ddf2ffconverter', 'ledmodulestoreapi', 't4ttranslation')
+    $onPremItems = @('data', 'ddstoreapi', 't4tapi', 'ddf2ffconverter')
     foreach ($dirName in $onPremItems) {
         $srcItem = Join-Path $onPremSource $dirName
         if (Test-Path -LiteralPath $srcItem -PathType Container) {

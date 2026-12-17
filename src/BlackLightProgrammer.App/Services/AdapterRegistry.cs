@@ -173,11 +173,13 @@ public sealed class AdapterRegistry : IAsyncDisposable
             environment["DOTNET_ROOT(x86)"] = x86Root;
         }
 
-        // Prefer win-x86 apphost .exe over .dll fallback so 64-bit dotnet.exe is never used for 32-bit Programmer3.dll.
+        // Prefer shared win-x86 apphost .exe in adapters\ first, then legacy per-brand folder / .dll fallbacks.
         var standaloneCandidates = new[]
         {
+            Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.Sosen.exe"),
             Path.Combine(baseDir, "adapters", "sosen", "BlackLightProgrammer.Adapter.Sosen.exe"),
             Path.Combine(baseDir, "BlackLightProgrammer.Adapter.Sosen.exe"),
+            Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.Sosen.dll"),
             Path.Combine(baseDir, "adapters", "sosen", "BlackLightProgrammer.Adapter.Sosen.dll"),
             Path.Combine(baseDir, "BlackLightProgrammer.Adapter.Sosen.dll")
         };
@@ -229,7 +231,7 @@ public sealed class AdapterRegistry : IAsyncDisposable
             }
         }
 
-        var fallbackExe = Path.Combine(baseDir, "adapters", "sosen", "BlackLightProgrammer.Adapter.Sosen.exe");
+        var fallbackExe = Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.Sosen.exe");
         return CreateLaunchSpecForTarget("sosen", fallbackExe, environment);
     }
 
@@ -250,11 +252,13 @@ public sealed class AdapterRegistry : IAsyncDisposable
             environment["DOTNET_ROOT(x86)"] = x86Root;
         }
 
-        // Prefer win-x86 apphost .exe over .dll fallback so 32-bit ProgrammingAPI.dll loads cleanly.
+        // Prefer shared win-x86 apphost .exe in adapters\ first so 32-bit ProgrammingAPI.dll loads cleanly.
         var standaloneCandidates = new[]
         {
+            Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.T4TP.exe"),
             Path.Combine(baseDir, "adapters", "t4tp", "BlackLightProgrammer.Adapter.T4TP.exe"),
             Path.Combine(baseDir, "BlackLightProgrammer.Adapter.T4TP.exe"),
+            Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.T4TP.dll"),
             Path.Combine(baseDir, "adapters", "t4tp", "BlackLightProgrammer.Adapter.T4TP.dll"),
             Path.Combine(baseDir, "BlackLightProgrammer.Adapter.T4TP.dll")
         };
@@ -306,7 +310,7 @@ public sealed class AdapterRegistry : IAsyncDisposable
             }
         }
 
-        var fallbackExe = Path.Combine(baseDir, "adapters", "t4tp", "BlackLightProgrammer.Adapter.T4TP.exe");
+        var fallbackExe = Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.T4TP.exe");
         return CreateLaunchSpecForTarget("t4tp", fallbackExe, environment);
     }
 
@@ -322,8 +326,10 @@ public sealed class AdapterRegistry : IAsyncDisposable
 
         var standaloneCandidates = new[]
         {
+            Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.MultiProg.exe"),
             Path.Combine(baseDir, "adapters", "multiprog", "BlackLightProgrammer.Adapter.MultiProg.exe"),
             Path.Combine(baseDir, "BlackLightProgrammer.Adapter.MultiProg.exe"),
+            Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.MultiProg.dll"),
             Path.Combine(baseDir, "adapters", "multiprog", "BlackLightProgrammer.Adapter.MultiProg.dll"),
             Path.Combine(baseDir, "BlackLightProgrammer.Adapter.MultiProg.dll")
         };
@@ -365,7 +371,7 @@ public sealed class AdapterRegistry : IAsyncDisposable
             }
         }
 
-        var fallbackExe = Path.Combine(baseDir, "adapters", "multiprog", "BlackLightProgrammer.Adapter.MultiProg.exe");
+        var fallbackExe = Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.MultiProg.exe");
         return CreateLaunchSpecForTarget("multiprog", fallbackExe, environment);
     }
 

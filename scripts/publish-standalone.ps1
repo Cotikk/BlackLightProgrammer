@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$Configuration = 'Release',
-    [string]$OutputDir
+    [string]$OutputDir,
+    [string]$Version
 )
 
 Set-StrictMode -Version Latest
@@ -135,39 +136,64 @@ $sosenProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.
 $t4tpProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.T4TP\BlackLightProgrammer.Adapter.T4TP.csproj'
 $multiProgProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.MultiProg\BlackLightProgrammer.Adapter.MultiProg.csproj'
 
-$sosenOutput = Join-Path $resolvedOutput 'adapters\sosen'
-$t4tpOutput = Join-Path $resolvedOutput 'adapters\t4tp'
-$multiProgOutput = Join-Path $resolvedOutput 'adapters\multiprog'
+$adaptersOutput = Join-Path $resolvedOutput 'adapters'
 $sosenVendorOutput = Join-Path $resolvedOutput 'vendors\sosen'
 $t4tpVendorOutput = Join-Path $resolvedOutput 'vendors\t4tp'
 $multiProgVendorOutput = Join-Path $resolvedOutput 'vendors\multiprog'
 
+$commonPublishProps = @(
+    '-p:DebugType=None',
+    '-p:DebugSymbols=false',
+    '-p:SatelliteResourceLanguages=en'
+)
+
+if (-not [string]::IsNullOrWhiteSpace($Version)) {
+    $cleanVer = $Version.Trim().TrimStart('v', 'V')
+    $asmVer = ($cleanVer -split '-')[0] + '.0'
+    $commonPublishProps += @(
+        "-p:Version=$cleanVer",
+        "-p:AssemblyVersion=$asmVer",
+        "-p:FileVersion=$asmVer",
+        "-p:InformationalVersion=$cleanVer"
+    )
+}
+
 Write-Output "Publishing BlackLightProgrammer.App ($Configuration, win-x64, self-contained)..."
-dotnet publish $appProject -c $Configuration -r win-x64 --self-contained true -o $resolvedOutput
+dotnet publish $appProject -c $Configuration -r win-x64 --self-contained true @commonPublishProps -o $resolvedOutput
 if ($LASTEXITCODE -ne 0) {
     [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.App (exit code $LASTEXITCODE).")
     exit $LASTEXITCODE
 }
 
-Write-Output "Publishing BlackLightProgrammer.Adapter.Sosen ($Configuration, win-x86, self-contained)..."
-dotnet publish $sosenProject -c $Configuration -r win-x86 --self-contained true -o $sosenOutput
+Write-Output "Publishing BlackLightProgrammer.Adapter.Sosen ($Configuration, win-x86, shared runtime)..."
+dotnet publish $sosenProject -c $Configuration -r win-x86 --self-contained true @commonPublishProps -o $adaptersOutput
 if ($LASTEXITCODE -ne 0) {
     [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.Sosen (exit code $LASTEXITCODE).")
     exit $LASTEXITCODE
 }
 
-Write-Output "Publishing BlackLightProgrammer.Adapter.T4TP ($Configuration, win-x86, self-contained)..."
-dotnet publish $t4tpProject -c $Configuration -r win-x86 --self-contained true -o $t4tpOutput
+Write-Output "Publishing BlackLightProgrammer.Adapter.MultiProg ($Configuration, win-x86, shared runtime)..."
+dotnet publish $multiProgProject -c $Configuration -r win-x86 --self-contained true @commonPublishProps -o $adaptersOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.MultiProg (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
+# Publish T4TP LAST into the shared adapters folder so net8.0-windows + AspNetCore + WPF runtime is complete.
+Write-Output "Publishing BlackLightProgrammer.Adapter.T4TP ($Configuration, win-x86, shared runtime)..."
+dotnet publish $t4tpProject -c $Configuration -r win-x86 --self-contained true @commonPublishProps -o $adaptersOutput
 if ($LASTEXITCODE -ne 0) {
     [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.T4TP (exit code $LASTEXITCODE).")
     exit $LASTEXITCODE
 }
 
-Write-Output "Publishing BlackLightProgrammer.Adapter.MultiProg ($Configuration, win-x86, self-contained)..."
-dotnet publish $multiProgProject -c $Configuration -r win-x86 --self-contained true -o $multiProgOutput
-if ($LASTEXITCODE -ne 0) {
-    [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.MultiProg (exit code $LASTEXITCODE).")
-    exit $LASTEXITCODE
+# Remove non-runtime clutter (.pdb, .xml, createdump.exe) from App and shared adapters directories only
+foreach ($cleanDir in @($resolvedOutput, $adaptersOutput)) {
+    if (Test-Path -LiteralPath $cleanDir -PathType Container) {
+        Get-ChildItem -LiteralPath $cleanDir -File | Where-Object {
+            $_.Name -eq 'createdump.exe' -or $_.Extension -in @('.pdb', '.xml')
+        } | Remove-Item -Force -ErrorAction SilentlyContinue
+    }
 }
 
 $stageScript = Join-Path $normalizedRepoRoot 'scripts\stage-sosen-vendor.ps1'
@@ -215,12 +241,10 @@ if ($LASTEXITCODE -ne 0) {
 $requiredOutputs = @(
     'BlackLightProgrammer.App.exe',
     'coreclr.dll',
-    'adapters\sosen\BlackLightProgrammer.Adapter.Sosen.exe',
-    'adapters\sosen\coreclr.dll',
-    'adapters\t4tp\BlackLightProgrammer.Adapter.T4TP.exe',
-    'adapters\t4tp\coreclr.dll',
-    'adapters\multiprog\BlackLightProgrammer.Adapter.MultiProg.exe',
-    'adapters\multiprog\coreclr.dll',
+    'adapters\BlackLightProgrammer.Adapter.Sosen.exe',
+    'adapters\BlackLightProgrammer.Adapter.T4TP.exe',
+    'adapters\BlackLightProgrammer.Adapter.MultiProg.exe',
+    'adapters\coreclr.dll',
     'vendors\sosen\Programmer3.dll',
     'vendors\sosen\Config\CfgFeig.ini',
     'vendors\sosen\DllExport\DBase\DBase_N1.db',
@@ -229,7 +253,8 @@ $requiredOutputs = @(
     'vendors\t4tp\onprem\t4tapi\t4tapi.dll',
     'vendors\t4tp\onprem\ddstoreapi\DDStoreApi.dll',
     'vendors\t4tp\onprem\ddf2ffconverter\python.exe',
-    'vendors\multiprog\multiprog-catalog.json'
+    'vendors\multiprog\multiprog-catalog.json',
+    'vendors\multiprog\ProductName\Intelligent Driver\Communication.dll'
 )
 
 foreach ($relPath in $requiredOutputs) {
@@ -246,4 +271,6 @@ if (Test-Path -LiteralPath $excludedT4tFe) {
     exit 1
 }
 
-Write-Output "Standalone publish succeeded: '$resolvedOutput'"
+$stats = Get-ChildItem -LiteralPath $resolvedOutput -Recurse -File | Measure-Object -Property Length -Sum
+$totalMb = [Math]::Round($stats.Sum / 1MB, 1)
+Write-Output "Standalone publish succeeded: '$resolvedOutput' ($totalMb MB, $($stats.Count) files)"

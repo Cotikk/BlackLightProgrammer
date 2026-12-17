@@ -146,24 +146,28 @@ if ([string]::IsNullOrWhiteSpace($pythonExe)) {
     exit 1
 }
 
+$tempExtract = Join-Path ([System.IO.Path]::GetTempPath()) ("blp-multiprog-extract-" + [Guid]::NewGuid().ToString('N'))
+
 if (Test-Path -LiteralPath $resolvedTarget) {
     Remove-Item -LiteralPath $resolvedTarget -Recurse -Force
 }
 
 [void][System.IO.Directory]::CreateDirectory($resolvedTarget)
+[void][System.IO.Directory]::CreateDirectory($tempExtract)
 
-Write-Output "Extracting Multi Programmer payload into '$resolvedTarget' via Inno Setup 5.5.7 extractor..."
-$global:LASTEXITCODE = 0
-& $pythonExe $extractorScript --installer $installerExe --output $resolvedTarget
-if ($LASTEXITCODE -ne 0) {
-    [Console]::Error.WriteLine("ERROR: extract-inno-557.py failed (exit code $LASTEXITCODE).")
-    exit $LASTEXITCODE
-}
+try {
+    Write-Output "Extracting Multi Programmer payload into temporary staging '$tempExtract' via Inno Setup 5.5.7 extractor..."
+    $global:LASTEXITCODE = 0
+    & $pythonExe $extractorScript --installer $installerExe --output $tempExtract
+    if ($LASTEXITCODE -ne 0) {
+        [Console]::Error.WriteLine("ERROR: extract-inno-557.py failed (exit code $LASTEXITCODE).")
+        exit $LASTEXITCODE
+    }
 
-Get-ChildItem -LiteralPath $resolvedTarget -Recurse -File -Include '*.dll', '*.exe' |
-    Unblock-File -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $tempExtract -Recurse -File -Include '*.dll', '*.exe' |
+        Unblock-File -ErrorAction SilentlyContinue
 
-$catalogExportPath = Join-Path $resolvedTarget 'multiprog-catalog.json'
+    $catalogExportPath = Join-Path $resolvedTarget 'multiprog-catalog.json'
 $sysWowPs = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
 if (-not (Test-Path -LiteralPath $sysWowPs -PathType Leaf)) {
     [Console]::Error.WriteLine("ERROR: 32-bit Windows PowerShell not found at '$sysWowPs' (required for x86 System.Data.SQLite.dll).")
@@ -509,33 +513,68 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 Write-Output "Exported $($models.Count) models and $($intTempList.Count) temperature points to '$OutJsonPath'."
 '@
 
-$tempExportScript = Join-Path ([System.IO.Path]::GetTempPath()) ("blp-export-multiprog-cat-" + [Guid]::NewGuid().ToString('N') + '.ps1')
-try {
-    [System.IO.File]::WriteAllText($tempExportScript, $exportScript, (New-Object System.Text.UTF8Encoding($false)))
-    $global:LASTEXITCODE = 0
-    & $sysWowPs -NoProfile -ExecutionPolicy Bypass -File $tempExportScript -TargetRoot $resolvedTarget -OutJsonPath $catalogExportPath
-    if ($LASTEXITCODE -ne 0) {
-        [Console]::Error.WriteLine("ERROR: Catalog JSON export failed (exit code $LASTEXITCODE).")
-        exit $LASTEXITCODE
+    $tempExportScript = Join-Path ([System.IO.Path]::GetTempPath()) ("blp-export-multiprog-cat-" + [Guid]::NewGuid().ToString('N') + '.ps1')
+    try {
+        [System.IO.File]::WriteAllText($tempExportScript, $exportScript, (New-Object System.Text.UTF8Encoding($false)))
+        $global:LASTEXITCODE = 0
+        & $sysWowPs -NoProfile -ExecutionPolicy Bypass -File $tempExportScript -TargetRoot $tempExtract -OutJsonPath $catalogExportPath
+        if ($LASTEXITCODE -ne 0) {
+            [Console]::Error.WriteLine("ERROR: Catalog JSON export failed (exit code $LASTEXITCODE).")
+            exit $LASTEXITCODE
+        }
     }
+    finally {
+        Remove-Item -LiteralPath $tempExportScript -Force -ErrorAction SilentlyContinue
+    }
+
+    # Copy ONLY the runtime Intelligent Driver NFC/Serial DLLs (catalog JSON already replaces all SQLite DBs)
+    $srcIntelligentDir = Join-Path $tempExtract 'ProductName\Intelligent Driver'
+    if (-not (Test-Path -LiteralPath $srcIntelligentDir -PathType Container)) {
+        [Console]::Error.WriteLine("ERROR: Intelligent Driver directory missing in extracted payload: '$srcIntelligentDir'")
+        exit 1
+    }
+
+    $dstIntelligentDir = Join-Path $resolvedTarget 'ProductName\Intelligent Driver'
+    [void][System.IO.Directory]::CreateDirectory($dstIntelligentDir)
+
+    $excludedIntelligentPatterns = @(
+        'UserManual_*.pdf',
+        'IntelligentProgrammer.exe',
+        'IntelligentProgrammer.exe.config',
+        'MUL_changeslog*.txt',
+        'UpdateSet.xml',
+        'NxMConfig.db'
+    )
+
+    foreach ($file in Get-ChildItem -LiteralPath $srcIntelligentDir -File) {
+        $isExcluded = $false
+        foreach ($pattern in $excludedIntelligentPatterns) {
+            if ($file.Name -like $pattern) {
+                $isExcluded = $true
+                break
+            }
+        }
+        if ($isExcluded) { continue }
+
+        [System.IO.File]::Copy($file.FullName, (Join-Path $dstIntelligentDir $file.Name), $true)
+    }
+
+    Get-ChildItem -LiteralPath $resolvedTarget -Recurse -File -Include '*.dll', '*.exe' |
+        Unblock-File -ErrorAction SilentlyContinue
 }
 finally {
-    Remove-Item -LiteralPath $tempExportScript -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $tempExtract) {
+        Remove-Item -LiteralPath $tempExtract -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 $requiredStagedFiles = @(
     'multiprog-catalog.json',
-    'ProductName\Constant Power Drivers\CDCConfig.db',
-    'ProductName\Constant Power Drivers\CDCRegister.dll',
-    'ProductName\Constant Power Drivers\Communication.dll',
-    'ProductName\Constant Power Drivers\CommonDB.dll',
-    'ProductName\Constant Power Drivers\System.Data.SQLite.dll',
-    'ProductName\DALI Constant power drivers\CDCAxNzConfig.db',
-    'ProductName\Intelligent Driver\NxMConfig.db',
     'ProductName\Intelligent Driver\Communication.dll',
     'ProductName\Intelligent Driver\OBIDISC4NET.dll',
-    'ProductName\SDD-AAPNx\SDDAAPN.db',
-    'ProductName\TDD-ANPNx\TDDANPN.db'
+    'ProductName\Intelligent Driver\OBIDISC4NETnative.dll',
+    'ProductName\Intelligent Driver\feisc.dll',
+    'ProductName\Intelligent Driver\feusb.dll'
 )
 
 foreach ($relPath in $requiredStagedFiles) {
