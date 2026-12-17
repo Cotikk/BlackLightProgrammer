@@ -175,12 +175,18 @@ public sealed class SetupEngineTests : IDisposable
 
         Assert.Equal("Kur", strings.InstallButtonText);
         Assert.Equal("Çevrimdışı Kurulum", strings.OfflineBadgeText);
+        Assert.Equal("158,0 GB", strings.FormatBytes(158L * 1024L * 1024L * 1024L));
+        Assert.Equal("206,9 MB", strings.FormatBytes(216_974_760L));
+        Assert.Equal("512,0 KB", strings.FormatBytes(512L * 1024L));
 
         strings.ToggleLanguage();
 
         Assert.False(strings.IsTurkish);
         Assert.Equal("Install", strings.InstallButtonText);
         Assert.Equal("Offline Installer", strings.OfflineBadgeText);
+        Assert.Equal("158.0 GB", strings.FormatBytes(158L * 1024L * 1024L * 1024L));
+        Assert.Equal("206.9 MB", strings.FormatBytes(216_974_760L));
+        Assert.Equal("512.0 KB", strings.FormatBytes(512L * 1024L));
         Assert.Equal(1, changedCount);
     }
 

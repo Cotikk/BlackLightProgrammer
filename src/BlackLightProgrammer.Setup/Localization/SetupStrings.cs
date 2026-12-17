@@ -223,16 +223,20 @@ public sealed class SetupStrings : INotifyPropertyChanged
             return "?";
         }
 
+        var culture = IsTurkish
+            ? CultureInfo.GetCultureInfo("tr-TR")
+            : CultureInfo.InvariantCulture;
+
         if (bytes >= 1024L * 1024L * 1024L)
         {
-            return string.Format(CultureInfo.InvariantCulture, "{0:0.1} GB", bytes / (1024.0 * 1024.0 * 1024.0));
+            return string.Format(culture, "{0:0.0} GB", bytes / (1024.0 * 1024.0 * 1024.0));
         }
 
         if (bytes >= 1024L * 1024L)
         {
-            return string.Format(CultureInfo.InvariantCulture, "{0:0.1} MB", bytes / (1024.0 * 1024.0));
+            return string.Format(culture, "{0:0.0} MB", bytes / (1024.0 * 1024.0));
         }
 
-        return string.Format(CultureInfo.InvariantCulture, "{0:0.0} KB", Math.Max(1.0, bytes / 1024.0));
+        return string.Format(culture, "{0:0.0} KB", Math.Max(1.0, bytes / 1024.0));
     }
 }
