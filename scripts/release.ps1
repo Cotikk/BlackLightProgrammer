@@ -130,9 +130,25 @@ Write-Output "Packaging full distribution asset '$($manifest.fullAssetName)'..."
     [System.IO.Compression.CompressionLevel]::Optimal,
     $false)
 
+$buildSetupScript = Join-Path $PSScriptRoot 'build-setup.ps1'
+if (-not (Test-Path -LiteralPath $buildSetupScript -PathType Leaf)) {
+    [Console]::Error.WriteLine("ERROR: build-setup.ps1 not found at '$buildSetupScript'.")
+    exit 1
+}
+
+$global:LASTEXITCODE = 0
+& $buildSetupScript -Configuration $Configuration -Version $cleanVersion -FullZipPath $fullZipPath -OutputDir $releaseOutDir
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: build-setup.ps1 failed with exit code $LASTEXITCODE.")
+    exit $LASTEXITCODE
+}
+
+$offlineSetupPath = Join-Path $releaseOutDir "BlackLightProgrammer-v${cleanVersion}-Setup.exe"
+$webSetupPath = Join-Path $releaseOutDir "BlackLightProgrammer-v${cleanVersion}-WebSetup.exe"
+
 Write-Output ''
 Write-Output "Release artifacts ready in '$releaseOutDir':"
-foreach ($artifact in @($notesOutPath, $manifestOutPath, $appZipPath, $fullZipPath)) {
+foreach ($artifact in @($notesOutPath, $manifestOutPath, $appZipPath, $fullZipPath, $offlineSetupPath, $webSetupPath)) {
     $info = Get-Item -LiteralPath $artifact
     $sizeStr = if ($info.Length -ge 1MB) { "{0:N1} MB" -f ($info.Length / 1MB) } else { "{0:N1} KB" -f ($info.Length / 1KB) }
     Write-Output ("  - {0,-45} {1,10}" -f $info.Name, $sizeStr)
@@ -142,7 +158,7 @@ if (-not $PublishGitHubRelease) {
     exit 0
 }
 
-$assetPaths = @($manifestOutPath, $appZipPath, $fullZipPath)
+$assetPaths = @($manifestOutPath, $appZipPath, $fullZipPath, $offlineSetupPath, $webSetupPath)
 $ghCmd = Get-Command gh -ErrorAction SilentlyContinue | Select-Object -First 1
 
 if ($null -ne $ghCmd) {

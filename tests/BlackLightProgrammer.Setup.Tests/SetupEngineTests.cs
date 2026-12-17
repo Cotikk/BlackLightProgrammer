@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using BlackLightProgrammer.Setup.Localization;
+using BlackLightProgrammer.Setup.Services;
+using Xunit;
+
+namespace BlackLightProgrammer.Setup.Tests;
+
+public sealed class SetupEngineTests : IDisposable
+{
+    private readonly string _tempRoot;
+
+    public SetupEngineTests()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), "blp-setup-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempRoot);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempRoot))
+            {
+                Directory.Delete(_tempRoot, recursive: true);
+            }
+        }
+        catch
+        {
+            // Ignore transient cleanup failure in temp root.
+        }
+    }
+
+    [Fact]
+    public void SfxPayloadService_AppendInspectExtractAndStubExtraction_RoundTripsCleanly()
+    {
+        var stubPath = Path.Combine(_tempRoot, "stub.exe");
+        var zipPath = Path.Combine(_tempRoot, "payload.zip");
+        var sfxPath = Path.Combine(_tempRoot, "BlackLightProgrammer-Setup.exe");
+        var extractedStubPath = Path.Combine(_tempRoot, "Uninstall.exe");
+        var extractDir = Path.Combine(_tempRoot, "out");
+
+        var stubBytes = Encoding.ASCII.GetBytes("MZ-FAKE-PE-STUB-HEADER-0123456789ABCDEF");
+        File.WriteAllBytes(stubPath, stubBytes);
+
+        CreateSampleZip(zipPath, new Dictionary<string, string>
+        {
+            ["BlackLightProgrammer.App.exe"] = "fake-app-binary",
+            ["adapters/BlackLightProgrammer.Adapter.Sosen.exe"] = "fake-sosen-binary",
+            ["update-manifest.json"] = "{\"version\":\"0.1.0\"}"
+        });
+
+        Assert.False(SfxPayloadService.TryInspectOverlay(stubPath, out _));
+
+        SfxPayloadService.AppendOverlay(stubPath, zipPath, sfxPath);
+
+        Assert.True(SfxPayloadService.TryInspectOverlay(sfxPath, out var overlay));
+        Assert.NotNull(overlay);
+        Assert.Equal(stubBytes.Length, overlay!.PayloadOffset);
+        Assert.Equal(new FileInfo(zipPath).Length, overlay.PayloadLength);
+
+        using (var archive = SfxPayloadService.OpenEmbeddedZipArchive(sfxPath, overlay))
+        {
+            SfxPayloadService.ExtractZipArchiveSafely(archive, extractDir, progress: null, CancellationToken.None);
+        }
+
+        Assert.Equal("fake-app-binary", File.ReadAllText(Path.Combine(extractDir, "BlackLightProgrammer.App.exe")));
+        Assert.Equal("fake-sosen-binary", File.ReadAllText(Path.Combine(extractDir, "adapters", "BlackLightProgrammer.Adapter.Sosen.exe")));
+
+        SfxPayloadService.ExtractStubExecutable(sfxPath, extractedStubPath);
+        Assert.False(SfxPayloadService.TryInspectOverlay(extractedStubPath, out _));
+        Assert.Equal(stubBytes, File.ReadAllBytes(extractedStubPath));
+    }
+
+    [Fact]
+    public void SfxPayloadService_RejectsCorruptTrailerAndZipPathTraversal()
+    {
+        var corruptPath = Path.Combine(_tempRoot, "corrupt.exe");
+        var bytes = new byte[128];
+        Encoding.ASCII.GetBytes("WRONGMAG").CopyTo(bytes, bytes.Length - SfxPayloadService.TrailerSizeBytes);
+        File.WriteAllBytes(corruptPath, bytes);
+        Assert.False(SfxPayloadService.TryInspectOverlay(corruptPath, out _));
+
+        var badZipPath = Path.Combine(_tempRoot, "traversal.zip");
+        CreateSampleZip(badZipPath, new Dictionary<string, string>
+        {
+            ["../evil.txt"] = "should-fail"
+        });
+
+        var targetDir = Path.Combine(_tempRoot, "safe-target");
+        using var zipFs = File.OpenRead(badZipPath);
+        using var archive = new ZipArchive(zipFs, ZipArchiveMode.Read);
+        Assert.Throws<InvalidDataException>(() =>
+            SfxPayloadService.ExtractZipArchiveSafely(archive, targetDir, progress: null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task InstallEngine_InstallsFromSfxOverlay_CreatesLightweightUninstaller_AndUninstallsPreservingUserData()
+    {
+        var stubPath = Path.Combine(_tempRoot, "stub.exe");
+        var zipPath = Path.Combine(_tempRoot, "payload.zip");
+        var sfxPath = Path.Combine(_tempRoot, "BlackLightProgrammer-v0.1.0-Setup.exe");
+        var installDir = Path.Combine(_tempRoot, "ProgramFiles", "BlackLightProgrammer");
+        var userDataDir = Path.Combine(_tempRoot, "UserData");
+        var userSettingsFile = Path.Combine(userDataDir, "app-settings.json");
+
+        Directory.CreateDirectory(userDataDir);
+        File.WriteAllText(userSettingsFile, "{\"autoCheckUpdatesOnStartup\":true}");
+
+        var stubBytes = new byte[512];
+        Encoding.ASCII.GetBytes("MZ-STUB").CopyTo(stubBytes, 0);
+        File.WriteAllBytes(stubPath, stubBytes);
+
+        CreateSampleZip(zipPath, new Dictionary<string, string>
+        {
+            ["BlackLightProgrammer.App.exe"] = "app-v0.1.0",
+            ["adapters/BlackLightProgrammer.Adapter.T4TP.exe"] = "t4tp-v0.1.0",
+            ["update-manifest.json"] = "{\"schemaVersion\":1,\"version\":\"0.1.0\"}"
+        });
+
+        SfxPayloadService.AppendOverlay(stubPath, zipPath, sfxPath);
+        Assert.True(SfxPayloadService.TryInspectOverlay(sfxPath, out var overlay));
+
+        var fakeWin = new FakeWindowsIntegration(_tempRoot);
+        var engine = new InstallEngine(fakeWin, userDataDir);
+        var strings = new SetupStrings(isTurkish: true);
+
+        var result = await engine.InstallAsync(
+            currentExecutablePath: sfxPath,
+            embeddedOverlay: overlay,
+            downloadedZipPath: null,
+            options: new InstallOptions(installDir, createDesktopShortcut: true, createStartMenuShortcut: true),
+            strings: strings);
+
+        Assert.Equal("0.1.0", result.InstalledVersion);
+        Assert.True(File.Exists(Path.Combine(installDir, "BlackLightProgrammer.App.exe")));
+        Assert.True(File.Exists(Path.Combine(installDir, "Uninstall.exe")));
+        Assert.Equal(stubBytes.Length, new FileInfo(Path.Combine(installDir, "Uninstall.exe")).Length);
+        Assert.True(fakeWin.DesktopShortcutCreated);
+        Assert.True(fakeWin.StartMenuShortcutCreated);
+        Assert.Equal(installDir, fakeWin.RegistryInstallLocation);
+
+        var detected = engine.DetectExistingInstallation(installDir);
+        Assert.True(detected.IsInstalled);
+        Assert.Equal("0.1.0", detected.InstalledVersion);
+
+        // Uninstall keeping user data
+        await engine.UninstallAsync(
+            installDir,
+            removeUserData: false,
+            runningExePath: null,
+            strings: strings);
+
+        Assert.False(File.Exists(Path.Combine(installDir, "BlackLightProgrammer.App.exe")));
+        Assert.False(fakeWin.DesktopShortcutCreated);
+        Assert.False(fakeWin.StartMenuShortcutCreated);
+        Assert.Null(fakeWin.RegistryInstallLocation);
+        Assert.True(File.Exists(userSettingsFile));
+    }
+
+    [Fact]
+    public void SetupStrings_SwitchesBetweenTurkishAndEnglish()
+    {
+        var strings = new SetupStrings(isTurkish: true);
+        var changedCount = 0;
+        strings.PropertyChanged += (_, _) => changedCount++;
+
+        Assert.Equal("Kur", strings.InstallButtonText);
+        Assert.Equal("Çevrimdışı Kurulum", strings.OfflineBadgeText);
+
+        strings.ToggleLanguage();
+
+        Assert.False(strings.IsTurkish);
+        Assert.Equal("Install", strings.InstallButtonText);
+        Assert.Equal("Offline Installer", strings.OfflineBadgeText);
+        Assert.Equal(1, changedCount);
+    }
+
+    [Fact]
+    public void OnlineReleaseClient_ParsesLatestReleaseJson_AndSelectsFullZipAsset()
+    {
+        var json = """
+        {
+          "tag_name": "v0.1.0",
+          "body": "İlk sürüm notları",
+          "assets": [
+            {
+              "name": "BlackLightProgrammer-v0.1.0-app-update.zip",
+              "browser_download_url": "https://example.invalid/app-update.zip",
+              "size": 750000
+            },
+            {
+              "name": "BlackLightProgrammer-v0.1.0-win-x64-full.zip",
+              "browser_download_url": "https://example.invalid/full.zip",
+              "size": 216900000
+            }
+          ]
+        }
+        """;
+
+        var strings = new SetupStrings(isTurkish: false);
+        var info = OnlineReleaseClient.ParseLatestReleaseJson(json, strings);
+
+        Assert.Equal("0.1.0", info.Version);
+        Assert.Equal("v0.1.0", info.TagName);
+        Assert.Equal("BlackLightProgrammer-v0.1.0-win-x64-full.zip", info.AssetName);
+        Assert.Equal("https://example.invalid/full.zip", info.DownloadUrl);
+        Assert.Equal(216900000L, info.SizeBytes);
+    }
+
+    private static void CreateSampleZip(string zipPath, IReadOnlyDictionary<string, string> entries)
+    {
+        using var fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var archive = new ZipArchive(fs, ZipArchiveMode.Create);
+        foreach (var kv in entries)
+        {
+            var entry = archive.CreateEntry(kv.Key);
+            using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
+            writer.Write(kv.Value);
+        }
+    }
+
+    private sealed class FakeWindowsIntegration : IWindowsIntegrationService
+    {
+        private readonly string _desktopShortcut;
+        private readonly string _startMenuShortcut;
+
+        public FakeWindowsIntegration(string tempRoot)
+        {
+            _desktopShortcut = Path.Combine(tempRoot, "Desktop", "BlackLightProgrammer.lnk");
+            _startMenuShortcut = Path.Combine(tempRoot, "StartMenu", "BlackLightProgrammer.lnk");
+        }
+
+        public bool DesktopShortcutCreated => File.Exists(_desktopShortcut);
+        public bool StartMenuShortcutCreated => File.Exists(_startMenuShortcut);
+        public string? RegistryInstallLocation { get; private set; }
+
+        public string GetDesktopShortcutPath() => _desktopShortcut;
+        public string GetStartMenuShortcutPath() => _startMenuShortcut;
+
+        public void CreateShortcut(string shortcutPath, string targetPath, string workingDirectory, string description, string iconLocation)
+        {
+            var dir = Path.GetDirectoryName(shortcutPath)!;
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(shortcutPath, $"{targetPath}|{workingDirectory}");
+        }
+
+        public void DeleteFileIfExists(string path)
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+
+        public void WriteUninstallRegistryEntry(string installDir, string version, long estimatedSizeKb)
+        {
+            RegistryInstallLocation = installDir;
+        }
+
+        public string? ReadInstalledLocationFromRegistry() => RegistryInstallLocation;
+
+        public void DeleteUninstallRegistryEntry()
+        {
+            RegistryInstallLocation = null;
+        }
+    }
+}

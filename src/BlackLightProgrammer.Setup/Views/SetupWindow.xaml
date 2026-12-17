@@ -1,0 +1,397 @@
+<Window x:Class="BlackLightProgrammer.Setup.Views.SetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding Strings.WindowTitle}"
+        Icon="pack://application:,,,/BlackLightProgrammer.Setup;component/Assets/app-icon.ico"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="True"
+        SizeToContent="WidthAndHeight">
+    <Grid Margin="16">
+        <Border Width="600"
+                Background="{StaticResource Brush_Surface}"
+                BorderBrush="{StaticResource Brush_BorderStrong}"
+                BorderThickness="1"
+                CornerRadius="10">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="22"
+                                  ShadowDepth="5"
+                                  Direction="270"
+                                  Opacity="0.18"
+                                  Color="#0F172A" />
+            </Border.Effect>
+
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="64" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="58" />
+                </Grid.RowDefinitions>
+
+                <!-- Row 0: Custom Draggable Monochrome Header -->
+                <Border Grid.Row="0"
+                        Background="{StaticResource Brush_Canvas}"
+                        BorderBrush="{StaticResource Brush_Border}"
+                        BorderThickness="0,0,0,1"
+                        CornerRadius="10,10,0,0"
+                        Padding="20,0,14,0"
+                        MouseLeftButtonDown="OnHeaderMouseLeftButtonDown">
+                    <DockPanel LastChildFill="False">
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Image Source="pack://application:,,,/BlackLightProgrammer.Setup;component/Assets/app-wordmark.png"
+                                   Height="22"
+                                   Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   VerticalAlignment="Center" />
+                            <Border Width="1"
+                                    Height="18"
+                                    Background="{StaticResource Brush_BorderStrong}"
+                                    Margin="12,0"
+                                    VerticalAlignment="Center" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding HeaderSubtitle}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource Brush_TextPrimary}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <TextBlock Text="{Binding VersionPillText}"
+                                               FontFamily="Consolas"
+                                               FontSize="11"
+                                               Foreground="{StaticResource Brush_TextMuted}" />
+                                    <Border Visibility="{Binding ShowModeBadge, Converter={StaticResource BoolToVis}}"
+                                            Background="{StaticResource Brush_SurfaceMuted}"
+                                            BorderBrush="{StaticResource Brush_Border}"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Padding="6,1"
+                                            Margin="8,0,0,0">
+                                        <TextBlock Text="{Binding ModeBadgeText}"
+                                                   FontSize="10.5"
+                                                   Foreground="{StaticResource Brush_TextSecondary}" />
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="{Binding Strings.LanguageToggleLabel}"
+                                    Command="{Binding ToggleLanguageCommand}"
+                                    Padding="8,3"
+                                    FontSize="11"
+                                    Margin="0,0,8,0"
+                                    VerticalAlignment="Center" />
+                            <Button Content="─"
+                                    Style="{StaticResource HeaderIconButtonStyle}"
+                                    Click="OnMinimizeClick" />
+                            <Button Content="✕"
+                                    Style="{StaticResource HeaderIconButtonStyle}"
+                                    Click="OnCloseClick" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Row 1: Page Body -->
+                <Grid Grid.Row="1" MinHeight="270" Margin="24,20,24,16">
+
+                    <!-- WELCOME / INSTALL OPTIONS -->
+                    <StackPanel Visibility="{Binding IsWelcomePage, Converter={StaticResource BoolToVis}}">
+                        <Border Visibility="{Binding ShowOnlineStatusBanner, Converter={StaticResource BoolToVis}}"
+                                Background="{StaticResource Brush_SurfaceMuted}"
+                                BorderBrush="{StaticResource Brush_Border}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="12,8"
+                                Margin="0,0,0,14">
+                            <TextBlock Text="{Binding OnlineStatusBannerText}"
+                                       FontSize="12"
+                                       Foreground="{StaticResource Brush_TextPrimary}"
+                                       TextWrapping="Wrap" />
+                        </Border>
+
+                        <Border Visibility="{Binding IsExistingInstallation, Converter={StaticResource BoolToVis}}"
+                                Background="{StaticResource Brush_ConnectedSoft}"
+                                BorderBrush="{StaticResource Brush_ConnectedBorder}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="12,8"
+                                Margin="0,0,0,14">
+                            <TextBlock Text="{Binding ExistingInstallBannerText}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource Brush_Connected}"
+                                       TextWrapping="Wrap" />
+                        </Border>
+
+                        <TextBlock Text="{Binding Strings.InstallLocationLabel}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush_TextPrimary}"
+                                   Margin="0,0,0,6" />
+
+                        <DockPanel Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right"
+                                    Content="{Binding Strings.BrowseButtonText}"
+                                    Command="{Binding BrowseFolderCommand}"
+                                    Margin="8,0,0,0"
+                                    MinWidth="92" />
+                            <TextBox Text="{Binding InstallDirectory, UpdateSourceTrigger=PropertyChanged}"
+                                     FontFamily="Consolas"
+                                     FontSize="12"
+                                     Padding="8,6"
+                                     BorderBrush="{StaticResource Brush_BorderStrong}"
+                                     BorderThickness="1"
+                                     VerticalContentAlignment="Center" />
+                        </DockPanel>
+
+                        <TextBlock Text="{Binding DiskSpaceText}"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource Brush_TextMuted}"
+                                   Margin="0,0,0,18" />
+
+                        <CheckBox Content="{Binding Strings.DesktopShortcutLabel}"
+                                  IsChecked="{Binding CreateDesktopShortcut, Mode=TwoWay}"
+                                  FontSize="12.5"
+                                  Foreground="{StaticResource Brush_TextPrimary}"
+                                  Margin="0,0,0,8" />
+
+                        <CheckBox Content="{Binding Strings.StartMenuShortcutLabel}"
+                                  IsChecked="{Binding CreateStartMenuShortcut, Mode=TwoWay}"
+                                  FontSize="12.5"
+                                  Foreground="{StaticResource Brush_TextPrimary}" />
+                    </StackPanel>
+
+                    <!-- PROGRESS PAGE -->
+                    <StackPanel Visibility="{Binding IsProgressPage, Converter={StaticResource BoolToVis}}"
+                                VerticalAlignment="Center">
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock DockPanel.Dock="Right"
+                                       FontFamily="Consolas"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource Brush_TextPrimary}"
+                                       Text="{Binding ProgressPercent, StringFormat={}{0}%}" />
+                            <TextBlock Text="{Binding ProgressPhaseText}"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource Brush_TextPrimary}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+
+                        <ProgressBar Height="8"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Value="{Binding ProgressPercent, Mode=OneWay}"
+                                     Foreground="{StaticResource Brush_Primary}"
+                                     Background="{StaticResource Brush_SurfaceMuted}"
+                                     BorderThickness="0"
+                                     Margin="0,0,0,10" />
+
+                        <TextBlock Text="{Binding ProgressDetailText}"
+                                   FontFamily="Consolas"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource Brush_TextMuted}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <!-- COMPLETED PAGE -->
+                    <StackPanel Visibility="{Binding IsCompletedPage, Converter={StaticResource BoolToVis}}"
+                                VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Border Width="28"
+                                    Height="28"
+                                    CornerRadius="14"
+                                    Background="{StaticResource Brush_ConnectedSoft}"
+                                    BorderBrush="{StaticResource Brush_ConnectedBorder}"
+                                    BorderThickness="1"
+                                    Margin="0,0,10,0">
+                                <TextBlock Text="✓"
+                                           FontSize="15"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource Brush_Connected}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Text="{Binding Strings.CompletedTitle}"
+                                       FontSize="17"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource Brush_TextPrimary}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <TextBox Text="{Binding CompletedSummaryText, Mode=OneWay}"
+                                 IsReadOnly="True"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 FontSize="12.5"
+                                 Foreground="{StaticResource Brush_TextSecondary}"
+                                 TextWrapping="Wrap"
+                                 Margin="0,0,0,18" />
+
+                        <CheckBox Content="{Binding Strings.LaunchAfterInstallLabel}"
+                                  IsChecked="{Binding LaunchAfterInstall, Mode=TwoWay}"
+                                  FontSize="12.5"
+                                  Foreground="{StaticResource Brush_TextPrimary}" />
+                    </StackPanel>
+
+                    <!-- UNINSTALL CONFIRM PAGE -->
+                    <StackPanel Visibility="{Binding IsUninstallConfirmPage, Converter={StaticResource BoolToVis}}"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Strings.UninstallConfirmTitle}"
+                                   FontSize="16.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush_TextPrimary}"
+                                   Margin="0,0,0,10" />
+
+                        <TextBlock Text="{Binding UninstallConfirmSummaryText}"
+                                   FontSize="12.5"
+                                   Foreground="{StaticResource Brush_TextSecondary}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,18" />
+
+                        <CheckBox Content="{Binding Strings.RemoveUserDataLabel}"
+                                  IsChecked="{Binding RemoveUserDataOnUninstall, Mode=TwoWay}"
+                                  FontSize="12.5"
+                                  Foreground="{StaticResource Brush_TextPrimary}" />
+                    </StackPanel>
+
+                    <!-- UNINSTALL COMPLETED PAGE -->
+                    <StackPanel Visibility="{Binding IsUninstallCompletedPage, Converter={StaticResource BoolToVis}}"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Strings.UninstallCompletedTitle}"
+                                   FontSize="17"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush_TextPrimary}"
+                                   Margin="0,0,0,10" />
+                        <TextBlock Text="{Binding Strings.UninstallCompletedBody}"
+                                   FontSize="12.5"
+                                   Foreground="{StaticResource Brush_TextSecondary}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!-- ERROR PAGE -->
+                    <StackPanel Visibility="{Binding IsErrorPage, Converter={StaticResource BoolToVis}}"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Strings.ErrorTitle}"
+                                   FontSize="17"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush_Error}"
+                                   Margin="0,0,0,10" />
+
+                        <Border Background="{StaticResource Brush_ErrorSoft}"
+                                BorderBrush="#FECACA"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="12">
+                            <TextBox Text="{Binding ErrorMessage, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     FontFamily="Consolas"
+                                     FontSize="12"
+                                     Foreground="{StaticResource Brush_Error}"
+                                     TextWrapping="Wrap"
+                                     MaxHeight="150"
+                                     VerticalScrollBarVisibility="Auto" />
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Row 2: Footer Actions -->
+                <Border Grid.Row="2"
+                        Background="{StaticResource Brush_Canvas}"
+                        BorderBrush="{StaticResource Brush_Border}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="0,0,10,10"
+                        Padding="20,0">
+                    <Grid>
+                        <!-- Welcome Footer -->
+                        <DockPanel Visibility="{Binding IsWelcomePage, Converter={StaticResource BoolToVis}}"
+                                   LastChildFill="False">
+                            <Button DockPanel.Dock="Left"
+                                    Content="{Binding Strings.UninstallButtonText}"
+                                    Command="{Binding SwitchToUninstallCommand}"
+                                    Visibility="{Binding IsExistingInstallation, Converter={StaticResource BoolToVis}}"
+                                    Style="{StaticResource DangerButtonStyle}"
+                                    VerticalAlignment="Center" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="{Binding Strings.CancelButtonText}"
+                                        Command="{Binding CancelCommand}"
+                                        Margin="0,0,8,0"
+                                        MinWidth="82" />
+                                <Button Content="{Binding InstallPrimaryButtonText}"
+                                        Command="{Binding InstallCommand}"
+                                        Style="{StaticResource PrimaryActionButtonStyle}"
+                                        MinWidth="112" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- Progress Footer -->
+                        <DockPanel Visibility="{Binding IsProgressPage, Converter={StaticResource BoolToVis}}"
+                                   LastChildFill="False">
+                            <Button DockPanel.Dock="Right"
+                                    Content="{Binding Strings.CancelButtonText}"
+                                    Command="{Binding CancelCommand}"
+                                    MinWidth="88"
+                                    VerticalAlignment="Center" />
+                        </DockPanel>
+
+                        <!-- Completed Footer -->
+                        <DockPanel Visibility="{Binding IsCompletedPage, Converter={StaticResource BoolToVis}}"
+                                   LastChildFill="False">
+                            <Button DockPanel.Dock="Right"
+                                    Content="{Binding Strings.FinishButtonText}"
+                                    Command="{Binding FinishCommand}"
+                                    Style="{StaticResource PrimaryActionButtonStyle}"
+                                    MinWidth="112"
+                                    VerticalAlignment="Center" />
+                        </DockPanel>
+
+                        <!-- Uninstall Confirm Footer -->
+                        <DockPanel Visibility="{Binding IsUninstallConfirmPage, Converter={StaticResource BoolToVis}}"
+                                   LastChildFill="False">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="{Binding Strings.CancelButtonText}"
+                                        Command="{Binding CancelCommand}"
+                                        Margin="0,0,8,0"
+                                        MinWidth="82" />
+                                <Button Content="{Binding Strings.ConfirmUninstallButtonText}"
+                                        Command="{Binding ConfirmUninstallCommand}"
+                                        Style="{StaticResource DangerButtonStyle}"
+                                        MinWidth="118" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- Uninstall Completed Footer -->
+                        <DockPanel Visibility="{Binding IsUninstallCompletedPage, Converter={StaticResource BoolToVis}}"
+                                   LastChildFill="False">
+                            <Button DockPanel.Dock="Right"
+                                    Content="{Binding Strings.FinishButtonText}"
+                                    Command="{Binding FinishCommand}"
+                                    Style="{StaticResource PrimaryActionButtonStyle}"
+                                    MinWidth="112"
+                                    VerticalAlignment="Center" />
+                        </DockPanel>
+
+                        <!-- Error Footer -->
+                        <DockPanel Visibility="{Binding IsErrorPage, Converter={StaticResource BoolToVis}}"
+                                   LastChildFill="False">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="{Binding Strings.CloseButtonText}"
+                                        Command="{Binding CancelCommand}"
+                                        Margin="0,0,8,0"
+                                        MinWidth="82" />
+                                <Button Content="{Binding Strings.RetryButtonText}"
+                                        Command="{Binding RetryCommand}"
+                                        Style="{StaticResource PrimaryActionButtonStyle}"
+                                        MinWidth="100" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -27,6 +27,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlackLightProgrammer.Adapte
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlackLightProgrammer.Adapter.MultiProg.Tests", "tests\BlackLightProgrammer.Adapter.MultiProg.Tests\BlackLightProgrammer.Adapter.MultiProg.Tests.csproj", "{FBF7728F-CF15-4799-BEA5-A8B7F70F521A}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlackLightProgrammer.Setup", "src\BlackLightProgrammer.Setup\BlackLightProgrammer.Setup.csproj", "{B276EDB2-EA5C-499E-9356-E71FF6FED0ED}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BlackLightProgrammer.Setup.Tests", "tests\BlackLightProgrammer.Setup.Tests\BlackLightProgrammer.Setup.Tests.csproj", "{274AA6B5-2F1D-4A76-8E00-A34BEBF802EA}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -76,6 +80,14 @@ Global
 		{FBF7728F-CF15-4799-BEA5-A8B7F70F521A}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{FBF7728F-CF15-4799-BEA5-A8B7F70F521A}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{FBF7728F-CF15-4799-BEA5-A8B7F70F521A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B276EDB2-EA5C-499E-9356-E71FF6FED0ED}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B276EDB2-EA5C-499E-9356-E71FF6FED0ED}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B276EDB2-EA5C-499E-9356-E71FF6FED0ED}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B276EDB2-EA5C-499E-9356-E71FF6FED0ED}.Release|Any CPU.Build.0 = Release|Any CPU
+		{274AA6B5-2F1D-4A76-8E00-A34BEBF802EA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{274AA6B5-2F1D-4A76-8E00-A34BEBF802EA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{274AA6B5-2F1D-4A76-8E00-A34BEBF802EA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{274AA6B5-2F1D-4A76-8E00-A34BEBF802EA}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{93B8BEA1-90B7-4141-8EDC-BB50C57E8412} = {C8085BB1-F699-48DE-9F46-E1816DC09519}
@@ -88,5 +100,7 @@ Global
 		{FB0F724A-4DC0-4685-BEEB-3EF6487B60C3} = {9D60CD0A-2129-486F-B4DC-AB6A5F6CCC16}
 		{00E69AD1-4179-445C-82BD-445C585EFD6F} = {C8085BB1-F699-48DE-9F46-E1816DC09519}
 		{FBF7728F-CF15-4799-BEA5-A8B7F70F521A} = {9D60CD0A-2129-486F-B4DC-AB6A5F6CCC16}
+		{B276EDB2-EA5C-499E-9356-E71FF6FED0ED} = {C8085BB1-F699-48DE-9F46-E1816DC09519}
+		{274AA6B5-2F1D-4A76-8E00-A34BEBF802EA} = {9D60CD0A-2129-486F-B4DC-AB6A5F6CCC16}
 	EndGlobalSection
 EndGlobal

@@ -162,12 +162,14 @@ Orijinal üretici kurulumlarını depo kök dizinine yerleştirdikten sonra:
 ### 5. Sürümleme, Delta Güncelleme ve GitHub Release Paketleme (`v0.1.0`)
 
 - Sürüm numarası tek merkezden [`Directory.Build.props`](Directory.Build.props) üzerinden yönetilir ve sürüm notları [`CHANGELOG.md`](CHANGELOG.md) içinde tutulur.
-- Sürüm paketlerini (`-app-update.zip`, `-win-x64-full.zip`, `update-manifest.json`, `release-notes.md`) oluşturmak için:
+- Sürüm paketlerini (`-Setup.exe` çevrimdışı kurulum, `-WebSetup.exe` online kurulum, `-app-update.zip`, `-win-x64-full.zip`, `update-manifest.json`, `release-notes.md`) oluşturmak için:
 
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1
   ```
 
+  - **Çevrimdışı Kurulum (`BlackLightProgrammer-v<sürüm>-Setup.exe`):** Özel BlackLight monokrom kurulum arayüzüyle tek dosyada tüm uygulama ve üretici dosyalarını internet bağlantısı olmadan kurar.
+  - **Online Kurulum (`BlackLightProgrammer-v<sürüm>-WebSetup.exe`):** ~150 KB boyutunda hafif kurulum kabuğudur; en güncel paketi GitHub Releases'tan indirir. Her iki kurulum da Windows diline göre otomatik **Türkçe / İngilizce** açılır ve özel monokrom kaldırma (`Uninstall.exe`) aracı bırakır.
   *(İsteğe bağlı `-PublishGitHubRelease` bayrağı, `gh` CLI veya `GITHUB_TOKEN` mevcutsa GitHub Release'i otomatik yayınlar.)*
 - Uygulama içinden **Settings → Updates & Version** üzerinden yeni sürümler kontrol edilebilir; çalışma zamanı (`runtimeFingerprint`) ve üretici dosyaları (`vendorsFingerprint`) değişmemişse yalnızca değişen uygulama dosyalarını içeren hafif **delta paketi (`*-app-update.zip`)** indirilir.
 
@@ -185,20 +187,23 @@ BlackLightProgrammer/
 │   ├── superpowers/specs/                 # Sistem mimarisi ve monokrom arayüz spesifikasyonları
 │   └── testing/                           # İş yeri donanım doğrulama kontrol listesi
 ├── scripts/
+│   ├── build-setup.ps1                    # Özel monokrom Setup.exe (SFX) ve WebSetup.exe üretici betiği
 │   ├── publish-standalone.ps1             # Paylaşılan Win64 + x86 adaptör ve update-manifest.json paketleme betiği
-│   ├── release.ps1                        # Delta + tam GitHub Release varlıklarını üreten betik
+│   ├── release.ps1                        # Delta + tam + Setup GitHub Release varlıklarını üreten betik
 │   ├── stage-sosen-vendor.ps1             # Sosen çalışma dosyalarını kopyalama betiği
 │   ├── stage-t4tp-vendor.ps1              # T4TP çalışma dosyalarını kopyalama betiği
 │   └── stage-multiprog-vendor.ps1         # Multi Programmer katalog + çalışma dosyası betiği
 ├── src/
 │   ├── BlackLightProgrammer.App/                # WPF (.NET 8 win-x64) masaüstü arayüzü, temalar ve ViewModel'ler
 │   ├── BlackLightProgrammer.Core/               # Marka bağımsız sözleşmeler, JSON-RPC istemcisi, güvenlik ve port keşfi
+│   ├── BlackLightProgrammer.Setup/              # Özel monokrom çevrimdışı (SFX) & online (WebSetup) kurulum/kaldırma aracı
 │   ├── BlackLightProgrammer.Adapter.Sosen/      # 32-bit x86 Sosen yerel köprüsü, şema eşleyici ve CRC-16 doğrulayıcı
 │   ├── BlackLightProgrammer.Adapter.T4TP/       # 32-bit x86 T4TP köprüsü ve OnPrem üretim motoru
 │   └── BlackLightProgrammer.Adapter.MultiProg/  # 32-bit x86 Multi Programmer (PRG-MUL2 + FEIG NFC) adaptörü
 └── tests/
     ├── BlackLightProgrammer.Core.Tests/
     ├── BlackLightProgrammer.Core.Tests.TestAdapter/
+    ├── BlackLightProgrammer.Setup.Tests/
     ├── BlackLightProgrammer.Adapter.Sosen.Tests/
     ├── BlackLightProgrammer.Adapter.T4TP.Tests/
     └── BlackLightProgrammer.Adapter.MultiProg.Tests/

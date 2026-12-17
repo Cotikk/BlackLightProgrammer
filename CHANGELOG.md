@@ -19,3 +19,4 @@ Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası 
   - Geçici `Mock` adaptörü ve çevrimdışı `Dry-Run` modu üretim kodundan kaldırıldı.
   - Üç adaptör (`Sosen`, `T4TP`, `MultiProg`) tek paylaşılan `win-x86` çalışma zamanı klasöründe (`adapters\`) birleştirilerek dağıtım boyutu ve dosya sayısı önemli ölçüde azaltıldı.
   - GitHub Releases tabanlı güncelleme kontrolü (`Settings -> Updates & Version`) ve değişmeyen üretici paketlerini tekrar indirmeyen SHA-256 doğrulamalı **delta güncelleme** desteği (`app-update.zip` + `update-manifest.json`) eklendi.
+  - BlackLight monokrom tasarımında **çevrimdışı tek-dosya SFX (`Setup.exe`)**, **online (`WebSetup.exe`)** kurulum ve özel **kaldırma (`Uninstall.exe`)** uygulaması eklendi (otomatik TR/EN dil desteği, yönetici izni gerektirmeden `%LOCALAPPDATA%\Programs\BlackLightProgrammer` kurulumu).
