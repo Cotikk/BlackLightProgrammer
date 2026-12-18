@@ -4,6 +4,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:models="clr-namespace:BlackLightProgrammer.Core.Models;assembly=BlackLightProgrammer.Core"
+             xmlns:views="clr-namespace:BlackLightProgrammer.App.Views"
              mc:Ignorable="d"
              d:DesignHeight="200" d:DesignWidth="1000">
     <Border Background="{DynamicResource Brush_Surface}"
@@ -61,14 +62,26 @@
                 <StackPanel DockPanel.Dock="Right"
                             Orientation="Horizontal"
                             HorizontalAlignment="Right">
-                    <Button Content="{DynamicResource Str_CaptureClear}"
-                            Command="{Binding CaptureConsole.ClearCommand}"
-                            Margin="0,0,6,0" />
-                    <Button Content="{DynamicResource Str_CaptureCopy}"
-                            Command="{Binding CopyCaptureLogCommand}"
-                            Margin="0,0,6,0" />
-                    <Button Content="{DynamicResource Str_CaptureSave}"
-                            Command="{Binding SaveCaptureLogCommand}" />
+                    <Button Command="{Binding CaptureConsole.ClearCommand}"
+                            Margin="0,0,6,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <views:MonoIcon Data="{DynamicResource Icon_Clear}" IconSize="13.5" />
+                            <TextBlock Text="{DynamicResource Str_CaptureClear}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding CopyCaptureLogCommand}"
+                            Margin="0,0,6,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <views:MonoIcon Data="{DynamicResource Icon_Copy}" IconSize="13.5" />
+                            <TextBlock Text="{DynamicResource Str_CaptureCopy}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding SaveCaptureLogCommand}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <views:MonoIcon Data="{DynamicResource Icon_Save}" IconSize="13.5" />
+                            <TextBlock Text="{DynamicResource Str_CaptureSave}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </DockPanel>
 

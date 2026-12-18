@@ -70,7 +70,7 @@
     <sys:String x:Key="Str_CatalogEmpty">Geçerli filtreyle eşleşen sürücü modeli bulunamadı.</sys:String>
 
     <!-- Programming Empty State & Model Details -->
-    <sys:String x:Key="Str_EmptyStateTitle">Henüz Sürücü Yüklenmedi</sys:String>
+    <sys:String x:Key="Str_EmptyStateTitle">Henüz Sürücü Okunmadı</sys:String>
     <sys:String x:Key="Str_EmptyStateSubtitle">Bir programlayıcı bağlayıp bağlı LED sürücüyü doğrudan okuyun — model ve ayarlar katalogdan seçmeye gerek kalmadan otomatik yüklenir.</sys:String>
     <sys:String x:Key="Str_EmptyStateOpenCatalog">Model Kataloğuna Göz At...</sys:String>
     <sys:String x:Key="Str_ModelDetails">Model Detayları</sys:String>

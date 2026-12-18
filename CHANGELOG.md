@@ -2,6 +2,15 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.2.2] - 2026-12-18
+
+Türkçe arayüz metin düzeltmesi, boş ekran buton kırpılma giderimi ve tüm sekmeler/butonlar için monokrom vektör ikon sistemi eklendi.
+
+### Yenilikler ve Düzeltmeler
+- **Monokrom Vektör İkonlar (`MonoIcon` + `Icons.Monochrome.xaml`):** Üst 5 sekme (*Programlama, Model Kataloğu, Bağlantı ve Cihaz, Kayıtlar, Ayarlar*), cihaz bağlantı çubuğu (*Yenile, Bağlan, Dosyayı İçe/Dışa Aktar, Seçenekler, Bağla/Kaldır*), sürücü/programlayıcı okuma-yazma butonları, kayıt konsolu ve güncelleme butonlarına tema rengini otomatik devralan yüksek DPI uyumlu vektör ikonlar eklendi.
+- **Boş Ekran Buton Kırpılma Düzeltmesi:** `MainWindow` boş ekran panelindeki `MaxWidth="560"` kısıtının `Sürücüyü Oku` ve `Model Kataloğuna Göz At...` butonlarını yanlardan kesmesine yol açan yerleşim sorunu giderildi; buton satırı kırpılmayan `WrapPanel` yapısına alındı.
+- **Türkçe Metin İyileştirmesi:** Boş ekran başlığı `Henüz Sürücü Yüklenmedi` yerine **`Henüz Sürücü Okunmadı`** olarak güncellendi.
+
 ## [v0.2.1] - 2026-12-18
 
 `v0.2.0` açılışında görülen `NullReferenceException` başlatma hatası giderildi ve uygulama açılış test projesi eklendi.

@@ -48,6 +48,7 @@ public sealed class LocalizationAndCultureTests
         Assert.Equal("Çalışma Aralığı (V–I)", trMap["Str_OutputWindowTitle"]);
         Assert.Equal("Dosyayı İçe Aktar...", trMap["Str_ImportVendorFile"]);
         Assert.Equal("Dosyayı Dışa Aktar...", trMap["Str_ExportVendorFile"]);
+        Assert.Equal("Henüz Sürücü Okunmadı", trMap["Str_EmptyStateTitle"]);
     }
 
     [Fact]

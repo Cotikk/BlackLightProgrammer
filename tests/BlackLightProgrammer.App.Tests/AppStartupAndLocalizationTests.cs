@@ -120,6 +120,18 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
                 Assert.NotNull(vm.SelectedLanguage);
                 Assert.Equal(LocalizationService.TurkishCode, LocalizationService.CurrentLanguageCode);
 
+                // Verify monochrome vector icon resources resolve cleanly.
+                Assert.NotNull(Application.Current.TryFindResource("Icon_Import"));
+                Assert.NotNull(Application.Current.TryFindResource("Icon_Export"));
+                Assert.NotNull(Application.Current.TryFindResource("Icon_Settings"));
+                Assert.NotNull(Application.Current.TryFindResource("Icon_ReadDriver"));
+                Assert.NotNull(Application.Current.TryFindResource("Icon_WriteDriver"));
+
+                // Verify layout measurement succeeds cleanly at minimum width (1024px) in Turkish.
+                window.Measure(new Size(1024, 720));
+                window.Arrange(new Rect(0, 0, 1024, 720));
+                window.UpdateLayout();
+
                 // Exercise live language switch both ways after MainWindow bindings are hooked.
                 LocalizationService.ApplyLanguage(LocalizationService.EnglishCode);
                 Assert.Equal("Write Driver...", vm.WriteDriverButtonText);

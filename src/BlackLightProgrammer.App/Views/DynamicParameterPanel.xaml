@@ -352,8 +352,12 @@
                                        FontWeight="SemiBold"
                                        Foreground="#92400E" />
                         </Border>
-                        <Button Content="{DynamicResource Str_ModelDetails}"
-                                Command="{Binding ShowModelDetailsCommand}" />
+                        <Button Command="{Binding ShowModelDetailsCommand}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <views:MonoIcon Data="{DynamicResource Icon_Info}" IconSize="13.5" />
+                                <TextBlock Text="{DynamicResource Str_ModelDetails}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -477,8 +481,13 @@
                     <StackPanel DockPanel.Dock="Left"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center">
-                        <Button Content="{DynamicResource Str_ResetDefaults}"
-                                Command="{Binding ResetDefaultsCommand}" />
+                        <Button Command="{Binding ResetDefaultsCommand}"
+                                Padding="9,5">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <views:MonoIcon Data="{DynamicResource Icon_Reset}" IconSize="13.5" />
+                                <TextBlock Text="{DynamicResource Str_ResetDefaults}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                         <TextBlock Text="{DynamicResource Str_ActionHintDisconnected}"
                                    Margin="12,0,0,0"
                                    VerticalAlignment="Center"
@@ -527,24 +536,44 @@
                                   IsChecked="{Binding QuickWriteWithoutConfirmation, Mode=TwoWay}"
                                   ToolTip="{DynamicResource Str_QuickWriteTooltip}"
                                   VerticalAlignment="Center"
-                                  Margin="0,0,12,0"
+                                  Margin="0,0,10,0"
                                   FontSize="12"
                                   Foreground="{DynamicResource Brush_TextSecondary}" />
-                        <Button Content="{DynamicResource Str_ReadProgrammer}"
-                                Command="{Binding ReadProgrammerCommand}"
+                        <Button Command="{Binding ReadProgrammerCommand}"
                                 Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}"
-                                Margin="0,0,8,0" />
-                        <Button Content="{Binding WriteProgrammerButtonText}"
-                                Command="{Binding WriteProgrammerCommand}"
+                                Padding="9,5"
+                                Margin="0,0,6,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <views:MonoIcon Data="{DynamicResource Icon_Programmer}" IconSize="13.5" />
+                                <TextBlock Text="{DynamicResource Str_ReadProgrammer}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding WriteProgrammerCommand}"
                                 Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}"
-                                Margin="0,0,12,0" />
-                        <Button Content="{DynamicResource Str_ReadDriver}"
-                                Command="{Binding ReadDriverCommand}"
-                                Margin="0,0,8,0" />
-                        <Button Content="{Binding WriteDriverButtonText}"
-                                Command="{Binding WriteDriverCommand}"
+                                Padding="9,5"
+                                Margin="0,0,10,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <views:MonoIcon Data="{DynamicResource Icon_WriteDriver}" IconSize="13.5" />
+                                <TextBlock Text="{Binding WriteProgrammerButtonText}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding ReadDriverCommand}"
+                                Padding="9,5"
+                                Margin="0,0,6,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <views:MonoIcon Data="{DynamicResource Icon_ReadDriver}" IconSize="13.5" />
+                                <TextBlock Text="{DynamicResource Str_ReadDriver}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding WriteDriverCommand}"
                                 ToolTip="{DynamicResource Str_WriteDriverTooltip}"
-                                Style="{DynamicResource PrimaryActionButtonStyle}" />
+                                Padding="12,6"
+                                Style="{DynamicResource PrimaryActionButtonStyle}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <views:MonoIcon Data="{DynamicResource Icon_WriteDriver}" IconSize="14" />
+                                <TextBlock Text="{Binding WriteDriverButtonText}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </DockPanel>
             </Border>
