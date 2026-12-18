@@ -289,4 +289,16 @@
     <sys:String x:Key="Str_UpdateDownloadingFormat">{0} ({1}%)</sys:String>
     <sys:String x:Key="Str_UpdateApplyingRestart">Applying update and restarting...</sys:String>
 
+    <!-- Operating Mode Bar & Partial Programming -->
+    <sys:String x:Key="Str_PartialAllFormat">All categories ({0}/{1})</sys:String>
+    <sys:String x:Key="Str_PartialSubsetFormat">Partial: {0}/{1} categories</sys:String>
+    <sys:String x:Key="Str_PartialSelectAll">Select All</sys:String>
+    <sys:String x:Key="Str_PartialOnlyCurrent">Output Current Only</sys:String>
+    <sys:String x:Key="Str_PartialModeSkippedBadge">Not programmed</sys:String>
+    <sys:String x:Key="Str_PartialCategoryExcludedNotice">This category is excluded from partial programming — existing driver settings will be preserved on write.</sys:String>
+    <sys:String x:Key="Str_PartialIncludeButton">Include</sys:String>
+    <sys:String x:Key="Str_PartialCategoryTooltip">Include this category when programming the driver (uncheck to leave unchanged).</sys:String>
+    <sys:String x:Key="Str_PartialModeTooltip">Include Operating Mode when programming the driver.</sys:String>
+    <sys:String x:Key="Str_PartialLockedTooltip">This category's programming selection is locked by the driver definition.</sys:String>
+
 </ResourceDictionary>

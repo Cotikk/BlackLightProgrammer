@@ -117,9 +117,133 @@ public sealed record ParameterDescriptor(
     bool ReadOnly,
     ParameterValue DefaultValue);
 
+public sealed record ParameterGroupMetadata(
+    string GroupName,
+    string? FeatureCode = null,
+    bool IsModeDependent = false,
+    IReadOnlyList<string>? VisibleForControllerValues = null,
+    bool SupportsPartialProgramming = false,
+    bool DefaultProgrammed = true,
+    bool LockProgramming = false,
+    IReadOnlyList<string>? DependentFeatureCodes = null);
+
 public sealed record DriverSchema(
     string BrandId,
     string ModelId,
     string ModelName,
     IReadOnlyList<TransportKind> SupportedTransports,
-    IReadOnlyList<ParameterDescriptor> Parameters);
+    IReadOnlyList<ParameterDescriptor> Parameters)
+{
+    public string? ModeControllerParameterKey { get; init; }
+
+    public string? ModeControllerFeatureCode { get; init; }
+
+    public bool ModeControllerSupportsPartialProgramming { get; init; }
+
+    public bool ModeControllerDefaultProgrammed { get; init; } = true;
+
+    public bool ModeControllerLockProgramming { get; init; }
+
+    public IReadOnlyList<string>? ModeControllerDependentFeatureCodes { get; init; }
+
+    public IReadOnlyList<ParameterGroupMetadata>? GroupMetadata { get; init; }
+
+    public bool HasPinnedModeController =>
+        !string.IsNullOrWhiteSpace(ModeControllerParameterKey) &&
+        Parameters.Any(p => string.Equals(p.Key, ModeControllerParameterKey, StringComparison.OrdinalIgnoreCase));
+
+    public bool SupportsPartialProgramming =>
+        ModeControllerSupportsPartialProgramming ||
+        (GroupMetadata?.Any(g => g.SupportsPartialProgramming && !string.IsNullOrWhiteSpace(g.FeatureCode)) ?? false);
+
+    public string? ResolveControllerValue(IReadOnlyDictionary<string, ParameterValue>? values)
+    {
+        if (string.IsNullOrWhiteSpace(ModeControllerParameterKey))
+        {
+            return null;
+        }
+
+        if (values is not null &&
+            values.TryGetValue(ModeControllerParameterKey, out var value) &&
+            !string.IsNullOrWhiteSpace(value.StringValue))
+        {
+            return value.StringValue.Trim();
+        }
+
+        var descriptor = Parameters.FirstOrDefault(p =>
+            string.Equals(p.Key, ModeControllerParameterKey, StringComparison.OrdinalIgnoreCase));
+        var fallback = descriptor?.DefaultValue.StringValue?.Trim();
+        return string.IsNullOrWhiteSpace(fallback) ? null : fallback;
+    }
+
+    public ParameterGroupMetadata? FindGroupMetadata(string? groupName)
+    {
+        if (GroupMetadata is null || string.IsNullOrWhiteSpace(groupName))
+        {
+            return null;
+        }
+
+        var normalized = groupName.Trim();
+        return GroupMetadata.FirstOrDefault(g =>
+            string.Equals(g.GroupName, normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool IsGroupVisible(string? groupName, string? controllerValue)
+    {
+        var meta = FindGroupMetadata(groupName);
+        if (meta?.VisibleForControllerValues is null || meta.VisibleForControllerValues.Count == 0)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(controllerValue))
+        {
+            return true;
+        }
+
+        return meta.VisibleForControllerValues.Any(v =>
+            string.Equals(v.Trim(), controllerValue.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool IsParameterActive(
+        ParameterDescriptor descriptor,
+        IReadOnlyDictionary<string, ParameterValue>? values,
+        IReadOnlyList<string>? selectedProgrammingFeatures = null)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+
+        if (!string.IsNullOrWhiteSpace(ModeControllerParameterKey) &&
+            string.Equals(descriptor.Key, ModeControllerParameterKey, StringComparison.OrdinalIgnoreCase))
+        {
+            if (selectedProgrammingFeatures is null ||
+                !ModeControllerSupportsPartialProgramming ||
+                string.IsNullOrWhiteSpace(ModeControllerFeatureCode))
+            {
+                return true;
+            }
+
+            return selectedProgrammingFeatures.Any(f =>
+                string.Equals(f.Trim(), ModeControllerFeatureCode.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
+        var controllerValue = ResolveControllerValue(values);
+        if (!IsGroupVisible(descriptor.Group, controllerValue))
+        {
+            return false;
+        }
+
+        if (selectedProgrammingFeatures is null)
+        {
+            return true;
+        }
+
+        var meta = FindGroupMetadata(descriptor.Group);
+        if (meta is null || !meta.SupportsPartialProgramming || string.IsNullOrWhiteSpace(meta.FeatureCode))
+        {
+            return true;
+        }
+
+        return selectedProgrammingFeatures.Any(f =>
+            string.Equals(f.Trim(), meta.FeatureCode.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+}

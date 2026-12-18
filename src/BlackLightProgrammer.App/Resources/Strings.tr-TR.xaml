@@ -289,4 +289,16 @@
     <sys:String x:Key="Str_UpdateDownloadingFormat">{0} ({1}%)</sys:String>
     <sys:String x:Key="Str_UpdateApplyingRestart">Güncelleme uygulanıyor ve uygulama yeniden başlatılıyor...</sys:String>
 
+    <!-- Operating Mode Bar & Partial Programming -->
+    <sys:String x:Key="Str_PartialAllFormat">Tümü programlanacak ({0}/{1})</sys:String>
+    <sys:String x:Key="Str_PartialSubsetFormat">Kısmi Programlama: {0}/{1} kategori</sys:String>
+    <sys:String x:Key="Str_PartialSelectAll">Tümünü Seç</sys:String>
+    <sys:String x:Key="Str_PartialOnlyCurrent">Sadece Çıkış Akımı</sys:String>
+    <sys:String x:Key="Str_PartialModeSkippedBadge">Programlanmayacak</sys:String>
+    <sys:String x:Key="Str_PartialCategoryExcludedNotice">Bu kategori kısmi programlama dışında bırakıldı — sürücüye yazılırken mevcut ayarı korunur.</sys:String>
+    <sys:String x:Key="Str_PartialIncludeButton">Dahil Et</sys:String>
+    <sys:String x:Key="Str_PartialCategoryTooltip">Sürücüye yazarken bu kategoriyi programla (mevcut ayarı korumak için işareti kaldırın).</sys:String>
+    <sys:String x:Key="Str_PartialModeTooltip">Sürücüye yazarken Çalışma Modunu programla.</sys:String>
+    <sys:String x:Key="Str_PartialLockedTooltip">Bu kategorinin programlama seçimi sürücü tanımı tarafından kilitlidir.</sys:String>
+
 </ResourceDictionary>

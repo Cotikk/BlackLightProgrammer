@@ -2,6 +2,16 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.2.5] - 2026-12-18
+
+T4TP parametre menüsü orijinal T4T mantığına uyarlandı: üstte sabit **Çalışma Modu** çubuğu, seçili moda göre dinamik açılıp kapanan alta sarmalı sekmeler ve gerçek **Kısmi Programlama (`ProgrammingSelection`)** kategori tikleri eklendi.
+
+### Düzeltmeler ve İyileştirmeler
+- **Sabit `Çalışma Modu` Çubuğu ve Dinamik Mod Sekmeleri (1.243 `.fea` modeli):** `Operating Mode` ayrı bir sekme olmaktan çıkarılıp sekme şeridinin üstüne sabitlendi. Seçilen moda göre yalnızca o modun `.fea` tanımındaki aktif kategoriler görünür (`Adjustable Dimming` → `Ayarlanabilir Dim`, `PWM Dimming` → `PWM Dim`, `AstroDIM(Timer)` → `AstroDIM`, `AstroDIM(Timer)+Override` → her ikisi); ortak sekmeler başta, moda özel sekmeler sonda düzenli sıralanır.
+- **Kısmi Programlama Tikleri (`t4tapi` `programmingselection`):** `Çalışma Modu` ve her T4TP özellik sekmesinin başına tıklanabilir programlama tiki eklendi; `Tümünü Seç` ve `Sadece Çıkış Akımı` kısayolları ile yalnızca işaretli kategorilerin sürücüye yazılması (veya `.osrtup` dosyasına dışa aktarılması) sağlandı. `.osrtup` içe aktarılırken dosyadaki kısmi programlama seçimi de okunur; bağımlı (`Dep`) ve kilitli (`LockProgramming`) özellikler `.fea` kurallarına göre senkronize edilir.
+- **Boş `Çıkış` Sekmesinin Kaldırılması & Alta Sarmalı Sekmeler:** T4TP modellerinde boş açılan `Çıkış` (`Output`) sekmesi kaldırıldı; nominal güç/akım sabitleri `Cihaz Bilgisi` grubuna taşınarak en sona alındı, böylece sürücü açıldığında doğrudan `Çıkış Akımı` sekmesi açılır. Çok sekmeli DALI modelleri için sekme şeridi sabit sırayı koruyan `WrapPanel` yapısına geçirildi.
+- **Değişiklik Sayacı, Doğrulama ve `Kontrol Et` (`F6`) Tutarlılığı:** Seçili modda gizli kalan veya kısmi programlama dışında bırakılan kategoriler değişiklik sayacı, yazma önizlemesi, doğrulama ve geri okuma kıyaslaması dışında bırakılır; hiçbir kategori seçili değilse boş yazma engellenir.
+
 ## [v0.2.4] - 2026-12-18
 
 T4TP modellerinin Model Kataloğu listesinde `BasicCode` yerine gerçek sürücü model adıyla görünmesi sağlandı.

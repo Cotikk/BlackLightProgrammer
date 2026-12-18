@@ -89,6 +89,120 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
     }
 
     [Fact]
+    public void ParameterEditor_T4tpModeSwitchAndPartialProgramming_UpdatesVisibleGroupsAndSnapshot()
+    {
+        RunOnStaThread(() =>
+        {
+            EnsureWpfAppInitialized();
+            LocalizationService.ApplyLanguage(LocalizationService.TurkishCode);
+
+            try
+            {
+                var schema = new DriverSchema(
+                    BrandId: "t4tp",
+                    ModelId: "AM52320",
+                    ModelName: "IT 0-10 150/100-277/1A05 P67 E",
+                    SupportedTransports: [TransportKind.SerialCom],
+                    Parameters:
+                    [
+                        new ParameterDescriptor("opmode", "Operating Mode", "Operating Mode", ParameterKind.Enum, null, null, null, null,
+                            ["Adjustable Dimming", "PWM Dimming", "AstroDIM(Timer)+Override"], false, ParameterValue.FromEnum("Adjustable Dimming")),
+                        new ParameterDescriptor("cur.0", "Current", "Output Current", ParameterKind.Numeric, "mA", 70, 1050, 1, null, false, ParameterValue.FromNumber(700)),
+                        new ParameterDescriptor("cur.u0", "Voltage", "Output Current", ParameterKind.Numeric, "V", 72, 214, 0.1, null, false, ParameterValue.FromNumber(72)),
+                        new ParameterDescriptor("clm.en", "Enable", "Constant Lumen", ParameterKind.Boolean, null, null, null, null, null, false, ParameterValue.FromBool(false)),
+                        new ParameterDescriptor("ast.l1", "Output Level 1", "AstroDIM", ParameterKind.Numeric, "%", 10, 100, 1, null, false, ParameterValue.FromNumber(100)),
+                        new ParameterDescriptor("ajdim.xv", "X Point Voltage", "Adjustable DIM", ParameterKind.Numeric, "V", 0, 10, 0.01, null, false, ParameterValue.FromNumber(1)),
+                        new ParameterDescriptor("pwmdim.logic", "Dimming Logic", "PWM DIM", ParameterKind.Enum, null, null, null, null,
+                            ["Negative", "Positive"], false, ParameterValue.FromEnum("Positive")),
+                        new ParameterDescriptor("rated_power_w", "Rated Power", "Device Info", ParameterKind.ReadOnly, "W", null, null, null, null, true, ParameterValue.FromReadOnly("150"))
+                    ])
+                {
+                    ModeControllerParameterKey = "opmode",
+                    ModeControllerFeatureCode = "om",
+                    ModeControllerSupportsPartialProgramming = true,
+                    ModeControllerDefaultProgrammed = true,
+                    ModeControllerLockProgramming = false,
+                    ModeControllerDependentFeatureCodes = ["ajdim", "ast", "pwmdim"],
+                    GroupMetadata =
+                    [
+                        new ParameterGroupMetadata("Output Current", "cur", false, ["Adjustable Dimming", "PWM Dimming", "AstroDIM(Timer)+Override"], true, true, false, null),
+                        new ParameterGroupMetadata("Constant Lumen", "clm", false, ["Adjustable Dimming", "PWM Dimming", "AstroDIM(Timer)+Override"], true, true, false, null),
+                        new ParameterGroupMetadata("AstroDIM", "ast", true, ["AstroDIM(Timer)+Override"], true, true, false, null),
+                        new ParameterGroupMetadata("Adjustable DIM", "ajdim", true, ["Adjustable Dimming", "AstroDIM(Timer)+Override"], true, true, false, ["ajdim", "pwmdim"]),
+                        new ParameterGroupMetadata("PWM DIM", "pwmdim", true, ["PWM Dimming"], true, true, false, ["ajdim", "pwmdim"]),
+                        new ParameterGroupMetadata("Device Info", null, false, null, false, true, false, null)
+                    ]
+                };
+
+                var editor = new ParameterEditorViewModel();
+                editor.LoadSchema(schema);
+
+                Assert.True(editor.HasPinnedModeController);
+                Assert.True(editor.SupportsPartialProgramming);
+                Assert.DoesNotContain(editor.Groups, g => g.GroupName == "Operating Mode");
+                Assert.Equal(
+                    ["Output Current", "Constant Lumen", "Adjustable DIM", "Device Info"],
+                    editor.Groups.Select(g => g.GroupName).ToArray());
+                Assert.Equal("Output Current", editor.SelectedGroup?.GroupName);
+                Assert.Contains("150 W", editor.ModelSummaryText);
+                Assert.Contains("70–1050 mA", editor.ModelSummaryText);
+                Assert.Contains("72–214 V", editor.ModelSummaryText);
+
+                // Select Adjustable DIM, then switch Operating Mode -> PWM Dimming: tab swaps to PWM DIM automatically.
+                editor.SelectedGroup = editor.Groups.Single(g => g.GroupName == "Adjustable DIM");
+                editor.ModeControllerParameter!.SelectedEnumOption = "PWM Dimming";
+                Assert.Equal(
+                    ["Output Current", "Constant Lumen", "PWM DIM", "Device Info"],
+                    editor.Groups.Select(g => g.GroupName).ToArray());
+                Assert.Equal("PWM DIM", editor.SelectedGroup?.GroupName);
+
+                // Switch to AstroDIM(Timer)+Override: both AstroDIM and Adjustable DIM appear.
+                editor.ModeControllerParameter.SelectedEnumOption = "AstroDIM(Timer)+Override";
+                Assert.Equal(
+                    ["Output Current", "Constant Lumen", "AstroDIM", "Adjustable DIM", "Device Info"],
+                    editor.Groups.Select(g => g.GroupName).ToArray());
+
+                // Unchecking Adjustable DIM also unchecks dependent Operating Mode (om) and enables partial programming.
+                var ajdimGroup = editor.Groups.Single(g => g.GroupName == "Adjustable DIM");
+                ajdimGroup.IsProgrammed = false;
+                Assert.False(editor.IsModeControllerProgrammed);
+                Assert.True(editor.IsPartialProgrammingActive);
+
+                // Modifying a parameter inside an unchecked category does not inflate ModifiedCount.
+                var beforeModCount = editor.ModifiedCount;
+                ajdimGroup.Parameters.Single(p => p.Key == "ajdim.xv").NumberValue = 2.5;
+                Assert.Equal(beforeModCount, editor.ModifiedCount);
+
+                // Quick shortcut: Output Current Only.
+                editor.SelectOnlyOutputCurrentCommand.Execute(null);
+                Assert.Equal("Output Current", editor.SelectedGroup?.GroupName);
+                var partialSnap = editor.BuildProposedSnapshot();
+                Assert.NotNull(partialSnap.SelectedProgrammingFeatures);
+                Assert.Equal(["cur"], partialSnap.SelectedProgrammingFeatures);
+
+                // Select All restores full programming (SelectedProgrammingFeatures == null fast path).
+                editor.SelectAllProgrammingFeaturesCommand.Execute(null);
+                Assert.False(editor.IsPartialProgrammingActive);
+                var fullSnap = editor.BuildProposedSnapshot();
+                Assert.Null(fullSnap.SelectedProgrammingFeatures);
+
+                // Importing a snapshot with partial programming restores checkbox states cleanly.
+                var imported = fullSnap with { SelectedProgrammingFeatures = ["cur", "clm"] };
+                editor.ApplySnapshot(imported, setAsLiveBaseline: false, baselineDescription: "import.osrtup");
+                Assert.False(editor.IsModeControllerProgrammed);
+                Assert.True(editor.Groups.Single(g => g.GroupName == "Output Current").IsProgrammed);
+                Assert.True(editor.Groups.Single(g => g.GroupName == "Constant Lumen").IsProgrammed);
+                Assert.False(editor.Groups.Single(g => g.GroupName == "AstroDIM").IsProgrammed);
+                Assert.False(editor.Groups.Single(g => g.GroupName == "Adjustable DIM").IsProgrammed);
+            }
+            finally
+            {
+                LocalizationService.ApplyLanguage(LocalizationService.EnglishCode);
+            }
+        });
+    }
+
+    [Fact]
     public void MainViewModelAndMainWindow_ConstructInitializeAndSwitchLanguageOnStaThread()
     {
         RunOnStaThread(() =>

@@ -8,7 +8,8 @@ namespace BlackLightProgrammer.Adapter.T4TP.Mapping;
 public sealed record T4tpOperatingModeSpec(
     string Name,
     string DisplayName,
-    string FeaturesRaw);
+    string FeaturesRaw,
+    IReadOnlyList<string> FeatureCodes);
 
 public sealed record T4tpFeaPropertyMeta(
     string Key,
@@ -33,6 +34,8 @@ public sealed record T4tpParsedFeaSchema(
 public static class T4tpFeaSchemaMapper
 {
     public const string OperatingModeKey = "opmode";
+    public const string OperatingModeFeatureCode = "om";
+    public const string DeviceInfoGroupName = "Device Info";
 
     public static T4tpParsedFeaSchema BuildSchema(T4tpCatalogEntry entry, string feaFilePath)
     {
@@ -65,51 +68,6 @@ public static class T4tpFeaSchemaMapper
                 }
             }
         }
-
-        if (TryGetFiniteDouble(constants, "MaxPower", out var maxPower) && maxPower > 0)
-        {
-            AddReadOnlyParameter(
-                parameters,
-                propertiesByKey,
-                seenKeys,
-                key: "rated_power_w",
-                label: "Rated Power",
-                group: "Output",
-                unit: "W",
-                value: maxPower.ToString("G", CultureInfo.InvariantCulture));
-        }
-
-        if (TryGetFiniteDouble(constants, "RatedMinNominalCurrent", out var ratedMinCur) && ratedMinCur >= 0)
-        {
-            AddReadOnlyParameter(
-                parameters,
-                propertiesByKey,
-                seenKeys,
-                key: "output_current_min_ma",
-                label: "Rated Min Current",
-                group: "Output",
-                unit: "mA",
-                value: ratedMinCur.ToString("G", CultureInfo.InvariantCulture));
-        }
-
-        if (TryGetFiniteDouble(constants, "RatedMaxNominalCurrent", out var ratedMaxCur) && ratedMaxCur > 0)
-        {
-            AddReadOnlyParameter(
-                parameters,
-                propertiesByKey,
-                seenKeys,
-                key: "output_current_max_ma",
-                label: "Rated Max Current",
-                group: "Output",
-                unit: "mA",
-                value: ratedMaxCur.ToString("G", CultureInfo.InvariantCulture));
-        }
-
-        AddReadOnlyParameter(parameters, propertiesByKey, seenKeys, "device_gtin", "GTIN", "Device Info", null, entry.Gtin);
-        AddReadOnlyParameter(parameters, propertiesByKey, seenKeys, "device_basic_code", "Basic Code", "Device Info", null, entry.BasicCode);
-        AddReadOnlyParameter(parameters, propertiesByKey, seenKeys, "device_fw_version", "Firmware Version", "Device Info", null, entry.FwVersion);
-        AddReadOnlyParameter(parameters, propertiesByKey, seenKeys, "device_hw_version", "Hardware Version", "Device Info", null, entry.HwVersion);
-        AddReadOnlyParameter(parameters, propertiesByKey, seenKeys, "device_interface_type", "Interface Type", "Device Info", null, entry.InterfaceTypeRaw);
 
         var switchDefaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var switchesElem = root.Element("Switches");
@@ -149,7 +107,8 @@ public static class T4tpFeaSchemaMapper
                 }
 
                 var featuresRaw = modeElem.Attribute("Features")?.Value?.Trim() ?? string.Empty;
-                operatingModes.Add(new T4tpOperatingModeSpec(modeName, displayName, featuresRaw));
+                var featureCodes = ParseFeatureCodeList(featuresRaw);
+                operatingModes.Add(new T4tpOperatingModeSpec(modeName, displayName, featuresRaw, featureCodes));
                 opModeLabels.Add(displayName);
 
                 if (defaultModeDisplayName is null && switchDefaults.Count > 0)
@@ -169,6 +128,16 @@ public static class T4tpFeaSchemaMapper
                 }
             }
         }
+
+        var featuresElem = root.Element("Features");
+        var rawFeatureElements = featuresElem?.Elements("Feature").ToList() ?? new List<XElement>();
+
+        var omFeatureElem = rawFeatureElements.FirstOrDefault(f =>
+            string.Equals(f.Attribute("Name")?.Value?.Trim(), OperatingModeFeatureCode, StringComparison.OrdinalIgnoreCase));
+        var omDeps = ParseDependencyList(omFeatureElem?.Attribute("Dep")?.Value);
+        var omDepSet = new HashSet<string>(omDeps, StringComparer.OrdinalIgnoreCase);
+        var omDefaultProgrammed = ParseBoolAttribute(omFeatureElem?.Attribute("Programming")?.Value, defaultValue: true);
+        var omLockProgramming = ParseBoolAttribute(omFeatureElem?.Attribute("LockProgramming")?.Value, defaultValue: false);
 
         if (opModeLabels.Count > 0)
         {
@@ -206,56 +175,270 @@ public static class T4tpFeaSchemaMapper
                 EnumRawValueToLabel: rawToLabel);
         }
 
-        var featuresElem = root.Element("Features");
-        if (featuresElem is not null)
+        var parsedFeatures = new List<(
+            XElement Element,
+            string FeatureCode,
+            string GroupName,
+            bool IsModeDependent,
+            IReadOnlyList<string>? VisibleModes,
+            bool DefaultProgrammed,
+            bool LockProgramming,
+            IReadOnlyList<string> Deps)>();
+
+        foreach (var featureElem in rawFeatureElements)
         {
-            foreach (var featureElem in featuresElem.Elements("Feature"))
+            var featureCode = featureElem.Attribute("Name")?.Value?.Trim() ?? string.Empty;
+            if (!featureElem.Elements("Property").Any())
             {
-                var group = featureElem.Attribute("DName")?.Value?.Trim();
-                if (string.IsNullOrWhiteSpace(group))
+                continue;
+            }
+
+            var group = featureElem.Attribute("DName")?.Value?.Trim();
+            if (string.IsNullOrWhiteSpace(group))
+            {
+                group = featureCode;
+            }
+
+            if (string.IsNullOrWhiteSpace(group))
+            {
+                group = "General";
+            }
+
+            IReadOnlyList<string>? visibleModes = null;
+            var isModeDependent = false;
+            if (operatingModes.Count > 0 && !string.IsNullOrWhiteSpace(featureCode))
+            {
+                var matchedModes = operatingModes
+                    .Where(m => m.FeatureCodes.Contains(featureCode, StringComparer.OrdinalIgnoreCase))
+                    .Select(m => m.DisplayName)
+                    .ToArray();
+
+                if (matchedModes.Length > 0)
                 {
-                    group = featureElem.Attribute("Name")?.Value?.Trim();
-                }
-
-                if (string.IsNullOrWhiteSpace(group))
-                {
-                    group = "General";
-                }
-
-                foreach (var propElem in featureElem.Elements("Property"))
-                {
-                    var key = propElem.Attribute("Name")?.Value?.Trim();
-                    if (string.IsNullOrWhiteSpace(key) || !seenKeys.Add(key))
-                    {
-                        continue;
-                    }
-
-                    var label = propElem.Attribute("DName")?.Value?.Trim();
-                    if (string.IsNullOrWhiteSpace(label))
-                    {
-                        label = key;
-                    }
-
-                    var unitRaw = propElem.Attribute("Unit")?.Value?.Trim();
-                    var unit = string.IsNullOrWhiteSpace(unitRaw) ? null : unitRaw;
-
-                    ParseProperty(key, label, group, unit, propElem, parameters, propertiesByKey);
+                    visibleModes = matchedModes;
+                    isModeDependent = matchedModes.Length < operatingModes.Count ||
+                                      omDepSet.Contains(featureCode);
                 }
             }
+
+            var defaultProgrammed = ParseBoolAttribute(featureElem.Attribute("Programming")?.Value, defaultValue: true);
+            var lockProgramming = ParseBoolAttribute(featureElem.Attribute("LockProgramming")?.Value, defaultValue: false);
+            var deps = ParseDependencyList(featureElem.Attribute("Dep")?.Value);
+
+            parsedFeatures.Add((
+                featureElem,
+                featureCode,
+                group,
+                isModeDependent,
+                visibleModes,
+                defaultProgrammed,
+                lockProgramming,
+                deps));
         }
+
+        var orderedFeatures = parsedFeatures
+            .Where(f => !f.IsModeDependent)
+            .Concat(parsedFeatures.Where(f => f.IsModeDependent))
+            .ToList();
+
+        var groupMetadataList = new List<ParameterGroupMetadata>();
+        var groupMetadataByName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var feat in orderedFeatures)
+        {
+            var addedCount = 0;
+            foreach (var propElem in feat.Element.Elements("Property"))
+            {
+                var key = propElem.Attribute("Name")?.Value?.Trim();
+                if (string.IsNullOrWhiteSpace(key) || !seenKeys.Add(key))
+                {
+                    continue;
+                }
+
+                var label = propElem.Attribute("DName")?.Value?.Trim();
+                if (string.IsNullOrWhiteSpace(label))
+                {
+                    label = key;
+                }
+
+                var unitRaw = propElem.Attribute("Unit")?.Value?.Trim();
+                var unit = string.IsNullOrWhiteSpace(unitRaw) ? null : unitRaw;
+
+                ParseProperty(key, label, feat.GroupName, unit, propElem, parameters, propertiesByKey);
+                addedCount++;
+            }
+
+            if (addedCount == 0)
+            {
+                continue;
+            }
+
+            if (!groupMetadataByName.TryGetValue(feat.GroupName, out var existingIdx))
+            {
+                groupMetadataByName[feat.GroupName] = groupMetadataList.Count;
+                groupMetadataList.Add(new ParameterGroupMetadata(
+                    GroupName: feat.GroupName,
+                    FeatureCode: string.IsNullOrWhiteSpace(feat.FeatureCode) ? null : feat.FeatureCode,
+                    IsModeDependent: feat.IsModeDependent,
+                    VisibleForControllerValues: feat.VisibleModes,
+                    SupportsPartialProgramming: !string.IsNullOrWhiteSpace(feat.FeatureCode),
+                    DefaultProgrammed: feat.DefaultProgrammed,
+                    LockProgramming: feat.LockProgramming,
+                    DependentFeatureCodes: feat.Deps.Count > 0 ? feat.Deps : null));
+            }
+            else if (feat.VisibleModes is not null)
+            {
+                var existing = groupMetadataList[existingIdx];
+                var mergedModes = existing.VisibleForControllerValues is null
+                    ? null
+                    : existing.VisibleForControllerValues
+                        .Concat(feat.VisibleModes)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+                groupMetadataList[existingIdx] = existing with
+                {
+                    VisibleForControllerValues = mergedModes,
+                    IsModeDependent = existing.IsModeDependent && feat.IsModeDependent
+                };
+            }
+        }
+
+        // Device Info (including nominal rating constants) placed last so Output Current opens first.
+        AddReadOnlyParameter(parameters, propertiesByKey, seenKeys, "device_gtin", "GTIN", DeviceInfoGroupName, null, entry.Gtin);
+        AddReadOnlyParameter(parameters, propertiesByKey, seenKeys, "device_basic_code", "Basic Code", DeviceInfoGroupName, null, entry.BasicCode);
+        AddReadOnlyParameter(parameters, propertiesByKey, seenKeys, "device_fw_version", "Firmware Version", DeviceInfoGroupName, null, entry.FwVersion);
+        AddReadOnlyParameter(parameters, propertiesByKey, seenKeys, "device_hw_version", "Hardware Version", DeviceInfoGroupName, null, entry.HwVersion);
+        AddReadOnlyParameter(parameters, propertiesByKey, seenKeys, "device_interface_type", "Interface Type", DeviceInfoGroupName, null, entry.InterfaceTypeRaw);
+
+        if (TryGetFiniteDouble(constants, "MaxPower", out var maxPower) && maxPower > 0)
+        {
+            AddReadOnlyParameter(
+                parameters,
+                propertiesByKey,
+                seenKeys,
+                key: "rated_power_w",
+                label: "Rated Power",
+                group: DeviceInfoGroupName,
+                unit: "W",
+                value: maxPower.ToString("G", CultureInfo.InvariantCulture));
+        }
+
+        if (TryGetFiniteDouble(constants, "RatedMinNominalCurrent", out var ratedMinCur) && ratedMinCur >= 0)
+        {
+            AddReadOnlyParameter(
+                parameters,
+                propertiesByKey,
+                seenKeys,
+                key: "output_current_min_ma",
+                label: "Rated Min Current",
+                group: DeviceInfoGroupName,
+                unit: "mA",
+                value: ratedMinCur.ToString("G", CultureInfo.InvariantCulture));
+        }
+
+        if (TryGetFiniteDouble(constants, "RatedMaxNominalCurrent", out var ratedMaxCur) && ratedMaxCur > 0)
+        {
+            AddReadOnlyParameter(
+                parameters,
+                propertiesByKey,
+                seenKeys,
+                key: "output_current_max_ma",
+                label: "Rated Max Current",
+                group: DeviceInfoGroupName,
+                unit: "mA",
+                value: ratedMaxCur.ToString("G", CultureInfo.InvariantCulture));
+        }
+
+        groupMetadataList.Add(new ParameterGroupMetadata(
+            GroupName: DeviceInfoGroupName,
+            FeatureCode: null,
+            IsModeDependent: false,
+            VisibleForControllerValues: null,
+            SupportsPartialProgramming: false,
+            DefaultProgrammed: true,
+            LockProgramming: false,
+            DependentFeatureCodes: null));
 
         var modelName = string.IsNullOrWhiteSpace(entry.DeviceTypeName)
             ? entry.ModelId
             : entry.DeviceTypeName;
 
+        var hasOperatingModes = opModeLabels.Count > 0;
         var schema = new DriverSchema(
             BrandId: "t4tp",
             ModelId: entry.ModelId,
             ModelName: modelName,
             SupportedTransports: entry.SupportedTransports,
-            Parameters: parameters);
+            Parameters: parameters)
+        {
+            ModeControllerParameterKey = hasOperatingModes ? OperatingModeKey : null,
+            ModeControllerFeatureCode = hasOperatingModes ? OperatingModeFeatureCode : null,
+            ModeControllerSupportsPartialProgramming = hasOperatingModes,
+            ModeControllerDefaultProgrammed = omDefaultProgrammed,
+            ModeControllerLockProgramming = omLockProgramming,
+            ModeControllerDependentFeatureCodes = omDeps.Count > 0 ? omDeps : null,
+            GroupMetadata = groupMetadataList
+        };
 
         return new T4tpParsedFeaSchema(schema, propertiesByKey, operatingModes);
+    }
+
+    private static IReadOnlyList<string> ParseFeatureCodeList(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return Array.Empty<string>();
+        }
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var token in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var colonIdx = token.IndexOf(':');
+            var code = (colonIdx >= 0 ? token[..colonIdx] : token).Trim();
+            if (!string.IsNullOrWhiteSpace(code) && seen.Add(code))
+            {
+                result.Add(code);
+            }
+        }
+
+        return result;
+    }
+
+    private static IReadOnlyList<string> ParseDependencyList(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return Array.Empty<string>();
+        }
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var token in raw.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!string.IsNullOrWhiteSpace(token) && seen.Add(token))
+            {
+                result.Add(token);
+            }
+        }
+
+        return result;
+    }
+
+    private static bool ParseBoolAttribute(string? raw, bool defaultValue)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return defaultValue;
+        }
+
+        if (bool.TryParse(raw.Trim(), out var parsed))
+        {
+            return parsed;
+        }
+
+        return string.Equals(raw.Trim(), "1", StringComparison.Ordinal) ||
+               (defaultValue && !string.Equals(raw.Trim(), "0", StringComparison.Ordinal));
     }
 
     private static void ParseProperty(

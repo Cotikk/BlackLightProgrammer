@@ -23,6 +23,19 @@ public static partial class LocalizationService
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["Output"] = "Çıkış",
+            ["Output Current"] = "Çıkış Akımı",
+            ["Constant Lumen"] = "Sabit Lümen",
+            ["Constant Lumen Output"] = "Sabit Lümen Çıkışı",
+            ["End of Life"] = "Ömür Sonu",
+            ["Driver Guard"] = "Sürücü Koruması",
+            ["Adjustable DIM"] = "Ayarlanabilir Dim",
+            ["PWM DIM"] = "PWM Dim",
+            ["Tuning Factor"] = "Ayar Faktörü",
+            ["Lamp Operating Time"] = "Lamba Çalışma Süresi",
+            ["Emergency"] = "Acil Durum",
+            ["Corridor"] = "Koridor",
+            ["Configuration Lock"] = "Yapılandırma Kilidi",
+            ["OEM Write Protection"] = "OEM Yazma Koruması",
             ["Dimming"] = "Dimleme",
             ["Timer Dimming"] = "Zamanlayıcı Dimleme",
             ["Timer"] = "Zamanlayıcı",
@@ -89,7 +102,8 @@ public static partial class LocalizationService
             ["device_hw_version"] = "Donanım Sürümü (HW)",
             ["device_basic_code"] = "Temel Model Kodu",
             ["device_interface_type"] = "Arayüz Tipi",
-            ["operating_mode"] = "Çalışma Modu"
+            ["operating_mode"] = "Çalışma Modu",
+            ["opmode"] = "Çalışma Modu"
         };
 
     private static readonly IReadOnlyDictionary<string, string> TurkishExactLabelTranslations =

@@ -27,7 +27,10 @@ public sealed record DriverSnapshot(
     string ModelId,
     string? ReportedHardwareModelId,
     IReadOnlyDictionary<string, ParameterValue> Values,
-    bool IsFromLiveRead);
+    bool IsFromLiveRead)
+{
+    public IReadOnlyList<string>? SelectedProgrammingFeatures { get; init; }
+}
 
 public sealed record VendorFileData(
     string BrandId,

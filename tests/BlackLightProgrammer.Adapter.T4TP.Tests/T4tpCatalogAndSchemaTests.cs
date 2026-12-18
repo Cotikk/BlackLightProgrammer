@@ -94,4 +94,89 @@ public class T4tpCatalogAndSchemaTests
         var preflight = new WriteSafetyCoordinator().BuildPreflight(parsed.Schema, defaultSnapshot, liveReadBaseline: null);
         Assert.True(preflight.IsValid, string.Join("; ", preflight.ValidationIssues.Select(i => i.Message)));
     }
+
+    [Fact]
+    public void BuildSchema_Am52320_ComputesModeVisibilityRulesOrderAndPartialProgramming()
+    {
+        var paths = T4tpPayloadLocator.Resolve();
+        var entries = T4tpCatalogStore.LoadAll(paths.DatabasePath, paths.FeaDir);
+        var am52320 = entries.Single(e => string.Equals(e.ModelId, "AM52320", StringComparison.OrdinalIgnoreCase));
+
+        var parsed = T4tpFeaSchemaMapper.BuildSchema(am52320, Path.Combine(paths.FeaDir, am52320.FeaFileName));
+        var schema = parsed.Schema;
+
+        Assert.Equal("opmode", schema.ModeControllerParameterKey);
+        Assert.Equal("om", schema.ModeControllerFeatureCode);
+        Assert.True(schema.HasPinnedModeController);
+        Assert.True(schema.ModeControllerSupportsPartialProgramming);
+        Assert.True(schema.SupportsPartialProgramming);
+
+        // No blank "Output" tab; Output Current is first, Device Info (with rated_power_w) is last.
+        var nonControllerGroups = schema.Parameters
+            .Where(p => !string.Equals(p.Key, "opmode", StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.Group)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        Assert.DoesNotContain("Output", nonControllerGroups, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal("Output Current", nonControllerGroups.First());
+        Assert.Equal("Device Info", nonControllerGroups.Last());
+        Assert.Equal("Device Info", schema.Parameters.Single(p => p.Key == "rated_power_w").Group);
+
+        // Visible feature groups per Operating Mode match am52320.fea exactly, with mode-dependent tabs at the end.
+        static string[] VisibleFeatureGroups(DriverSchema s, string mode) =>
+            s.GroupMetadata!
+                .Where(g => g.SupportsPartialProgramming && s.IsGroupVisible(g.GroupName, mode))
+                .Select(g => g.GroupName)
+                .ToArray();
+
+        Assert.Equal(
+            ["Output Current", "Constant Lumen", "End of Life", "Driver Guard", "Adjustable DIM"],
+            VisibleFeatureGroups(schema, "Adjustable Dimming"));
+
+        Assert.Equal(
+            ["Output Current", "Constant Lumen", "End of Life", "Driver Guard", "PWM DIM"],
+            VisibleFeatureGroups(schema, "PWM Dimming"));
+
+        Assert.Equal(
+            ["Output Current", "Constant Lumen", "End of Life", "Driver Guard", "AstroDIM"],
+            VisibleFeatureGroups(schema, "AstroDIM(Timer)"));
+
+        Assert.Equal(
+            ["Output Current", "Constant Lumen", "End of Life", "Driver Guard", "AstroDIM", "Adjustable DIM"],
+            VisibleFeatureGroups(schema, "AstroDIM(Timer)+Override"));
+
+        // WriteSafetyCoordinator ignores inactive-mode and excluded partial-programming parameters.
+        var values = schema.Parameters.ToDictionary(p => p.Key, p => p.DefaultValue, StringComparer.OrdinalIgnoreCase);
+        values["opmode"] = ParameterValue.FromEnum("Adjustable Dimming");
+        values["ast.l1"] = ParameterValue.FromNumber(9999); // Out-of-range in hidden AstroDIM tab.
+        values["clm.t1"] = ParameterValue.FromNumber(9999); // Out-of-range in unchecked Constant Lumen tab.
+
+        var partialSnapshot = new DriverSnapshot(
+            BrandId: "t4tp",
+            ModelId: schema.ModelId,
+            ReportedHardwareModelId: schema.ModelId,
+            Values: values,
+            IsFromLiveRead: false)
+        {
+            SelectedProgrammingFeatures = ["cur"]
+        };
+
+        var coordinator = new WriteSafetyCoordinator();
+        var partialPreflight = coordinator.BuildPreflight(schema, partialSnapshot, liveReadBaseline: null);
+        Assert.True(partialPreflight.IsValid, string.Join("; ", partialPreflight.ValidationIssues.Select(i => i.Message)));
+
+        // Empty selection is rejected cleanly.
+        var emptySelectionSnapshot = partialSnapshot with { SelectedProgrammingFeatures = Array.Empty<string>() };
+        var emptyPreflight = coordinator.BuildPreflight(schema, emptySelectionSnapshot, liveReadBaseline: null);
+        Assert.False(emptyPreflight.IsValid);
+        Assert.Contains(emptyPreflight.ValidationIssues, i => i.Key == "programming_selection");
+
+        // CompareReadback ignores hidden/unchecked categories too.
+        var readbackValues = schema.Parameters.ToDictionary(p => p.Key, p => p.DefaultValue, StringComparer.OrdinalIgnoreCase);
+        readbackValues["opmode"] = ParameterValue.FromEnum("PWM Dimming");
+        readbackValues["clm.t1"] = ParameterValue.FromNumber(12);
+        var readback = new DriverSnapshot("t4tp", schema.ModelId, schema.ModelId, readbackValues, IsFromLiveRead: true);
+        var cmp = coordinator.CompareReadback(schema, partialSnapshot, readback);
+        Assert.Empty(cmp.Mismatches);
+    }
 }

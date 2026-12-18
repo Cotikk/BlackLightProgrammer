@@ -56,8 +56,21 @@ public sealed class WriteSafetyCoordinator
         var hasModelMismatch = !string.IsNullOrWhiteSpace(reportedModelId) &&
             !string.Equals(reportedModelId.Trim(), schema.ModelId.Trim(), StringComparison.OrdinalIgnoreCase);
 
+        if (schema.SupportsPartialProgramming &&
+            proposed.SelectedProgrammingFeatures is { Count: 0 })
+        {
+            validationIssues.Add(new ValidationIssue(
+                "programming_selection",
+                "Select at least one feature category to program."));
+        }
+
         foreach (var descriptor in schema.Parameters)
         {
+            if (!schema.IsParameterActive(descriptor, proposed.Values, proposed.SelectedProgrammingFeatures))
+            {
+                continue;
+            }
+
             if (!proposed.Values.TryGetValue(descriptor.Key, out var proposedValue))
             {
                 continue;
@@ -353,6 +366,11 @@ public sealed class WriteSafetyCoordinator
         foreach (var descriptor in schema.Parameters)
         {
             if (descriptor.ReadOnly || descriptor.Kind == ParameterKind.ReadOnly)
+            {
+                continue;
+            }
+
+            if (!schema.IsParameterActive(descriptor, proposed.Values, proposed.SelectedProgrammingFeatures))
             {
                 continue;
             }

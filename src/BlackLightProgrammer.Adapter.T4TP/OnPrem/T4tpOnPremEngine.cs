@@ -21,7 +21,8 @@ public sealed record T4tpImportedProject(
     string XmlRef,
     string? SelectedOperatingModeName,
     string? SelectedOperatingModeDisplayName,
-    IReadOnlyDictionary<string, string> RawProperties);
+    IReadOnlyDictionary<string, string> RawProperties,
+    IReadOnlyList<string>? SelectedProgrammingFeatures = null);
 
 public sealed class T4tpOnPremEngine : IAsyncDisposable
 {
@@ -43,6 +44,7 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
 
     private WindowsJobObject? _jobObject;
     private CachedProjectSlot? _cachedProject;
+    private bool _cachedProjectHasCustomSelection;
     private CachedOsrtupPayload? _lastBuiltOsrtup;
     private string? _t4tBaseUrl;
     private bool _started;
@@ -147,6 +149,7 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
             projectId = await UploadImportProjectAsync(filePath, "blp-import", ct).ConfigureAwait(false);
             var (driverId, basicCode, gtin, xmlRef) = await GetPrimaryDriverAsync(projectId.Value, ct).ConfigureAwait(false);
             var (opModeName, opModeDisplayName) = await GetSelectedOperatingModeAsync(projectId.Value, driverId, ct).ConfigureAwait(false);
+            var selectedFeatures = await GetProgrammingSelectionAsync(projectId.Value, driverId, ct).ConfigureAwait(false);
             var rawProps = await GetPropertiesMapAsync(projectId.Value, driverId, ct).ConfigureAwait(false);
 
             return new T4tpImportedProject(
@@ -156,7 +159,8 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
                 XmlRef: xmlRef,
                 SelectedOperatingModeName: opModeName,
                 SelectedOperatingModeDisplayName: opModeDisplayName,
-                RawProperties: rawProps);
+                RawProperties: rawProps,
+                SelectedProgrammingFeatures: selectedFeatures);
         }
         finally
         {
@@ -172,6 +176,7 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
         T4tpParsedFeaSchema parsedSchema,
         IReadOnlyDictionary<string, ParameterValue> values,
         string? existingOsrtupPath = null,
+        IReadOnlyList<string>? selectedProgrammingFeatures = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -187,7 +192,14 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
             {
                 projectId = await UploadImportProjectAsync(existingOsrtupPath, "blp-edit", ct).ConfigureAwait(false);
                 var (driverId, _, _, _) = await GetPrimaryDriverAsync(projectId.Value, ct).ConfigureAwait(false);
-                return await PatchAndGenerateProductionFileAsync(projectId.Value, driverId, parsedSchema, values, ct)
+                return await PatchAndGenerateProductionFileAsync(
+                        projectId.Value,
+                        driverId,
+                        parsedSchema,
+                        values,
+                        selectedProgrammingFeatures,
+                        forceApplyProgrammingSelection: true,
+                        ct)
                     .ConfigureAwait(false);
             }
             finally
@@ -199,7 +211,7 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
             }
         }
 
-        var cacheKey = BuildProductionCacheKey(entry, values);
+        var cacheKey = BuildProductionCacheKey(entry, values, selectedProgrammingFeatures);
         await _projectGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -221,8 +233,11 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
                             reusedSlot.DriverId,
                             parsedSchema,
                             values,
+                            selectedProgrammingFeatures,
+                            forceApplyProgrammingSelection: _cachedProjectHasCustomSelection,
                             ct)
                         .ConfigureAwait(false);
+                    _cachedProjectHasCustomSelection = selectedProgrammingFeatures is not null;
                     _lastBuiltOsrtup = new CachedOsrtupPayload(cacheKey, reusedBytes.ToArray());
                     return reusedBytes;
                 }
@@ -231,12 +246,14 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
                     !ex.Message.Contains("validation failed", StringComparison.OrdinalIgnoreCase))
                 {
                     _cachedProject = null;
+                    _cachedProjectHasCustomSelection = false;
                     await DeleteProjectBestEffortAsync(reusedSlot.ProjectId).ConfigureAwait(false);
                 }
             }
             else if (_cachedProject is { } staleSlot)
             {
                 _cachedProject = null;
+                _cachedProjectHasCustomSelection = false;
                 await DeleteProjectBestEffortAsync(staleSlot.ProjectId).ConfigureAwait(false);
             }
 
@@ -254,14 +271,18 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
 
             var slot = new CachedProjectSlot(entry.ModelId, entry.XmlRef, newProjectId, newDriverId);
             _cachedProject = slot;
+            _cachedProjectHasCustomSelection = false;
 
             var fileBytes = await PatchAndGenerateProductionFileAsync(
                     slot.ProjectId,
                     slot.DriverId,
                     parsedSchema,
                     values,
+                    selectedProgrammingFeatures,
+                    forceApplyProgrammingSelection: false,
                     ct)
                 .ConfigureAwait(false);
+            _cachedProjectHasCustomSelection = selectedProgrammingFeatures is not null;
             _lastBuiltOsrtup = new CachedOsrtupPayload(cacheKey, fileBytes.ToArray());
             return fileBytes;
         }
@@ -276,6 +297,8 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
         long driverId,
         T4tpParsedFeaSchema parsedSchema,
         IReadOnlyDictionary<string, ParameterValue> values,
+        IReadOnlyList<string>? selectedProgrammingFeatures,
+        bool forceApplyProgrammingSelection,
         CancellationToken ct)
     {
         if (values.TryGetValue(T4tpFeaSchemaMapper.OperatingModeKey, out var requestedModeValue) &&
@@ -283,6 +306,25 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
         {
             await ApplyOperatingModeIfNeededAsync(projectId, driverId, requestedModeValue.StringValue, ct)
                 .ConfigureAwait(false);
+        }
+
+        if (selectedProgrammingFeatures is not null)
+        {
+            var normalizedFeatures = NormalizeFeatureSelection(selectedProgrammingFeatures);
+            if (normalizedFeatures.Count > 0)
+            {
+                await SetProgrammingSelectionAsync(projectId, driverId, normalizedFeatures, ct)
+                    .ConfigureAwait(false);
+            }
+        }
+        else if (forceApplyProgrammingSelection)
+        {
+            var allActiveFeatures = CollectAllActiveFeatureCodes(parsedSchema.Schema, values);
+            if (allActiveFeatures.Count > 0)
+            {
+                await SetProgrammingSelectionAsync(projectId, driverId, allActiveFeatures, ct)
+                    .ConfigureAwait(false);
+            }
         }
 
         var currentRawProps = await GetPropertiesMapAsync(projectId, driverId, ct).ConfigureAwait(false);
@@ -299,6 +341,11 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
             }
 
             if (!descriptorsByKey.TryGetValue(key, out var descriptor) || descriptor.ReadOnly)
+            {
+                continue;
+            }
+
+            if (!parsedSchema.Schema.IsParameterActive(descriptor, values, selectedProgrammingFeatures))
             {
                 continue;
             }
@@ -343,12 +390,72 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
         return fileBytes;
     }
 
+    private static IReadOnlyList<string> NormalizeFeatureSelection(IReadOnlyList<string> raw) =>
+        raw
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    private static IReadOnlyList<string> CollectAllActiveFeatureCodes(
+        DriverSchema schema,
+        IReadOnlyDictionary<string, ParameterValue> values)
+    {
+        var controllerValue = schema.ResolveControllerValue(values);
+        var codes = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (schema.ModeControllerSupportsPartialProgramming &&
+            !string.IsNullOrWhiteSpace(schema.ModeControllerFeatureCode) &&
+            seen.Add(schema.ModeControllerFeatureCode))
+        {
+            codes.Add(schema.ModeControllerFeatureCode);
+        }
+
+        if (schema.GroupMetadata is not null)
+        {
+            foreach (var group in schema.GroupMetadata)
+            {
+                if (!group.SupportsPartialProgramming ||
+                    string.IsNullOrWhiteSpace(group.FeatureCode) ||
+                    !schema.IsGroupVisible(group.GroupName, controllerValue))
+                {
+                    continue;
+                }
+
+                if (group.LockProgramming && !group.DefaultProgrammed)
+                {
+                    continue;
+                }
+
+                if (seen.Add(group.FeatureCode))
+                {
+                    codes.Add(group.FeatureCode);
+                }
+            }
+        }
+
+        return codes;
+    }
+
     private static string BuildProductionCacheKey(
         T4tpCatalogEntry entry,
-        IReadOnlyDictionary<string, ParameterValue> values)
+        IReadOnlyDictionary<string, ParameterValue> values,
+        IReadOnlyList<string>? selectedProgrammingFeatures)
     {
         var sb = new StringBuilder();
         sb.Append(entry.ModelId).Append('|').Append(entry.XmlRef);
+        sb.Append("|sel=");
+        if (selectedProgrammingFeatures is null)
+        {
+            sb.Append('*');
+        }
+        else
+        {
+            sb.Append(string.Join(",", NormalizeFeatureSelection(selectedProgrammingFeatures)
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)));
+        }
+
         foreach (var kvp in values.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
         {
             sb.Append(';').Append(kvp.Key).Append('=').Append((int)kvp.Value.Kind).Append(':').Append(kvp.Value.ToDisplayString());
@@ -366,6 +473,7 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
 
         _disposed = true;
         _cachedProject = null;
+        _cachedProjectHasCustomSelection = false;
         _lastBuiltOsrtup = null;
         await StopChildrenAsync().ConfigureAwait(false);
         _http.Dispose();
@@ -638,6 +746,76 @@ public sealed class T4tpOnPremEngine : IAsyncDisposable
 
             await EnsureValidationSucceededAsync(putResp, "SetOperatingMode", ct).ConfigureAwait(false);
         }
+    }
+
+    private async Task<IReadOnlyList<string>?> GetProgrammingSelectionAsync(
+        long projectId,
+        long driverId,
+        CancellationToken ct)
+    {
+        var url = $"{_t4tBaseUrl}/t4t/api/v1/drivers/{driverId}/programmingselection?projectId={projectId}";
+        using var response = await _http.GetAsync(url, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        var body = (await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false)).Trim();
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return null;
+        }
+
+        string? csv = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == JsonValueKind.String)
+            {
+                csv = doc.RootElement.GetString();
+            }
+            else if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                csv = GetOptionalString(doc.RootElement, "programmingSelections")
+                    ?? GetOptionalString(doc.RootElement, "features")
+                    ?? GetOptionalString(doc.RootElement, "value");
+            }
+        }
+        catch (JsonException)
+        {
+            csv = body.Trim('"');
+        }
+
+        if (string.IsNullOrWhiteSpace(csv))
+        {
+            return null;
+        }
+
+        var items = csv
+            .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        return items.Length > 0 ? items : null;
+    }
+
+    private async Task SetProgrammingSelectionAsync(
+        long projectId,
+        long driverId,
+        IReadOnlyList<string> features,
+        CancellationToken ct)
+    {
+        var csv = string.Join(",", features);
+        var url = $"{_t4tBaseUrl}/t4t/api/v1/drivers/{driverId}/programmingselection?projectId={projectId}&features={Uri.EscapeDataString(csv)}";
+        using var putResp = await _http.PutAsync(url, content: null, ct).ConfigureAwait(false);
+        if (putResp.StatusCode == HttpStatusCode.MethodNotAllowed)
+        {
+            using var postResp = await _http.PostAsync(url, content: null, ct).ConfigureAwait(false);
+            await EnsureValidationSucceededAsync(postResp, "SetProgrammingSelection", ct).ConfigureAwait(false);
+            return;
+        }
+
+        await EnsureValidationSucceededAsync(putResp, "SetProgrammingSelection", ct).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyDictionary<string, string>> GetPropertiesMapAsync(

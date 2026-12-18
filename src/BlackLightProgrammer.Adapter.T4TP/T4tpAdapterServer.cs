@@ -318,7 +318,8 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             parsedSchema,
             snapshot.Values,
             existingOsrtupPath: existingPath,
-            ct).ConfigureAwait(false);
+            selectedProgrammingFeatures: snapshot.SelectedProgrammingFeatures,
+            ct: ct).ConfigureAwait(false);
 
         var dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrWhiteSpace(dir))
@@ -475,7 +476,8 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             parsedSchema,
             snapshot.Values,
             existingOsrtupPath: existingPath,
-            ct).ConfigureAwait(false);
+            selectedProgrammingFeatures: snapshot.SelectedProgrammingFeatures,
+            ct: ct).ConfigureAwait(false);
 
         var tempPath = Path.Combine(Path.GetTempPath(), $"blp-t4tp-wr-{Guid.NewGuid():N}.osrtup");
         try
@@ -641,7 +643,12 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             ModelId: entry.ModelId,
             ReportedHardwareModelId: entry.ModelId,
             Values: values,
-            IsFromLiveRead: isFromLiveRead);
+            IsFromLiveRead: isFromLiveRead)
+        {
+            SelectedProgrammingFeatures = !isFromLiveRead && imported.SelectedProgrammingFeatures is { Count: > 0 }
+                ? imported.SelectedProgrammingFeatures
+                : null
+        };
     }
 
     private async Task<(T4tpCatalogEntry Entry, T4tpParsedFeaSchema Schema)> ResolveEntryFromImportedProjectAsync(

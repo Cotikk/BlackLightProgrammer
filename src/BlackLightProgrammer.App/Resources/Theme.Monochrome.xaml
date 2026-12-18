@@ -427,6 +427,44 @@
         </Setter>
     </Style>
 
+    <!-- Parameter Feature Wrapping TabControl (fixed row order, wraps cleanly on 10+ DALI tabs) -->
+    <Style x:Key="WrappingFeatureTabControlStyle" TargetType="TabControl">
+        <Setter Property="Background" Value="{StaticResource Brush_Canvas}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="12,8,12,10" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabControl">
+                    <Grid KeyboardNavigation.TabNavigation="Local">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0"
+                                Background="{StaticResource Brush_Surface}"
+                                BorderBrush="{StaticResource Brush_Border}"
+                                BorderThickness="0,0,0,1"
+                                Padding="12,2,12,0">
+                            <WrapPanel x:Name="HeaderPanel"
+                                       Orientation="Horizontal"
+                                       IsItemsHost="True"
+                                       KeyboardNavigation.TabIndex="1" />
+                        </Border>
+                        <Border Grid.Row="1"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter x:Name="PART_SelectedContentHost"
+                                              ContentSource="SelectedContent"
+                                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Parameter Feature Underline Tabs -->
     <Style x:Key="UnderlineTabItemStyle" TargetType="TabItem">
         <Setter Property="Background" Value="Transparent" />

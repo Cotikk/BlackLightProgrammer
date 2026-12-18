@@ -285,6 +285,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -505,8 +506,104 @@
                 </DockPanel>
             </Border>
 
+            <!-- Pinned Operating Mode & Partial Programming Bar (T4TP / mode-driven schemas) -->
+            <Border Grid.Row="2"
+                    Visibility="{Binding ParameterEditor.HasPinnedModeController, Converter={StaticResource BoolToVis}}"
+                    Background="#F8FAFC"
+                    BorderBrush="{DynamicResource Brush_Border}"
+                    BorderThickness="0,0,0,1"
+                    Padding="16,8">
+                <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Left"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <CheckBox IsChecked="{Binding ParameterEditor.IsModeControllerProgrammed, Mode=TwoWay}"
+                                  IsEnabled="{Binding ParameterEditor.CanToggleModeControllerProgramming}"
+                                  Visibility="{Binding ParameterEditor.ModeControllerSupportsPartialProgramming, Converter={StaticResource BoolToVis}}"
+                                  ToolTip="{Binding ParameterEditor.ModeControllerCheckToolTip}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding ParameterEditor.ModeControllerParameter.Label}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush_TextPrimary}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,10,0" />
+                        <ComboBox ItemsSource="{Binding ParameterEditor.ModeControllerParameter.EnumOptions}"
+                                  SelectedItem="{Binding ParameterEditor.ModeControllerParameter.SelectedEnumOption}"
+                                  IsEnabled="{Binding ParameterEditor.IsModeControllerInteractive}"
+                                  MinWidth="210"
+                                  Padding="8,4"
+                                  FontSize="12"
+                                  VerticalAlignment="Center" />
+                        <Border Visibility="{Binding ParameterEditor.IsModeControllerExcluded, Converter={StaticResource BoolToVis}}"
+                                Background="#FFFBEB"
+                                BorderBrush="#F59E0B"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="7,2"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{DynamicResource Str_PartialModeSkippedBadge}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#92400E" />
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding ParameterEditor.SupportsPartialProgramming, Converter={StaticResource BoolToVis}}">
+                        <Border CornerRadius="4"
+                                BorderThickness="1"
+                                Padding="8,3"
+                                Margin="0,0,8,0"
+                                VerticalAlignment="Center">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource Brush_Surface}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush_Border}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ParameterEditor.IsPartialProgrammingActive}" Value="True">
+                                            <Setter Property="Background" Value="#FFFBEB" />
+                                            <Setter Property="BorderBrush" Value="#F59E0B" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding ParameterEditor.PartialProgrammingBadgeText}"
+                                       FontSize="11.5"
+                                       FontWeight="Medium">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush_TextSecondary}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ParameterEditor.IsPartialProgrammingActive}" Value="True">
+                                                <Setter Property="Foreground" Value="#92400E" />
+                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Border>
+                        <Button Content="{DynamicResource Str_PartialSelectAll}"
+                                Command="{Binding ParameterEditor.SelectAllProgrammingFeaturesCommand}"
+                                Padding="8,3"
+                                FontSize="11.5"
+                                Margin="0,0,6,0" />
+                        <Button Content="{DynamicResource Str_PartialOnlyCurrent}"
+                                Command="{Binding ParameterEditor.SelectOnlyOutputCurrentCommand}"
+                                Visibility="{Binding ParameterEditor.HasOutputCurrentShortcut, Converter={StaticResource BoolToVis}}"
+                                Padding="8,3"
+                                FontSize="11.5" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
             <!-- Empty state -->
-            <TextBlock Grid.Row="2"
+            <TextBlock Grid.Row="3"
                        Text="{DynamicResource Str_NoModelSelected}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"
@@ -515,24 +612,83 @@
                        Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource InvBoolToVis}}" />
 
             <!-- Dynamic Group Tabs -->
-            <TabControl Grid.Row="2"
+            <TabControl Grid.Row="3"
                         ItemsSource="{Binding ParameterEditor.Groups}"
                         SelectedItem="{Binding ParameterEditor.SelectedGroup}"
                         Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}"
-                        ItemContainerStyle="{DynamicResource UnderlineTabItemStyle}"
-                        Background="{DynamicResource Brush_Canvas}"
-                        BorderThickness="0"
-                        Padding="12,8,12,10">
+                        Style="{DynamicResource WrappingFeatureTabControlStyle}"
+                        ItemContainerStyle="{DynamicResource UnderlineTabItemStyle}">
                 <TabControl.ItemTemplate>
                     <DataTemplate>
-                        <TextBlock Text="{Binding DisplayName}" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <CheckBox IsChecked="{Binding IsProgrammed, Mode=TwoWay}"
+                                      IsEnabled="{Binding CanToggleProgramming}"
+                                      Visibility="{Binding SupportsPartialProgramming, Converter={StaticResource BoolToVis}}"
+                                      ToolTip="{Binding ProgrammingCheckToolTip}"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsExcludedFromProgramming}" Value="True">
+                                                <Setter Property="Opacity" Value="0.55" />
+                                                <Setter Property="TextDecorations" Value="Strikethrough" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
                     </DataTemplate>
                 </TabControl.ItemTemplate>
                 <TabControl.ContentTemplate>
                     <DataTemplate>
                         <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Partial Programming Exclusion Banner -->
+                            <Border Grid.Row="0"
+                                    Visibility="{Binding IsExcludedFromProgramming, Converter={StaticResource BoolToVis}}"
+                                    Background="#FFFBEB"
+                                    BorderBrush="#FCD34D"
+                                    BorderThickness="1"
+                                    CornerRadius="5"
+                                    Padding="10,7"
+                                    Margin="0,4,0,8">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right"
+                                            Content="{DynamicResource Str_PartialIncludeButton}"
+                                            Command="{Binding IncludeInProgrammingCommand}"
+                                            Padding="10,3"
+                                            FontSize="11.5"
+                                            Margin="12,0,0,0"
+                                            VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource Str_PartialCategoryExcludedNotice}"
+                                               Foreground="#92400E"
+                                               FontSize="12"
+                                               FontWeight="Medium"
+                                               TextWrapping="Wrap"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Border>
+
                             <!-- 58% / 42% Split Layout for Tabs with Charts -->
-                            <Grid Visibility="{Binding HasSideChart, Converter={StaticResource BoolToVis}}">
+                            <Grid Grid.Row="1"
+                                  Visibility="{Binding HasSideChart, Converter={StaticResource BoolToVis}}"
+                                  IsEnabled="{Binding IsExcludedFromProgramming, Converter={StaticResource InvBool}}">
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsExcludedFromProgramming}" Value="True">
+                                                <Setter Property="Opacity" Value="0.52" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="58*" MinWidth="460" />
                                     <ColumnDefinition Width="10" />
@@ -602,10 +758,21 @@
                             </Grid>
 
                             <!-- Full-Width Single-Column Layout for Chartless Tabs -->
-                            <ScrollViewer Visibility="{Binding HasSideChart, Converter={StaticResource InvBoolToVis}}"
+                            <ScrollViewer Grid.Row="1"
+                                          Visibility="{Binding HasSideChart, Converter={StaticResource InvBoolToVis}}"
+                                          IsEnabled="{Binding IsExcludedFromProgramming, Converter={StaticResource InvBool}}"
                                           VerticalScrollBarVisibility="Auto"
                                           HorizontalScrollBarVisibility="Disabled"
                                           Padding="0,8,4,0">
+                                <ScrollViewer.Style>
+                                    <Style TargetType="ScrollViewer">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsExcludedFromProgramming}" Value="True">
+                                                <Setter Property="Opacity" Value="0.52" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ScrollViewer.Style>
                                 <ItemsControl ItemsSource="{Binding VisibleParameters}"
                                               ItemTemplateSelector="{StaticResource ParamTemplateSelector}" />
                             </ScrollViewer>
@@ -615,7 +782,7 @@
             </TabControl>
 
             <!-- Action Bar -->
-            <Border Grid.Row="3"
+            <Border Grid.Row="4"
                     Background="{DynamicResource Brush_Surface}"
                     BorderBrush="{DynamicResource Brush_Border}"
                     BorderThickness="0,1,0,0"

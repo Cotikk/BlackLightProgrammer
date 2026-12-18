@@ -726,10 +726,25 @@ public sealed partial class ParameterGroupViewModel : ObservableObject
     };
 
     private readonly Dictionary<string, ParameterItemViewModel> _itemsByKey;
+    private readonly Action<ParameterGroupViewModel>? _onProgrammingSelectionChanged;
+    private bool _suppressProgrammingCallback;
 
-    public ParameterGroupViewModel(string groupName, IReadOnlyList<ParameterItemViewModel> parameters)
+    [ObservableProperty]
+    private bool _isProgrammed = true;
+
+    public ParameterGroupViewModel(
+        string groupName,
+        IReadOnlyList<ParameterItemViewModel> parameters,
+        ParameterGroupMetadata? metadata = null,
+        Action<ParameterGroupViewModel>? onProgrammingSelectionChanged = null)
     {
         GroupName = groupName;
+        Metadata = metadata;
+        _onProgrammingSelectionChanged = onProgrammingSelectionChanged;
+        _isProgrammed = metadata?.SupportsPartialProgramming == true
+            ? metadata.DefaultProgrammed
+            : true;
+
         Parameters = new ObservableCollection<ParameterItemViewModel>(parameters);
         _itemsByKey = new Dictionary<string, ParameterItemViewModel>(parameters.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var item in parameters)
@@ -753,11 +768,71 @@ public sealed partial class ParameterGroupViewModel : ObservableObject
 
     public string GroupName { get; }
 
+    public ParameterGroupMetadata? Metadata { get; }
+
+    public string? FeatureCode => Metadata?.FeatureCode;
+
+    public bool IsModeDependent => Metadata?.IsModeDependent ?? false;
+
+    public bool SupportsPartialProgramming =>
+        Metadata?.SupportsPartialProgramming == true &&
+        !string.IsNullOrWhiteSpace(Metadata.FeatureCode);
+
+    public bool IsProgrammingLocked => Metadata?.LockProgramming ?? false;
+
+    public bool CanToggleProgramming => SupportsPartialProgramming && !IsProgrammingLocked;
+
+    public bool IsExcludedFromProgramming => SupportsPartialProgramming && !IsProgrammed;
+
+    public string ProgrammingCheckToolTip => IsProgrammingLocked
+        ? AppStrings.Get("Str_PartialLockedTooltip")
+        : AppStrings.Get("Str_PartialCategoryTooltip");
+
     public string DisplayName => LocalizationService.TranslateGroupName(GroupName);
+
+    partial void OnIsProgrammedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsExcludedFromProgramming));
+        IncludeInProgrammingCommand.NotifyCanExecuteChanged();
+        if (!_suppressProgrammingCallback)
+        {
+            _onProgrammingSelectionChanged?.Invoke(this);
+        }
+    }
+
+    public void SetProgrammedSilently(bool value)
+    {
+        if (IsProgrammed == value)
+        {
+            return;
+        }
+
+        _suppressProgrammingCallback = true;
+        try
+        {
+            IsProgrammed = value;
+        }
+        finally
+        {
+            _suppressProgrammingCallback = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanIncludeInProgramming))]
+    private void IncludeInProgramming()
+    {
+        if (CanToggleProgramming)
+        {
+            IsProgrammed = true;
+        }
+    }
+
+    private bool CanIncludeInProgramming => CanToggleProgramming && !IsProgrammed;
 
     public void RefreshLocalization()
     {
         OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(ProgrammingCheckToolTip));
         OutputOperatingWindow?.RefreshLocalization();
         foreach (var item in Parameters)
         {
@@ -965,9 +1040,11 @@ public sealed partial class ParameterGroupViewModel : ObservableObject
 
 public sealed partial class ParameterEditorViewModel : ObservableObject
 {
+    private readonly List<ParameterGroupViewModel> _allGroups = new();
     private string? _baselineResourceKey;
     private string? _baselineResourceArg;
     private string? _customBaselineText;
+    private bool _suppressProgrammingSync;
 
     [ObservableProperty]
     private DriverSchema? _schema;
@@ -979,6 +1056,12 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
     private ParameterGroupViewModel? _selectedGroup;
 
     [ObservableProperty]
+    private ParameterItemViewModel? _modeControllerParameter;
+
+    [ObservableProperty]
+    private bool _isModeControllerProgrammed = true;
+
+    [ObservableProperty]
     private string _baselineBannerText = string.Empty;
 
     [ObservableProperty]
@@ -986,9 +1069,60 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
 
     public ObservableCollection<ParameterGroupViewModel> Groups { get; } = new();
 
-    public IEnumerable<ParameterItemViewModel> Parameters => EnumerateItems();
+    public IEnumerable<ParameterItemViewModel> Parameters => EnumerateAllItems();
 
     public bool HasSchema => Schema is not null;
+
+    public bool HasPinnedModeController => ModeControllerParameter is not null;
+
+    public bool ModeControllerSupportsPartialProgramming =>
+        HasPinnedModeController && (Schema?.ModeControllerSupportsPartialProgramming ?? false);
+
+    public bool IsModeControllerProgrammingLocked =>
+        Schema?.ModeControllerLockProgramming ?? false;
+
+    public bool CanToggleModeControllerProgramming =>
+        ModeControllerSupportsPartialProgramming && !IsModeControllerProgrammingLocked;
+
+    public bool IsModeControllerExcluded =>
+        ModeControllerSupportsPartialProgramming && !IsModeControllerProgrammed;
+
+    public bool IsModeControllerInteractive =>
+        ModeControllerParameter is not null &&
+        ModeControllerParameter.IsEditable &&
+        !IsModeControllerExcluded;
+
+    public bool SupportsPartialProgramming =>
+        Schema?.SupportsPartialProgramming ?? false;
+
+    public int TotalProgrammableCount =>
+        (ModeControllerSupportsPartialProgramming ? 1 : 0) +
+        Groups.Count(g => g.SupportsPartialProgramming);
+
+    public int SelectedProgrammableCount =>
+        (ModeControllerSupportsPartialProgramming && IsModeControllerProgrammed ? 1 : 0) +
+        Groups.Count(g => g.SupportsPartialProgramming && g.IsProgrammed);
+
+    public bool IsPartialProgrammingActive =>
+        SupportsPartialProgramming &&
+        TotalProgrammableCount > 0 &&
+        SelectedProgrammableCount < TotalProgrammableCount;
+
+    public string PartialProgrammingBadgeText =>
+        !SupportsPartialProgramming || TotalProgrammableCount == 0
+            ? string.Empty
+            : IsPartialProgrammingActive
+                ? AppStrings.Format("Str_PartialSubsetFormat", SelectedProgrammableCount, TotalProgrammableCount)
+                : AppStrings.Format("Str_PartialAllFormat", SelectedProgrammableCount, TotalProgrammableCount);
+
+    public string ModeControllerCheckToolTip => IsModeControllerProgrammingLocked
+        ? AppStrings.Get("Str_PartialLockedTooltip")
+        : AppStrings.Get("Str_PartialModeTooltip");
+
+    public bool HasOutputCurrentShortcut =>
+        SupportsPartialProgramming &&
+        Groups.Any(g => g.SupportsPartialProgramming &&
+                        string.Equals(g.FeatureCode, "cur", StringComparison.OrdinalIgnoreCase));
 
     public bool HasModifications => ModifiedCount > 0;
 
@@ -1017,7 +1151,7 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             details.Add((AppStrings.Get("Str_ModelDetailsHardwareId"), LiveReadBaseline.ReportedHardwareModelId));
         }
 
-        foreach (var item in EnumerateItems().Where(i => i.IsReadOnly))
+        foreach (var item in EnumerateAllItems().Where(i => i.IsReadOnly))
         {
             var valText = string.IsNullOrWhiteSpace(item.TextValue) ? item.NumberText : item.TextValue;
             if (!string.IsNullOrWhiteSpace(valText))
@@ -1034,6 +1168,37 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(HasSchema));
         OnPropertyChanged(nameof(ModelSummaryText));
         OnPropertyChanged(nameof(HasModelSummary));
+        NotifyPartialProgrammingStateChanged();
+    }
+
+    partial void OnModeControllerParameterChanged(ParameterItemViewModel? oldValue, ParameterItemViewModel? newValue)
+    {
+        if (oldValue is not null)
+        {
+            oldValue.PropertyChanged -= OnModeControllerPropertyChanged;
+        }
+
+        if (newValue is not null)
+        {
+            newValue.PropertyChanged += OnModeControllerPropertyChanged;
+        }
+
+        OnPropertyChanged(nameof(HasPinnedModeController));
+        OnPropertyChanged(nameof(IsModeControllerInteractive));
+        NotifyPartialProgrammingStateChanged();
+    }
+
+    partial void OnIsModeControllerProgrammedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsModeControllerExcluded));
+        OnPropertyChanged(nameof(IsModeControllerInteractive));
+        if (!_suppressProgrammingSync && Schema is not null)
+        {
+            SyncDependenciesForModeController(value);
+        }
+
+        NotifyPartialProgrammingStateChanged();
+        RecalculateModifiedCount();
     }
 
     partial void OnModifiedCountChanged(int value)
@@ -1052,12 +1217,23 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         LiveReadBaseline = null;
         SetBaselineResource("Str_BaselineDefaults");
         Groups.Clear();
+        _allGroups.Clear();
+        ModeControllerParameter = null;
 
+        var modeControllerKey = schema.HasPinnedModeController ? schema.ModeControllerParameterKey : null;
         var orderedGroups = new List<string>();
         var groupedItems = new Dictionary<string, List<ParameterItemViewModel>>(StringComparer.Ordinal);
 
         foreach (var descriptor in schema.Parameters)
         {
+            var item = new ParameterItemViewModel(descriptor, RecalculateModifiedCount);
+            if (!string.IsNullOrWhiteSpace(modeControllerKey) &&
+                string.Equals(descriptor.Key, modeControllerKey, StringComparison.OrdinalIgnoreCase))
+            {
+                ModeControllerParameter = item;
+                continue;
+            }
+
             var groupName = string.IsNullOrWhiteSpace(descriptor.Group)
                 ? "General"
                 : descriptor.Group;
@@ -1069,25 +1245,41 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
                 orderedGroups.Add(groupName);
             }
 
-            list.Add(new ParameterItemViewModel(descriptor, RecalculateModifiedCount));
+            list.Add(item);
+        }
+
+        _suppressProgrammingSync = true;
+        try
+        {
+            IsModeControllerProgrammed = schema.ModeControllerSupportsPartialProgramming
+                ? schema.ModeControllerDefaultProgrammed
+                : true;
+        }
+        finally
+        {
+            _suppressProgrammingSync = false;
         }
 
         foreach (var groupName in orderedGroups)
         {
-            Groups.Add(new ParameterGroupViewModel(groupName, groupedItems[groupName]));
+            var meta = schema.FindGroupMetadata(groupName);
+            _allGroups.Add(new ParameterGroupViewModel(
+                groupName,
+                groupedItems[groupName],
+                meta,
+                OnGroupProgrammingSelectionChanged));
         }
 
-        SelectedGroup = (!string.IsNullOrWhiteSpace(previousGroupName)
-            ? Groups.FirstOrDefault(g => string.Equals(g.GroupName, previousGroupName, StringComparison.Ordinal))
-            : null) ?? Groups.FirstOrDefault();
+        RefreshVisibleGroups(previousGroupName);
 
         OnPropertyChanged(nameof(ModelSummaryText));
         OnPropertyChanged(nameof(HasModelSummary));
-        foreach (var group in Groups)
+        foreach (var group in _allGroups)
         {
             group.RefreshDerivedVisuals();
         }
 
+        NotifyPartialProgrammingStateChanged();
         RecalculateModifiedCount();
     }
 
@@ -1113,7 +1305,7 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             BaselineBannerText = baselineDescription;
         }
 
-        foreach (var item in EnumerateItems())
+        foreach (var item in EnumerateAllItems())
         {
             if (snapshot.Values.TryGetValue(item.Key, out var value))
             {
@@ -1125,13 +1317,21 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             }
         }
 
+        RefreshVisibleGroups(SelectedGroup?.GroupName);
+
+        if (Schema?.SupportsPartialProgramming == true)
+        {
+            ApplyProgrammingSelectionFromSnapshot(snapshot.SelectedProgrammingFeatures);
+        }
+
         OnPropertyChanged(nameof(ModelSummaryText));
         OnPropertyChanged(nameof(HasModelSummary));
-        foreach (var group in Groups)
+        foreach (var group in _allGroups)
         {
             group.RefreshDerivedVisuals();
         }
 
+        NotifyPartialProgrammingStateChanged();
         RecalculateModifiedCount();
     }
 
@@ -1145,18 +1345,22 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         LiveReadBaseline = null;
         SetBaselineResource("Str_BaselineDefaults");
 
-        foreach (var item in EnumerateItems())
+        foreach (var item in EnumerateAllItems())
         {
             item.ApplyValue(item.Descriptor.DefaultValue, updateBaseline: true);
         }
 
+        ResetProgrammingSelectionsToDefaults();
+        RefreshVisibleGroups(SelectedGroup?.GroupName);
+
         OnPropertyChanged(nameof(ModelSummaryText));
         OnPropertyChanged(nameof(HasModelSummary));
-        foreach (var group in Groups)
+        foreach (var group in _allGroups)
         {
             group.RefreshDerivedVisuals();
         }
 
+        NotifyPartialProgrammingStateChanged();
         RecalculateModifiedCount();
     }
 
@@ -1168,9 +1372,35 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         }
 
         var values = new Dictionary<string, ParameterValue>(StringComparer.Ordinal);
-        foreach (var item in EnumerateItems())
+        foreach (var item in EnumerateAllItems())
         {
             values[item.Key] = item.ToParameterValue();
+        }
+
+        IReadOnlyList<string>? selectedProgrammingFeatures = null;
+        if (Schema.SupportsPartialProgramming && IsPartialProgrammingActive)
+        {
+            var selected = new List<string>();
+            if (ModeControllerSupportsPartialProgramming &&
+                IsModeControllerProgrammed &&
+                !string.IsNullOrWhiteSpace(Schema.ModeControllerFeatureCode))
+            {
+                selected.Add(Schema.ModeControllerFeatureCode);
+            }
+
+            foreach (var group in Groups)
+            {
+                if (group.SupportsPartialProgramming &&
+                    group.IsProgrammed &&
+                    !string.IsNullOrWhiteSpace(group.FeatureCode))
+                {
+                    selected.Add(group.FeatureCode);
+                }
+            }
+
+            selectedProgrammingFeatures = selected
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
         }
 
         return new DriverSnapshot(
@@ -1178,13 +1408,16 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             ModelId: Schema.ModelId,
             ReportedHardwareModelId: LiveReadBaseline?.ReportedHardwareModelId,
             Values: values,
-            IsFromLiveRead: false);
+            IsFromLiveRead: false)
+        {
+            SelectedProgrammingFeatures = selectedProgrammingFeatures
+        };
     }
 
     public IReadOnlyList<string> GetInvalidParameterLabels()
     {
         var invalid = new List<string>();
-        foreach (var item in EnumerateItems())
+        foreach (var item in EnumerateActiveItems())
         {
             if (item.HasNumericParseError ||
                 (item.Kind == ParameterKind.Numeric && !double.IsFinite(item.NumberValue)) ||
@@ -1202,7 +1435,9 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         Schema = null;
         LiveReadBaseline = null;
         SelectedGroup = null;
+        ModeControllerParameter = null;
         Groups.Clear();
+        _allGroups.Clear();
         _baselineResourceKey = null;
         _baselineResourceArg = null;
         _customBaselineText = null;
@@ -1210,6 +1445,7 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         ModifiedCount = 0;
         OnPropertyChanged(nameof(ModelSummaryText));
         OnPropertyChanged(nameof(HasModelSummary));
+        NotifyPartialProgrammingStateChanged();
     }
 
     public void RefreshLocalization()
@@ -1225,11 +1461,440 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             BaselineBannerText = _customBaselineText;
         }
 
+        ModeControllerParameter?.RefreshLocalization();
         OnPropertyChanged(nameof(ModifiedSummaryText));
-        foreach (var group in Groups)
+        NotifyPartialProgrammingStateChanged();
+        foreach (var group in _allGroups)
         {
             group.RefreshLocalization();
         }
+    }
+
+    [RelayCommand]
+    private void SelectAllProgrammingFeatures()
+    {
+        if (!SupportsPartialProgramming)
+        {
+            return;
+        }
+
+        _suppressProgrammingSync = true;
+        try
+        {
+            if (CanToggleModeControllerProgramming)
+            {
+                IsModeControllerProgrammed = true;
+            }
+
+            foreach (var group in Groups)
+            {
+                if (group.CanToggleProgramming)
+                {
+                    group.SetProgrammedSilently(true);
+                }
+            }
+        }
+        finally
+        {
+            _suppressProgrammingSync = false;
+        }
+
+        NotifyPartialProgrammingStateChanged();
+        RecalculateModifiedCount();
+    }
+
+    [RelayCommand]
+    private void SelectOnlyOutputCurrent()
+    {
+        if (!HasOutputCurrentShortcut)
+        {
+            return;
+        }
+
+        var currentGroup = Groups.FirstOrDefault(g =>
+            g.SupportsPartialProgramming &&
+            string.Equals(g.FeatureCode, "cur", StringComparison.OrdinalIgnoreCase));
+        if (currentGroup is null)
+        {
+            return;
+        }
+
+        var requiredCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "cur" };
+        CollectTransitiveDependencies("cur", requiredCodes);
+
+        _suppressProgrammingSync = true;
+        try
+        {
+            if (CanToggleModeControllerProgramming)
+            {
+                var omCode = Schema?.ModeControllerFeatureCode;
+                IsModeControllerProgrammed = !string.IsNullOrWhiteSpace(omCode) && requiredCodes.Contains(omCode);
+            }
+
+            foreach (var group in Groups)
+            {
+                if (!group.CanToggleProgramming)
+                {
+                    continue;
+                }
+
+                var keep = !string.IsNullOrWhiteSpace(group.FeatureCode) && requiredCodes.Contains(group.FeatureCode);
+                group.SetProgrammedSilently(keep);
+            }
+        }
+        finally
+        {
+            _suppressProgrammingSync = false;
+        }
+
+        SelectedGroup = currentGroup;
+        NotifyPartialProgrammingStateChanged();
+        RecalculateModifiedCount();
+    }
+
+    private void OnModeControllerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ParameterItemViewModel.SelectedEnumOption) or
+            nameof(ParameterItemViewModel.TextValue))
+        {
+            RefreshVisibleGroups(SelectedGroup?.GroupName);
+            NotifyPartialProgrammingStateChanged();
+            RecalculateModifiedCount();
+        }
+    }
+
+    private void RefreshVisibleGroups(string? preferredGroupName)
+    {
+        var previousSelected = SelectedGroup;
+        var controllerValue = ModeControllerParameter?.SelectedEnumOption ?? Schema?.ResolveControllerValue(null);
+        var visible = _allGroups
+            .Where(g => Schema?.IsGroupVisible(g.GroupName, controllerValue) ?? true)
+            .ToList();
+
+        var alreadySame = Groups.Count == visible.Count &&
+                          !Groups.Where((g, i) => !ReferenceEquals(g, visible[i])).Any();
+        if (!alreadySame)
+        {
+            Groups.Clear();
+            foreach (var group in visible)
+            {
+                Groups.Add(group);
+            }
+        }
+
+        if (previousSelected is not null && Groups.Contains(previousSelected))
+        {
+            SelectedGroup = previousSelected;
+        }
+        else if (!string.IsNullOrWhiteSpace(preferredGroupName) &&
+                 Groups.FirstOrDefault(g => string.Equals(g.GroupName, preferredGroupName, StringComparison.OrdinalIgnoreCase)) is { } byName)
+        {
+            SelectedGroup = byName;
+        }
+        else if (previousSelected is { IsModeDependent: true } &&
+                 Groups.FirstOrDefault(g => g.IsModeDependent) is { } replacementModeGroup)
+        {
+            SelectedGroup = replacementModeGroup;
+        }
+        else
+        {
+            SelectedGroup = Groups.FirstOrDefault();
+        }
+
+        OnPropertyChanged(nameof(HasOutputCurrentShortcut));
+    }
+
+    private void OnGroupProgrammingSelectionChanged(ParameterGroupViewModel changedGroup)
+    {
+        if (_suppressProgrammingSync)
+        {
+            return;
+        }
+
+        _suppressProgrammingSync = true;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(changedGroup.FeatureCode))
+            {
+                if (changedGroup.IsProgrammed)
+                {
+                    var deps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    CollectTransitiveDependencies(changedGroup.FeatureCode, deps);
+                    foreach (var code in deps)
+                    {
+                        EnableFeatureByCode(code);
+                    }
+                }
+                else
+                {
+                    if (IsFeatureRequiredByLockedItem(changedGroup.FeatureCode))
+                    {
+                        changedGroup.SetProgrammedSilently(true);
+                    }
+                    else
+                    {
+                        DisableDependentsOf(changedGroup.FeatureCode);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _suppressProgrammingSync = false;
+        }
+
+        NotifyPartialProgrammingStateChanged();
+        RecalculateModifiedCount();
+    }
+
+    private void SyncDependenciesForModeController(bool isProgrammed)
+    {
+        if (Schema is null || string.IsNullOrWhiteSpace(Schema.ModeControllerFeatureCode))
+        {
+            return;
+        }
+
+        _suppressProgrammingSync = true;
+        try
+        {
+            if (isProgrammed && Schema.ModeControllerDependentFeatureCodes is { Count: > 0 } deps)
+            {
+                var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var dep in deps)
+                {
+                    if (visited.Add(dep))
+                    {
+                        EnableFeatureByCode(dep);
+                        CollectTransitiveDependencies(dep, visited);
+                    }
+                }
+
+                foreach (var code in visited)
+                {
+                    EnableFeatureByCode(code);
+                }
+            }
+            else if (!isProgrammed)
+            {
+                if (IsFeatureRequiredByLockedItem(Schema.ModeControllerFeatureCode))
+                {
+                    IsModeControllerProgrammed = true;
+                }
+                else
+                {
+                    DisableDependentsOf(Schema.ModeControllerFeatureCode);
+                }
+            }
+        }
+        finally
+        {
+            _suppressProgrammingSync = false;
+        }
+    }
+
+    private void CollectTransitiveDependencies(string featureCode, HashSet<string> collected)
+    {
+        var queue = new Queue<string>();
+        queue.Enqueue(featureCode);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            IReadOnlyList<string>? directDeps = null;
+
+            if (Schema is not null &&
+                string.Equals(Schema.ModeControllerFeatureCode, current, StringComparison.OrdinalIgnoreCase))
+            {
+                directDeps = Schema.ModeControllerDependentFeatureCodes;
+            }
+            else
+            {
+                var match = Groups.FirstOrDefault(g =>
+                    string.Equals(g.FeatureCode, current, StringComparison.OrdinalIgnoreCase));
+                directDeps = match?.Metadata?.DependentFeatureCodes;
+            }
+
+            if (directDeps is null)
+            {
+                continue;
+            }
+
+            foreach (var dep in directDeps)
+            {
+                if (string.IsNullOrWhiteSpace(dep) || !collected.Add(dep))
+                {
+                    continue;
+                }
+
+                queue.Enqueue(dep);
+            }
+        }
+    }
+
+    private void EnableFeatureByCode(string featureCode)
+    {
+        if (Schema is not null &&
+            CanToggleModeControllerProgramming &&
+            string.Equals(Schema.ModeControllerFeatureCode, featureCode, StringComparison.OrdinalIgnoreCase))
+        {
+            IsModeControllerProgrammed = true;
+        }
+
+        foreach (var group in Groups)
+        {
+            if (group.CanToggleProgramming &&
+                string.Equals(group.FeatureCode, featureCode, StringComparison.OrdinalIgnoreCase))
+            {
+                group.SetProgrammedSilently(true);
+            }
+        }
+    }
+
+    private bool IsFeatureRequiredByLockedItem(string featureCode)
+    {
+        if (Schema is not null &&
+            Schema.ModeControllerLockProgramming &&
+            IsModeControllerProgrammed &&
+            Schema.ModeControllerDependentFeatureCodes is { Count: > 0 } omDeps &&
+            omDeps.Contains(featureCode, StringComparer.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return Groups.Any(g =>
+            g.IsProgrammingLocked &&
+            g.IsProgrammed &&
+            g.Metadata?.DependentFeatureCodes is { Count: > 0 } deps &&
+            deps.Contains(featureCode, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private void DisableDependentsOf(string uncheckedCode)
+    {
+        var queue = new Queue<string>();
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { uncheckedCode };
+        queue.Enqueue(uncheckedCode);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+
+            if (Schema is not null &&
+                CanToggleModeControllerProgramming &&
+                IsModeControllerProgrammed &&
+                !string.IsNullOrWhiteSpace(Schema.ModeControllerFeatureCode) &&
+                Schema.ModeControllerDependentFeatureCodes is { Count: > 0 } omDeps &&
+                omDeps.Contains(current, StringComparer.OrdinalIgnoreCase))
+            {
+                IsModeControllerProgrammed = false;
+                if (visited.Add(Schema.ModeControllerFeatureCode))
+                {
+                    queue.Enqueue(Schema.ModeControllerFeatureCode);
+                }
+            }
+
+            foreach (var group in Groups)
+            {
+                if (!group.CanToggleProgramming ||
+                    !group.IsProgrammed ||
+                    string.IsNullOrWhiteSpace(group.FeatureCode) ||
+                    group.Metadata?.DependentFeatureCodes is not { Count: > 0 } deps)
+                {
+                    continue;
+                }
+
+                if (deps.Contains(current, StringComparer.OrdinalIgnoreCase))
+                {
+                    group.SetProgrammedSilently(false);
+                    if (visited.Add(group.FeatureCode))
+                    {
+                        queue.Enqueue(group.FeatureCode);
+                    }
+                }
+            }
+        }
+    }
+
+    private void ApplyProgrammingSelectionFromSnapshot(IReadOnlyList<string>? selectedFeatures)
+    {
+        if (selectedFeatures is null)
+        {
+            ResetProgrammingSelectionsToDefaults();
+            return;
+        }
+
+        var selectedSet = new HashSet<string>(
+            selectedFeatures.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
+        _suppressProgrammingSync = true;
+        try
+        {
+            if (ModeControllerSupportsPartialProgramming && !string.IsNullOrWhiteSpace(Schema?.ModeControllerFeatureCode))
+            {
+                IsModeControllerProgrammed = IsModeControllerProgrammingLocked
+                    ? Schema.ModeControllerDefaultProgrammed
+                    : selectedSet.Contains(Schema.ModeControllerFeatureCode);
+            }
+
+            foreach (var group in _allGroups)
+            {
+                if (!group.SupportsPartialProgramming || string.IsNullOrWhiteSpace(group.FeatureCode))
+                {
+                    continue;
+                }
+
+                var isSelected = group.IsProgrammingLocked
+                    ? (group.Metadata?.DefaultProgrammed ?? true)
+                    : selectedSet.Contains(group.FeatureCode);
+                group.SetProgrammedSilently(isSelected);
+            }
+        }
+        finally
+        {
+            _suppressProgrammingSync = false;
+        }
+    }
+
+    private void ResetProgrammingSelectionsToDefaults()
+    {
+        _suppressProgrammingSync = true;
+        try
+        {
+            if (Schema is not null)
+            {
+                IsModeControllerProgrammed = Schema.ModeControllerSupportsPartialProgramming
+                    ? Schema.ModeControllerDefaultProgrammed
+                    : true;
+            }
+
+            foreach (var group in _allGroups)
+            {
+                if (group.SupportsPartialProgramming)
+                {
+                    group.SetProgrammedSilently(group.Metadata?.DefaultProgrammed ?? true);
+                }
+            }
+        }
+        finally
+        {
+            _suppressProgrammingSync = false;
+        }
+    }
+
+    private void NotifyPartialProgrammingStateChanged()
+    {
+        OnPropertyChanged(nameof(ModeControllerSupportsPartialProgramming));
+        OnPropertyChanged(nameof(IsModeControllerProgrammingLocked));
+        OnPropertyChanged(nameof(CanToggleModeControllerProgramming));
+        OnPropertyChanged(nameof(IsModeControllerExcluded));
+        OnPropertyChanged(nameof(IsModeControllerInteractive));
+        OnPropertyChanged(nameof(SupportsPartialProgramming));
+        OnPropertyChanged(nameof(TotalProgrammableCount));
+        OnPropertyChanged(nameof(SelectedProgrammableCount));
+        OnPropertyChanged(nameof(IsPartialProgrammingActive));
+        OnPropertyChanged(nameof(PartialProgrammingBadgeText));
+        OnPropertyChanged(nameof(ModeControllerCheckToolTip));
+        OnPropertyChanged(nameof(HasOutputCurrentShortcut));
     }
 
     private void SetBaselineResource(string resourceKey, string? formatArg = null)
@@ -1250,18 +1915,27 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         }
 
         var parts = new List<string>(3);
-        var itemsByKey = EnumerateItems()
+        var itemsByKey = EnumerateAllItems()
             .GroupBy(i => i.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-        if (itemsByKey.TryGetValue("rated_power_w", out var powerItem) &&
-            double.IsFinite(powerItem.NumberValue) &&
-            powerItem.NumberValue > 0)
+        if (itemsByKey.TryGetValue("rated_power_w", out var powerItem))
         {
-            parts.Add($"{powerItem.NumberValue.ToString("G", CultureInfo.InvariantCulture)} W");
+            if (double.IsFinite(powerItem.NumberValue) && powerItem.NumberValue > 0)
+            {
+                parts.Add($"{powerItem.NumberValue.ToString("G", CultureInfo.InvariantCulture)} W");
+            }
+            else if (double.TryParse(powerItem.TextValue?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedW) &&
+                     double.IsFinite(parsedW) && parsedW > 0)
+            {
+                parts.Add($"{parsedW.ToString("G", CultureInfo.InvariantCulture)} W");
+            }
         }
 
-        if (itemsByKey.TryGetValue("output_current_ma", out var currentItem) &&
+        var currentItem = itemsByKey.TryGetValue("output_current_ma", out var stdCur)
+            ? stdCur
+            : (itemsByKey.TryGetValue("cur.0", out var t4tCur) ? t4tCur : null);
+        if (currentItem is not null &&
             currentItem.Descriptor.Min is double iMin &&
             currentItem.Descriptor.Max is double iMax &&
             double.IsFinite(iMin) &&
@@ -1270,7 +1944,10 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             parts.Add($"{iMin.ToString("G", CultureInfo.InvariantCulture)}–{iMax.ToString("G", CultureInfo.InvariantCulture)} mA");
         }
 
-        if (itemsByKey.TryGetValue("output_voltage_v", out var voltageItem) &&
+        var voltageItem = itemsByKey.TryGetValue("output_voltage_v", out var stdVolt)
+            ? stdVolt
+            : (itemsByKey.TryGetValue("cur.u0", out var t4tVolt) ? t4tVolt : null);
+        if (voltageItem is not null &&
             voltageItem.Descriptor.Min is double vMin &&
             voltageItem.Descriptor.Max is double vMax &&
             double.IsFinite(vMin) &&
@@ -1282,11 +1959,45 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         return string.Join("  •  ", parts);
     }
 
-    private IEnumerable<ParameterItemViewModel> EnumerateItems() =>
-        Groups.SelectMany(g => g.Parameters);
+    private IEnumerable<ParameterItemViewModel> EnumerateAllItems()
+    {
+        if (ModeControllerParameter is not null)
+        {
+            yield return ModeControllerParameter;
+        }
+
+        foreach (var group in _allGroups)
+        {
+            foreach (var item in group.Parameters)
+            {
+                yield return item;
+            }
+        }
+    }
+
+    private IEnumerable<ParameterItemViewModel> EnumerateActiveItems()
+    {
+        if (ModeControllerParameter is not null && !IsModeControllerExcluded)
+        {
+            yield return ModeControllerParameter;
+        }
+
+        foreach (var group in Groups)
+        {
+            if (group.IsExcludedFromProgramming)
+            {
+                continue;
+            }
+
+            foreach (var item in group.Parameters)
+            {
+                yield return item;
+            }
+        }
+    }
 
     private void RecalculateModifiedCount()
     {
-        ModifiedCount = EnumerateItems().Count(i => i.IsModified);
+        ModifiedCount = EnumerateActiveItems().Count(i => i.IsModified);
     }
 }
