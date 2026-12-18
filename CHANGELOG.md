@@ -2,6 +2,13 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.2.6] - 2026-12-18
+
+Uygulama genelindeki onay kutuları (`CheckBox`) Windows varsayılan görünümünden çıkarılıp monokrom endüstriyel temaya uyarlandı.
+
+### Görsel İyileştirmeler
+- **Özel Monokrom `CheckBox` Stili (`Theme.Monochrome.xaml`):** T4TP kısmi programlama tikleri, `Çalışma Modu` tiki, boolean parametreler ve Ayarlar ekranındaki tüm onay kutuları yuvarlatılmış kenarlı, `#18181B` dolgulu ve beyaz vektör tikli monokrom stile geçirildi (hover, seçili, belirsiz ve kilitli/devre dışı durumları dahil).
+
 ## [v0.2.5] - 2026-12-18
 
 T4TP parametre menüsü orijinal T4T mantığına uyarlandı: üstte sabit **Çalışma Modu** çubuğu, seçili moda göre dinamik açılıp kapanan alta sarmalı sekmeler ve gerçek **Kısmi Programlama (`ProgrammingSelection`)** kategori tikleri eklendi.
