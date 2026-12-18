@@ -687,15 +687,28 @@
 
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding ModelId}"
-                                                               FontFamily="Consolas"
+                                                    <TextBlock Text="{Binding DisplayTitle}"
                                                                FontWeight="SemiBold"
                                                                FontSize="13"
-                                                               Foreground="{DynamicResource Brush_TextPrimary}" />
+                                                               Foreground="{DynamicResource Brush_TextPrimary}"
+                                                               VerticalAlignment="Center" />
+                                                    <Border Background="{DynamicResource Brush_SurfaceMuted}"
+                                                            BorderBrush="{DynamicResource Brush_Border}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="4"
+                                                            Padding="5,1"
+                                                            Margin="8,0,0,0"
+                                                            VerticalAlignment="Center"
+                                                            Visibility="{Binding HasDistinctName, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="{Binding ModelId}"
+                                                                   FontFamily="Consolas"
+                                                                   FontSize="11"
+                                                                   Foreground="{DynamicResource Brush_TextSecondary}" />
+                                                    </Border>
                                                     <TextBlock Text="{Binding Series}"
                                                                FontSize="11.5"
                                                                Foreground="{DynamicResource Brush_TextMuted}"
-                                                               Margin="10,0,0,0"
+                                                               Margin="8,0,0,0"
                                                                VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding Description}"

@@ -46,6 +46,8 @@ public sealed partial class CatalogModelItemViewModel : ObservableObject
 
     public string ModelName => Summary.ModelName;
 
+    public string DisplayTitle => !string.IsNullOrWhiteSpace(ModelName) ? ModelName : ModelId;
+
     public string Series => Summary.Series;
 
     public string? Description => Summary.Description;

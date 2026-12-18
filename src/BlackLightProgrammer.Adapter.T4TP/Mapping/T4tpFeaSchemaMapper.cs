@@ -246,7 +246,7 @@ public static class T4tpFeaSchemaMapper
 
         var modelName = string.IsNullOrWhiteSpace(entry.DeviceTypeName)
             ? entry.ModelId
-            : $"{entry.ModelId} — {entry.DeviceTypeName}";
+            : entry.DeviceTypeName;
 
         var schema = new DriverSchema(
             BrandId: "t4tp",

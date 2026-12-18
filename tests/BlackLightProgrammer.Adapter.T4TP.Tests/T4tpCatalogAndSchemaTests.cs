@@ -22,6 +22,10 @@ public class T4tpCatalogAndSchemaTests
         var am52320 = Assert.Single(entries, e => string.Equals(e.ModelId, "AM52320", StringComparison.OrdinalIgnoreCase));
         Assert.Equal("am52320.xml", am52320.XmlRef, ignoreCase: true);
         Assert.Contains(TransportKind.SerialCom, am52320.SupportedTransports);
+
+        var summary = T4tpCatalogStore.ToModelSummary(am52320);
+        Assert.Equal(am52320.DeviceTypeName, summary.ModelName);
+        Assert.DoesNotContain("—", summary.ModelName, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -32,6 +36,7 @@ public class T4tpCatalogAndSchemaTests
         var am52320 = entries.Single(e => string.Equals(e.ModelId, "AM52320", StringComparison.OrdinalIgnoreCase));
 
         var parsed = T4tpFeaSchemaMapper.BuildSchema(am52320, Path.Combine(paths.FeaDir, am52320.FeaFileName));
+        Assert.Equal(am52320.DeviceTypeName, parsed.Schema.ModelName);
 
         var cur0 = parsed.Schema.Parameters.Single(p => p.Key == "cur.0");
         Assert.Equal(ParameterKind.Numeric, cur0.Kind);

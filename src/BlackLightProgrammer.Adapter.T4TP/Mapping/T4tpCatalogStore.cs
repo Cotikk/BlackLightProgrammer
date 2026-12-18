@@ -103,7 +103,7 @@ public static class T4tpCatalogStore
 
         var modelName = string.IsNullOrWhiteSpace(entry.DeviceTypeName)
             ? entry.ModelId
-            : $"{entry.ModelId} — {entry.DeviceTypeName}";
+            : entry.DeviceTypeName;
         var series = string.IsNullOrWhiteSpace(entry.Brand) ? "Inventronics" : entry.Brand;
         var description = $"GTIN {entry.Gtin} | FW {entry.FwVersion} / HW {entry.HwVersion} | {entry.InterfaceTypeRaw}";
 

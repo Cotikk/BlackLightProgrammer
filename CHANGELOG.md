@@ -2,6 +2,14 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.2.4] - 2026-12-18
+
+T4TP modellerinin Model Kataloğu listesinde `BasicCode` yerine gerçek sürücü model adıyla görünmesi sağlandı.
+
+### Hata Düzeltmeleri
+- **Model Kataloğu Görünümü (`MainWindow.xaml` & `CatalogModelItemViewModel`):** Katalog satırlarının ana başlığında artık `ModelId` yerine gerçek sürücü adı (`DisplayTitle` / `ModelName`) gösteriliyor; `ModelId` (`BasicCode`) farklıysa hemen yanında sade bir kod rozeti olarak yer alıyor ve aramalarda eşleşmeye devam ediyor.
+- **T4TP Model Adı Temizliği (`T4tpCatalogStore` & `T4tpFeaSchemaMapper`):** `ModelName` başına tekrar eklenen `BasicCode — ` ön eki kaldırılarak doğrudan gerçek sürücü adı (`DeviceTypeName`) kullanılır hale getirildi.
+
 ## [v0.2.3] - 2026-12-18
 
 Doğrudan (hızlı) yazma ana varsayılan mod haline getirildi; belirgin üst onay şeridi, canlı geçen süre, oturum yazım sayacı, sesli bildirim ve tek tuşla **`Kontrol Et` (`F6`)** doğrulama özelliği eklendi.
