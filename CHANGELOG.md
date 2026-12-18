@@ -2,6 +2,20 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.3.0] - 2026-12-18
+
+**Faz B — Markasız Otomatik Keşif (`Device Router`):** Uygulama açılışında ve günlük kullanımda manuel marka seçimi kaldırıldı; 2 aşamalı donanım/sürücü otomatik yönlendirme, tek programlayıcıda otomatik bağlantı, akıllı USB sıcak algılama, hızlı açılış (Lazy Adapter Loading), birleşik Model Kataloğu ve uzantıdan otomatik dosya içe aktarma eklendi.
+
+### Yenilikler
+- **2 Aşamalı `Device Router` & Otomatik Yönlendirme (`DeviceRouterService`, `SerialProgrammerProbe`):**
+  - *Aşama 1 (Donanım Tespiti):* COM portlarına hızlı, salt-okunur yoklama (`PRG-MUL2` `0x3A 0xF0` ve `Sosen` `FE 01 FF 00 18 8D`) + `VID_0AB1` (FEIG NFC) / `DALI` ayrımıyla port listesinde programlayıcı adı doğrudan gösterilir (`Sosen Programmer`, `Inventronics PRG-MUL2`, `FEIG NFC`).
+  - *Aşama 2 (`Sürücüyü Oku` ile Aile Yönlendirme):* Tek tıkla bağlı sürücünün hangi marka/aileye (`sosen`, `t4tp`, `multiprog`) ait olduğu otomatik belirlenip ilgili ayar ekranı açılır; son eşleşen aile port bazında hatırlanır.
+- **Tek Programlayıcıda Otomatik Bağlanma (`AutoConnectSingleProgrammer`):** Bilgisayarda tam 1 gerçek programlayıcı algılandığında (boş anakart/Bluetooth COM portları sayılmadan) otomatik seçilip bağlanır; 2+ programlayıcıda yanlış portu kilitlemez.
+- **Akıllı USB Sıcak Tak/Çıkar Algılama (`UsbDeviceMonitorService` — `WM_DEVICECHANGE`):** Programlayıcı takılıp çıkarıldığında port listesi otomatik yenilenir ve çekilen aktif portun bağlantısı temizce kesilir; fare, klavye veya flash bellek gibi ilgisiz USB aygıtlarında port taraması tetiklenmez.
+- **Hızlı Açılış (Lazy Adapter Loading):** Açılışta hiçbir x86 adaptör süreci peşinen başlatılmaz; adaptörler yalnızca ihtiyaç anında ayağa kaldırılır.
+- **Birleşik `Model Kataloğu` & Uzantıdan Otomatik İçe Aktar (`VendorFileExtensionRouter`):** Tüm markaların modelleri tek katalogda marka rozeti ve marka filtreleriyle (`Tümü`, `Sosen`, `T4TP`, `Multi-Prog`) aranır. `Dosyayı İçe Aktar...` seçilen dosyanın uzantısından (`.ssl`/`.mdl` → Sosen, `.osrtup`/`.osrtux` → T4TP, `.ini` → Multi-Prog) doğru adaptörü otomatik açar.
+- **Kaydedilmemiş Değişiklik Koruması & Manuel Kurtarma (`AllowManualBrandSelection`):** Yazılmamış değişiklik varken yeni sürücü/model/dosya yüklenirse onay istenir. Sahada tanınmayan yeni bir donanım için `Ayarlar → Genel Tercihler` altından *Manuel adaptör (marka) seçimi* tek tıkla geri açılabilir.
+
 ## [v0.2.6] - 2026-12-18
 
 Uygulama genelindeki onay kutuları (`CheckBox`) Windows varsayılan görünümünden çıkarılıp monokrom endüstriyel temaya uyarlandı.

@@ -244,6 +244,12 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
                 Assert.NotNull(Application.Current.TryFindResource("Icon_CheckCircle"));
                 Assert.NotNull(Application.Current.TryFindResource("Icon_AlertTriangle"));
 
+                // Brand-less lazy startup: 0 adapter processes spawned, brand selector hidden by default.
+                Assert.Equal(0, adapterRegistry.ActiveHostCount);
+                Assert.False(vm.AllowManualBrandSelection);
+                Assert.False(vm.DeviceBar.ShowBrandSelector);
+                Assert.True(vm.AutoConnectSingleProgrammer);
+
                 // Direct write is primary by default (ConfirmBeforeWrite = false, audio feedback = true).
                 Assert.False(vm.ConfirmBeforeWrite);
                 Assert.True(vm.PlaySoundOnWriteComplete);
@@ -274,6 +280,75 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
                 LocalizationService.ApplyLanguage(LocalizationService.EnglishCode);
             }
         });
+    }
+
+    [Fact]
+    public async Task DeviceRouterService_ClassifiesProbedHardwareAndCachesSessionMatches()
+    {
+        var fakeProbe = new FakeSerialPortProbe(new Dictionary<string, ProgrammerHardwareKind>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["COM4"] = ProgrammerHardwareKind.InventronicsPrgMul2,
+            ["COM7"] = ProgrammerHardwareKind.SosenCom,
+            ["COM1"] = ProgrammerHardwareKind.Unknown
+        });
+
+        var router = new DeviceRouterService(fakeProbe);
+        var passive = new List<DevicePortInfo>
+        {
+            new("COM1", "Communications Port (COM1)", TransportKind.SerialCom, null, null, null),
+            new("COM4", "USB Serial Port (COM4)", TransportKind.SerialCom, "VID_0403&PID_6001", null, null),
+            new("COM7", "USB Serial Port (COM7)", TransportKind.SerialCom, "VID_0403&PID_6001", null, null),
+            new("FEIG-USB-0", "FEIG OBID", TransportKind.FeigNfc, "VID_0AB1&PID_0002", null, null)
+        };
+
+        var probed = await router.DiscoverAndProbePortsAsync(passive, connectedPortId: null, forceReprobeUnconnected: true);
+
+        Assert.Equal(4, probed.Count);
+        Assert.False(probed.Single(p => p.Port.PortId == "COM1").IsConfirmedProgrammer);
+        Assert.Equal(ProgrammerHardwareKind.InventronicsPrgMul2, probed.Single(p => p.Port.PortId == "COM4").HardwareKind);
+        Assert.Equal(ProgrammerHardwareKind.SosenCom, probed.Single(p => p.Port.PortId == "COM7").HardwareKind);
+        Assert.Equal(ProgrammerHardwareKind.FeigNfc, probed.Single(p => p.Port.PortId == "FEIG-USB-0").HardwareKind);
+
+        // Connected COM4 is not re-probed when hot-plug refresh runs.
+        var beforeCalls = fakeProbe.ProbeCount;
+        _ = await router.DiscoverAndProbePortsAsync(passive, connectedPortId: "COM4", forceReprobeUnconnected: false);
+        Assert.Equal(beforeCalls, fakeProbe.ProbeCount);
+
+        // Remembered brand moves to front of candidates on shared PRG-MUL2 port.
+        router.RememberMatchedBrand("COM4", "t4tp");
+        var ordered = router.GetOrderedCandidates(probed.Single(p => p.Port.PortId == "COM4"), ["sosen", "t4tp", "multiprog"]);
+        Assert.Equal(["t4tp", "multiprog"], ordered);
+    }
+
+    [Fact]
+    public void SerialProgrammerProbe_ValidatesPrgMul2AndSosenResponseFrames()
+    {
+        // Valid PRG-MUL2 response: 3A F1 00 01 A5 97 0D 0A (checksum = (0xF1+0x00+0x01+0xA5)&0xFF = 0x97)
+        Assert.True(SerialProgrammerProbe.IsValidPrgMul2Response([0x3A, 0xF1, 0x00, 0x01, 0xA5, 0x97, 0x0D, 0x0A]));
+        // Half-duplex echo followed by real PRG-MUL2 response
+        Assert.True(SerialProgrammerProbe.IsValidPrgMul2Response([
+            0x3A, 0xF0, 0x00, 0x01, 0xF0, 0xE1, 0x0D, 0x0A,
+            0x3A, 0xF1, 0x00, 0x01, 0xA5, 0x97, 0x0D, 0x0A
+        ]));
+        // Echo alone must be rejected
+        Assert.False(SerialProgrammerProbe.IsValidPrgMul2Response([0x3A, 0xF0, 0x00, 0x01, 0xF0, 0xE1, 0x0D, 0x0A]));
+        // Bad checksum rejected
+        Assert.False(SerialProgrammerProbe.IsValidPrgMul2Response([0x3A, 0xF1, 0x00, 0x01, 0xA5, 0x00, 0x0D, 0x0A]));
+
+        // Valid Sosen ping response: FF 01 FF 20 ...
+        Assert.True(SerialProgrammerProbe.IsValidSosenResponse([0xFF, 0x01, 0xFF, 0x20, 0xD1, 0x24]));
+        Assert.False(SerialProgrammerProbe.IsValidSosenResponse([0x00, 0x01, 0x02, 0x03, 0x04, 0x05]));
+    }
+
+    private sealed class FakeSerialPortProbe(IReadOnlyDictionary<string, ProgrammerHardwareKind> map) : ISerialPortProbe
+    {
+        public int ProbeCount { get; private set; }
+
+        public Task<ProgrammerHardwareKind> ProbeComPortAsync(string portName, CancellationToken ct = default)
+        {
+            ProbeCount++;
+            return Task.FromResult(map.TryGetValue(portName, out var kind) ? kind : ProgrammerHardwareKind.Unknown);
+        }
     }
 
     private static void EnsureWpfAppInitialized()

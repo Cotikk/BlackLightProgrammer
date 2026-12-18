@@ -6,8 +6,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace BlackLightProgrammer.App.ViewModels;
 
-public sealed record PortOptionItem(DevicePortInfo Port)
+public sealed record PortOptionItem(ProbedPortInfo Probed)
 {
+    public PortOptionItem(DevicePortInfo port)
+        : this(DeviceRouterService.BuildComResultFromHint(port, ProgrammerHardwareKind.Unknown))
+    {
+    }
+
+    public DevicePortInfo Port => Probed.Port;
+
     public string TransportTag => Port.Kind switch
     {
         TransportKind.SerialCom => AppStrings.Get("Str_TransportSerialCom"),
@@ -16,13 +23,35 @@ public sealed record PortOptionItem(DevicePortInfo Port)
         _ => Port.Kind.ToString()
     };
 
+    public string ProgrammerLabel => Probed.FriendlyProgrammerLabel ?? string.Empty;
+
     public string BoundBadge => string.IsNullOrWhiteSpace(Port.SuggestedBrandId)
         ? string.Empty
         : AppStrings.Format("Str_PortBoundBadgeFormat", Port.SuggestedBrandId);
 
-    public string DisplayText => string.IsNullOrWhiteSpace(BoundBadge)
-        ? $"[{TransportTag}] {Port.DisplayName}"
-        : $"[{TransportTag}] {Port.DisplayName} {BoundBadge}";
+    public string DisplayText
+    {
+        get
+        {
+            string baseText;
+            if (!string.IsNullOrWhiteSpace(Probed.FriendlyProgrammerLabel))
+            {
+                baseText = Port.Kind == TransportKind.SerialCom
+                    ? $"[{TransportTag}] {Port.PortId} — {Probed.FriendlyProgrammerLabel}"
+                    : Port.DisplayName.Contains(Probed.FriendlyProgrammerLabel, StringComparison.OrdinalIgnoreCase)
+                        ? $"[{TransportTag}] {Port.DisplayName}"
+                        : $"[{TransportTag}] {Probed.FriendlyProgrammerLabel} ({Port.DisplayName})";
+            }
+            else
+            {
+                baseText = $"[{TransportTag}] {Port.DisplayName}";
+            }
+
+            return string.IsNullOrWhiteSpace(BoundBadge)
+                ? baseText
+                : $"{baseText} {BoundBadge}";
+        }
+    }
 
     public override string ToString() => DisplayText;
 }
@@ -37,6 +66,15 @@ public sealed partial class DeviceBarViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isConnected;
+
+    [ObservableProperty]
+    private bool _isAutoReadyMode;
+
+    [ObservableProperty]
+    private bool _allowManualBrandSelection;
+
+    [ObservableProperty]
+    private string _activeBrandBadgeText = string.Empty;
 
     [ObservableProperty]
     private string? _connectedPortId;
@@ -65,6 +103,10 @@ public sealed partial class DeviceBarViewModel : ObservableObject
 
     public bool HasPorts => Ports.Count > 0;
 
+    public bool ShowBrandSelector => AllowManualBrandSelection;
+
+    public bool HasActiveBrandBadge => !AllowManualBrandSelection && !string.IsNullOrWhiteSpace(ActiveBrandBadgeText);
+
     public bool CanSelectBrand => !IsBusy && Brands.Count > 0;
 
     public bool CanEditConnectionSettings => !IsBusy && !IsConnected;
@@ -75,7 +117,8 @@ public sealed partial class DeviceBarViewModel : ObservableObject
 
     public bool CanUnbindPort => !IsBusy && SelectedPort is not null && !string.IsNullOrWhiteSpace(SelectedPort.Port.SuggestedBrandId);
 
-    public bool CanImportVendorFile => !IsBusy && (ActiveCapabilities?.SupportsVendorFileImport ?? false);
+    public bool CanImportVendorFile => !IsBusy &&
+        (!AllowManualBrandSelection || (ActiveCapabilities?.SupportsVendorFileImport ?? true));
 
     public bool CanExportVendorFile => !IsBusy && (ActiveCapabilities?.SupportsVendorFileExport ?? false);
 
@@ -90,6 +133,7 @@ public sealed partial class DeviceBarViewModel : ObservableObject
     public bool SupportsProgrammerMemory => ActiveCapabilities?.SupportsProgrammerMemory ?? false;
 
     public bool SupportsVendorIo =>
+        !AllowManualBrandSelection ||
         (ActiveCapabilities?.SupportsVendorFileImport ?? false) ||
         (ActiveCapabilities?.SupportsVendorFileExport ?? false);
 
@@ -97,7 +141,7 @@ public sealed partial class DeviceBarViewModel : ObservableObject
         SelectedPort?.Port.Kind == TransportKind.DaliBus || SupportsDaliBus;
 
     public string ConnectionStatusText => IsConnected
-        ? AppStrings.Get("Str_StatusConnected")
+        ? (IsAutoReadyMode ? AppStrings.Get("Str_StatusConnectedAuto") : AppStrings.Get("Str_StatusConnected"))
         : AppStrings.Get("Str_StatusDisconnected");
 
     public string ConnectButtonText => IsConnected
@@ -115,6 +159,24 @@ public sealed partial class DeviceBarViewModel : ObservableObject
         OnPropertyChanged(nameof(CanBindPort));
     }
 
+    partial void OnAllowManualBrandSelectionChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowBrandSelector));
+        OnPropertyChanged(nameof(HasActiveBrandBadge));
+        OnPropertyChanged(nameof(CanImportVendorFile));
+        OnPropertyChanged(nameof(SupportsVendorIo));
+    }
+
+    partial void OnActiveBrandBadgeTextChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasActiveBrandBadge));
+    }
+
+    partial void OnIsAutoReadyModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ConnectionStatusText));
+    }
+
     partial void OnSelectedPortChanged(PortOptionItem? value)
     {
         OnPropertyChanged(nameof(CanConnect));
@@ -125,6 +187,11 @@ public sealed partial class DeviceBarViewModel : ObservableObject
 
     partial void OnIsConnectedChanged(bool value)
     {
+        if (!value)
+        {
+            IsAutoReadyMode = false;
+        }
+
         OnPropertyChanged(nameof(CanConnect));
         OnPropertyChanged(nameof(CanEditConnectionSettings));
         OnPropertyChanged(nameof(ConnectionStatusText));
@@ -157,11 +224,24 @@ public sealed partial class DeviceBarViewModel : ObservableObject
 
     public void SetPorts(IReadOnlyList<DevicePortInfo> discoveredPorts, string? preferredPortId = null)
     {
+        var probed = discoveredPorts
+            .Select(p => p.Kind switch
+            {
+                TransportKind.FeigNfc => new ProbedPortInfo(p, ProgrammerHardwareKind.FeigNfc, "FEIG NFC", ["t4tp", "multiprog", "sosen"], true),
+                TransportKind.DaliBus => new ProbedPortInfo(p, ProgrammerHardwareKind.DaliUsb, "DALI USB", ["t4tp"], true),
+                _ => DeviceRouterService.BuildComResultFromHint(p, ProgrammerHardwareKind.Unknown)
+            })
+            .ToArray();
+        SetProbedPorts(probed, preferredPortId);
+    }
+
+    public void SetProbedPorts(IReadOnlyList<ProbedPortInfo> probedPorts, string? preferredPortId = null)
+    {
         var previousSelectedId = SelectedPort?.Port.PortId;
         Ports.Clear();
-        foreach (var port in discoveredPorts)
+        foreach (var probed in probedPorts)
         {
-            Ports.Add(new PortOptionItem(port));
+            Ports.Add(new PortOptionItem(probed));
         }
 
         OnPropertyChanged(nameof(HasPorts));
@@ -177,6 +257,8 @@ public sealed partial class DeviceBarViewModel : ObservableObject
             ? Ports.FirstOrDefault(p =>
                 string.Equals(p.Port.PortId, previousSelectedId, StringComparison.OrdinalIgnoreCase))
             : null;
+
+        match ??= Ports.FirstOrDefault(p => p.Probed.IsConfirmedProgrammer);
 
         match ??= !string.IsNullOrWhiteSpace(SelectedBrandId)
             ? Ports.FirstOrDefault(p =>

@@ -16,7 +16,9 @@ public sealed record AppSettings(
     bool AutoCheckUpdatesOnStartup = true,
     bool ConfirmBeforeWrite = false,
     bool PlaySoundOnWriteComplete = true,
-    string? LanguageCode = null);
+    string? LanguageCode = null,
+    bool AllowManualBrandSelection = false,
+    bool AutoConnectSingleProgrammer = true);
 
 public sealed class AppSettingsService
 {

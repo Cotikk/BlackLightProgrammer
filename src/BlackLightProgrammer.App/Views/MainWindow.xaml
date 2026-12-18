@@ -232,25 +232,29 @@
                                     <StackPanel DockPanel.Dock="Left"
                                                 Orientation="Horizontal"
                                                 VerticalAlignment="Center">
-                                        <TextBlock Text="{DynamicResource Str_BrandLabel}"
-                                                   VerticalAlignment="Center"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource Brush_TextSecondary}"
-                                                   Margin="0,0,6,0" />
-                                        <ComboBox Width="104"
-                                                  ItemsSource="{Binding DeviceBar.Brands}"
-                                                  SelectedItem="{Binding DeviceBar.SelectedBrandId}"
-                                                  IsEnabled="{Binding DeviceBar.CanSelectBrand}"
-                                                  Padding="8,5"
-                                                  Margin="0,0,10,0" />
+                                        <StackPanel Orientation="Horizontal"
+                                                    VerticalAlignment="Center"
+                                                    Visibility="{Binding DeviceBar.ShowBrandSelector, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="{DynamicResource Str_BrandLabel}"
+                                                       VerticalAlignment="Center"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Brush_TextSecondary}"
+                                                       Margin="0,0,6,0" />
+                                            <ComboBox Width="104"
+                                                      ItemsSource="{Binding DeviceBar.Brands}"
+                                                      SelectedItem="{Binding DeviceBar.SelectedBrandId}"
+                                                      IsEnabled="{Binding DeviceBar.CanSelectBrand}"
+                                                      Padding="8,5"
+                                                      Margin="0,0,10,0" />
+                                        </StackPanel>
 
                                         <TextBlock Text="{DynamicResource Str_PortShortLabel}"
                                                    VerticalAlignment="Center"
                                                    FontWeight="SemiBold"
                                                    Foreground="{DynamicResource Brush_TextSecondary}"
                                                    Margin="0,0,6,0" />
-                                        <ComboBox MinWidth="155"
-                                                  MaxWidth="310"
+                                        <ComboBox MinWidth="185"
+                                                  MaxWidth="340"
                                                   ItemsSource="{Binding DeviceBar.Ports}"
                                                   SelectedItem="{Binding DeviceBar.SelectedPort}"
                                                   IsEnabled="{Binding DeviceBar.CanEditConnectionSettings}"
@@ -262,6 +266,20 @@
                                                 </DataTemplate>
                                             </ComboBox.ItemTemplate>
                                         </ComboBox>
+
+                                        <!-- Detected / Active Family Pill (Brand-less mode) -->
+                                        <Border Visibility="{Binding DeviceBar.HasActiveBrandBadge, Converter={StaticResource BoolToVis}}"
+                                                Background="{DynamicResource Brush_Primary}"
+                                                CornerRadius="4"
+                                                Padding="7,3"
+                                                Margin="0,0,8,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding DeviceBar.ActiveBrandBadgeText}"
+                                                       FontFamily="Consolas"
+                                                       FontSize="10.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#FFFFFF" />
+                                        </Border>
 
                                         <!-- Live Connection Dot Pill -->
                                         <Border CornerRadius="12"
@@ -524,64 +542,98 @@
                             </DockPanel>
 
                             <!-- Search + Filter Pills -->
-                            <Grid Grid.Row="1" Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" MaxWidth="420" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Row="1" Margin="0,0,0,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" MaxWidth="420" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
 
-                                <Grid Grid.Column="0">
-                                    <TextBox x:Name="CatalogTabSearchBox"
-                                             Text="{Binding CatalogSearchText, UpdateSourceTrigger=PropertyChanged}"
-                                             Padding="10,6"
-                                             FontSize="13" />
-                                    <TextBlock Text="{DynamicResource Str_CatalogSearchPlaceholder}"
-                                               Foreground="{DynamicResource Brush_TextMuted}"
-                                               FontSize="12.5"
-                                               Padding="11,7"
-                                               IsHitTestVisible="False">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Text, ElementName=CatalogTabSearchBox}" Value="">
-                                                        <Setter Property="Visibility" Value="Visible" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                    <Grid Grid.Column="0">
+                                        <TextBox x:Name="CatalogTabSearchBox"
+                                                 Text="{Binding CatalogSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                                 Padding="10,6"
+                                                 FontSize="13" />
+                                        <TextBlock Text="{DynamicResource Str_CatalogSearchPlaceholder}"
+                                                   Foreground="{DynamicResource Brush_TextMuted}"
+                                                   FontSize="12.5"
+                                                   Padding="11,7"
+                                                   IsHitTestVisible="False">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Text, ElementName=CatalogTabSearchBox}" Value="">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ToggleButton Content="{DynamicResource Str_CatalogTransportAll}"
+                                                      Style="{DynamicResource FilterPillButtonStyle}"
+                                                      IsChecked="{Binding IsFilterAll, Mode=OneWay}"
+                                                      Command="{Binding SelectCatalogFilterCommand}"
+                                                      CommandParameter="All" />
+                                        <ToggleButton Content="{DynamicResource Str_TransportSerialCom}"
+                                                      Style="{DynamicResource FilterPillButtonStyle}"
+                                                      IsChecked="{Binding IsFilterCom, Mode=OneWay}"
+                                                      Command="{Binding SelectCatalogFilterCommand}"
+                                                      CommandParameter="COM" />
+                                        <ToggleButton Content="{DynamicResource Str_TransportFeigNfc}"
+                                                      Style="{DynamicResource FilterPillButtonStyle}"
+                                                      IsChecked="{Binding IsFilterNfc, Mode=OneWay}"
+                                                      Command="{Binding SelectCatalogFilterCommand}"
+                                                      CommandParameter="NFC" />
+                                        <ToggleButton Content="{DynamicResource Str_TransportDaliBus}"
+                                                      Style="{DynamicResource FilterPillButtonStyle}"
+                                                      IsChecked="{Binding IsFilterDali, Mode=OneWay}"
+                                                      Command="{Binding SelectCatalogFilterCommand}"
+                                                      CommandParameter="DALI" />
+                                        <ToggleButton Content="{DynamicResource Str_CatalogFavoritesFilter}"
+                                                      Style="{DynamicResource FilterPillButtonStyle}"
+                                                      IsChecked="{Binding IsFilterFavorites, Mode=OneWay}"
+                                                      Command="{Binding SelectCatalogFilterCommand}"
+                                                      CommandParameter="Favorites" />
+                                    </StackPanel>
                                 </Grid>
 
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Unified Brand Filter Pills -->
+                                <StackPanel Orientation="Horizontal"
+                                            Margin="0,8,0,0"
+                                            Visibility="{Binding ShowCatalogBrandFilters, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{DynamicResource Str_CatalogBrandFilterLabel}"
+                                               VerticalAlignment="Center"
+                                               FontSize="12"
+                                               FontWeight="Medium"
+                                               Foreground="{DynamicResource Brush_TextSecondary}"
+                                               Margin="0,0,8,0" />
                                     <ToggleButton Content="{DynamicResource Str_CatalogTransportAll}"
                                                   Style="{DynamicResource FilterPillButtonStyle}"
-                                                  IsChecked="{Binding IsFilterAll, Mode=OneWay}"
-                                                  Command="{Binding SelectCatalogFilterCommand}"
+                                                  IsChecked="{Binding IsBrandFilterAll, Mode=OneWay}"
+                                                  Command="{Binding SelectCatalogBrandFilterCommand}"
                                                   CommandParameter="All" />
-                                    <ToggleButton Content="{DynamicResource Str_TransportSerialCom}"
+                                    <ToggleButton Content="Sosen"
                                                   Style="{DynamicResource FilterPillButtonStyle}"
-                                                  IsChecked="{Binding IsFilterCom, Mode=OneWay}"
-                                                  Command="{Binding SelectCatalogFilterCommand}"
-                                                  CommandParameter="COM" />
-                                    <ToggleButton Content="{DynamicResource Str_TransportFeigNfc}"
+                                                  IsChecked="{Binding IsBrandFilterSosen, Mode=OneWay}"
+                                                  Command="{Binding SelectCatalogBrandFilterCommand}"
+                                                  CommandParameter="sosen" />
+                                    <ToggleButton Content="T4TP"
                                                   Style="{DynamicResource FilterPillButtonStyle}"
-                                                  IsChecked="{Binding IsFilterNfc, Mode=OneWay}"
-                                                  Command="{Binding SelectCatalogFilterCommand}"
-                                                  CommandParameter="NFC" />
-                                    <ToggleButton Content="{DynamicResource Str_TransportDaliBus}"
+                                                  IsChecked="{Binding IsBrandFilterT4tp, Mode=OneWay}"
+                                                  Command="{Binding SelectCatalogBrandFilterCommand}"
+                                                  CommandParameter="t4tp" />
+                                    <ToggleButton Content="Multi-Prog"
                                                   Style="{DynamicResource FilterPillButtonStyle}"
-                                                  IsChecked="{Binding IsFilterDali, Mode=OneWay}"
-                                                  Command="{Binding SelectCatalogFilterCommand}"
-                                                  CommandParameter="DALI" />
-                                    <ToggleButton Content="{DynamicResource Str_CatalogFavoritesFilter}"
-                                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                                  IsChecked="{Binding IsFilterFavorites, Mode=OneWay}"
-                                                  Command="{Binding SelectCatalogFilterCommand}"
-                                                  CommandParameter="Favorites" />
+                                                  IsChecked="{Binding IsBrandFilterMultiProg, Mode=OneWay}"
+                                                  Command="{Binding SelectCatalogBrandFilterCommand}"
+                                                  CommandParameter="multiprog" />
                                 </StackPanel>
-                            </Grid>
+                            </StackPanel>
 
                             <!-- Loading Indicator -->
                             <Border Grid.Row="2"
@@ -687,6 +739,18 @@
 
                                             <StackPanel>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border Visibility="{Binding HasBrandBadge, Converter={StaticResource BoolToVis}}"
+                                                            Background="{DynamicResource Brush_Primary}"
+                                                            CornerRadius="4"
+                                                            Padding="6,1"
+                                                            Margin="0,0,8,0"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding BrandBadge}"
+                                                                   FontFamily="Consolas"
+                                                                   FontSize="10"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#FFFFFF" />
+                                                    </Border>
                                                     <TextBlock Text="{Binding DisplayTitle}"
                                                                FontWeight="SemiBold"
                                                                FontSize="13"
@@ -795,10 +859,17 @@
                                           RowHeight="28"
                                           FontSize="12.5">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Binding="{Binding Port.PortId}" Width="110">
+                                        <DataGridTextColumn Binding="{Binding Port.PortId}" Width="105">
                                             <DataGridTextColumn.HeaderTemplate>
                                                 <DataTemplate>
                                                     <TextBlock Text="{DynamicResource Str_ConnColPort}" FontWeight="SemiBold" />
+                                                </DataTemplate>
+                                            </DataGridTextColumn.HeaderTemplate>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Binding="{Binding ProgrammerLabel}" Width="165">
+                                            <DataGridTextColumn.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{DynamicResource Str_ConnColProgrammer}" FontWeight="SemiBold" />
                                                 </DataTemplate>
                                             </DataGridTextColumn.HeaderTemplate>
                                         </DataGridTextColumn>
@@ -964,7 +1035,31 @@
                                               FontSize="12.5"
                                               FontWeight="Medium"
                                               Foreground="{DynamicResource Brush_TextPrimary}"
-                                              Margin="0,0,0,2" />
+                                              Margin="0,0,0,10" />
+
+                                    <CheckBox Content="{DynamicResource Str_SettingsAutoConnectSingle}"
+                                              IsChecked="{Binding AutoConnectSingleProgrammer, Mode=TwoWay}"
+                                              FontSize="12.5"
+                                              FontWeight="Medium"
+                                              Foreground="{DynamicResource Brush_TextPrimary}"
+                                              Margin="0,0,0,4" />
+                                    <TextBlock Text="{DynamicResource Str_SettingsAutoConnectSingleHint}"
+                                               TextWrapping="Wrap"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource Brush_TextMuted}"
+                                               Margin="22,0,0,10" />
+
+                                    <CheckBox Content="{DynamicResource Str_SettingsAllowManualBrand}"
+                                              IsChecked="{Binding AllowManualBrandSelection, Mode=TwoWay}"
+                                              FontSize="12.5"
+                                              FontWeight="Medium"
+                                              Foreground="{DynamicResource Brush_TextPrimary}"
+                                              Margin="0,0,0,4" />
+                                    <TextBlock Text="{DynamicResource Str_SettingsAllowManualBrandHint}"
+                                               TextWrapping="Wrap"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource Brush_TextMuted}"
+                                               Margin="22,0,0,2" />
                                 </StackPanel>
                             </Border>
 

@@ -301,4 +301,25 @@
     <sys:String x:Key="Str_PartialModeTooltip">Sürücüye yazarken Çalışma Modunu programla.</sys:String>
     <sys:String x:Key="Str_PartialLockedTooltip">Bu kategorinin programlama seçimi sürücü tanımı tarafından kilitlidir.</sys:String>
 
+    <!-- Brand-less Auto Discovery & Unified Catalog (Phase B) -->
+    <sys:String x:Key="Str_StatusConnectedAuto">Bağlı (Oto)</sys:String>
+    <sys:String x:Key="Str_StatusConnectedAutoReadyFormat">{0} bağlandı ({1}) — sürücü ailesi 'Sürücüyü Oku' ile otomatik belirlenecek.</sys:String>
+    <sys:String x:Key="Str_StatusAutoDiscoveryFoundFormat">Hazır — {1} port içinde {0} programlayıcı algılandı.</sys:String>
+    <sys:String x:Key="Str_StatusAutoDiscoveryReadyFormat">Hazır ({0} port bulundu). Bir programlayıcı bağlayın veya Model Kataloğu'na göz atın.</sys:String>
+    <sys:String x:Key="Str_StatusPortRemovedDisconnectedFormat">{0} üzerindeki programlayıcı çıkarıldı — bağlantı güvenli şekilde kapatıldı.</sys:String>
+    <sys:String x:Key="Str_StatusAutoRoutingProbeFormat">{1} üzerinde sürücü algılanıyor ({0})...</sys:String>
+    <sys:String x:Key="Str_StatusAutoRouteFailedFormat">{0} üzerinde sürücü okunamadı: {1}</sys:String>
+    <sys:String x:Key="Str_StatusNoAdapterCandidates">Bu port için uyumlu adaptör adayı bulunamadı.</sys:String>
+    <sys:String x:Key="Str_StatusUnsupportedImportExtFormat">Desteklenmeyen dosya uzantısı '{0}'. Desteklenenler: .ssl, .mdl, .osrtup, .osrtux, .ini.</sys:String>
+    <sys:String x:Key="Str_StatusLoadingUnifiedCatalog">Tüm markaların birleşik kataloğu yükleniyor...</sys:String>
+    <sys:String x:Key="Str_StatusUnifiedCatalogLoadedFormat">Birleşik katalog hazır: {1} markadan toplam {0} model.</sys:String>
+    <sys:String x:Key="Str_CatalogBrandFilterLabel">Marka:</sys:String>
+    <sys:String x:Key="Str_ConnColProgrammer">Programlayıcı</sys:String>
+    <sys:String x:Key="Str_SettingsAutoConnectSingle">Tek programlayıcı algılandığında otomatik bağlan</sys:String>
+    <sys:String x:Key="Str_SettingsAutoConnectSingleHint">Bilgisayarda tam 1 adet Sosen, PRG-MUL2, FEIG NFC veya DALI programlayıcı algılandığında otomatik seçip bağlanır.</sys:String>
+    <sys:String x:Key="Str_SettingsAllowManualBrand">Manuel adaptör (marka) seçimine izin ver</sys:String>
+    <sys:String x:Key="Str_SettingsAllowManualBrandHint">Tanınmayan yeni donanımlar için kurtarma amaçlı üst araç çubuğundaki Marka seçicisini geri açar.</sys:String>
+    <sys:String x:Key="Str_UnsavedChangesTitle">Yazılmamış Değişiklikler</sys:String>
+    <sys:String x:Key="Str_UnsavedChangesPromptFormat">Henüz sürücüye yazılmamış {0} parametre değişikliği var. Bunları bırakıp devam etmek istiyor musunuz?</sys:String>
+
 </ResourceDictionary>

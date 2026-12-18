@@ -117,6 +117,55 @@ public sealed class AdapterRegistry : IAsyncDisposable
         }
     }
 
+    public async Task StopBrandAsync(string brandId)
+    {
+        if (string.IsNullOrWhiteSpace(brandId) || _disposed)
+        {
+            return;
+        }
+
+        AdapterProcessHost? hostToStop = null;
+        await _lifecycleLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (_hosts)
+            {
+                if (_hosts.TryGetValue(brandId, out var existing))
+                {
+                    hostToStop = existing;
+                    _hosts.Remove(brandId);
+                }
+            }
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+
+        if (hostToStop is not null)
+        {
+            try
+            {
+                await hostToStop.DisposeAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort adapter cleanup.
+            }
+        }
+    }
+
+    public int ActiveHostCount
+    {
+        get
+        {
+            lock (_hosts)
+            {
+                return _hosts.Values.Count(h => h.IsRunning);
+            }
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         List<AdapterProcessHost> hostsToDispose;

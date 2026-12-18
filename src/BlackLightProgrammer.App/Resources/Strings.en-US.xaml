@@ -301,4 +301,25 @@
     <sys:String x:Key="Str_PartialModeTooltip">Include Operating Mode when programming the driver.</sys:String>
     <sys:String x:Key="Str_PartialLockedTooltip">This category's programming selection is locked by the driver definition.</sys:String>
 
+    <!-- Brand-less Auto Discovery & Unified Catalog (Phase B) -->
+    <sys:String x:Key="Str_StatusConnectedAuto">Connected (Auto)</sys:String>
+    <sys:String x:Key="Str_StatusConnectedAutoReadyFormat">Connected to {0} ({1}) — click Read Driver to detect driver family automatically.</sys:String>
+    <sys:String x:Key="Str_StatusAutoDiscoveryFoundFormat">Ready — detected {0} programmer(s) across {1} port(s).</sys:String>
+    <sys:String x:Key="Str_StatusAutoDiscoveryReadyFormat">Ready ({0} port(s) found). Connect a programmer or browse the Model Catalog.</sys:String>
+    <sys:String x:Key="Str_StatusPortRemovedDisconnectedFormat">Programmer on {0} was unplugged — disconnected cleanly.</sys:String>
+    <sys:String x:Key="Str_StatusAutoRoutingProbeFormat">Detecting driver on {1} ({0})...</sys:String>
+    <sys:String x:Key="Str_StatusAutoRouteFailedFormat">Could not read driver on {0}: {1}</sys:String>
+    <sys:String x:Key="Str_StatusNoAdapterCandidates">No compatible adapter candidates found for this port.</sys:String>
+    <sys:String x:Key="Str_StatusUnsupportedImportExtFormat">Unsupported file extension '{0}'. Supported: .ssl, .mdl, .osrtup, .osrtux, .ini.</sys:String>
+    <sys:String x:Key="Str_StatusLoadingUnifiedCatalog">Loading unified catalog across all brands...</sys:String>
+    <sys:String x:Key="Str_StatusUnifiedCatalogLoadedFormat">Unified catalog ready: {0} models across {1} brand(s).</sys:String>
+    <sys:String x:Key="Str_CatalogBrandFilterLabel">Brand:</sys:String>
+    <sys:String x:Key="Str_ConnColProgrammer">Programmer</sys:String>
+    <sys:String x:Key="Str_SettingsAutoConnectSingle">Auto-connect when a single programmer is detected</sys:String>
+    <sys:String x:Key="Str_SettingsAutoConnectSingleHint">Automatically selects and connects when exactly one Sosen, PRG-MUL2, FEIG NFC, or DALI programmer is attached.</sys:String>
+    <sys:String x:Key="Str_SettingsAllowManualBrand">Allow manual adapter (brand) selection</sys:String>
+    <sys:String x:Key="Str_SettingsAllowManualBrandHint">Shows the Brand selector in the top toolbar as a fallback override for unrecognized hardware.</sys:String>
+    <sys:String x:Key="Str_UnsavedChangesTitle">Unsaved Changes</sys:String>
+    <sys:String x:Key="Str_UnsavedChangesPromptFormat">You have {0} unwritten parameter change(s). Discard them and continue?</sys:String>
+
 </ResourceDictionary>

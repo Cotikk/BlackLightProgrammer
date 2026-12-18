@@ -14,6 +14,7 @@ namespace BlackLightProgrammer.App.Views;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
+    private UsbDeviceMonitorService? _usbDeviceMonitor;
     private bool _initialized;
 
     public MainWindow(MainViewModel viewModel, AppSettings initialSettings)
@@ -109,6 +110,18 @@ public partial class MainWindow : Window
         _viewModel.RequestShutdownForUpdateHandler = () =>
         {
             return Dispatcher.InvokeAsync(Close).Task;
+        };
+
+        _viewModel.ConfirmDiscardUnsavedChangesHandler = promptMessage =>
+        {
+            var result = MessageBox.Show(
+                this,
+                promptMessage,
+                AppStrings.Get("Str_UnsavedChangesTitle"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No);
+            return result == MessageBoxResult.Yes;
         };
     }
 
@@ -254,12 +267,19 @@ public partial class MainWindow : Window
         }
 
         _initialized = true;
+        _usbDeviceMonitor = new UsbDeviceMonitorService(
+            Dispatcher,
+            () => _ = _viewModel.HandleUsbTopologyChangedAsync());
+        _usbDeviceMonitor.Attach(this);
+
         await _viewModel.InitializeAsync();
         _ = _viewModel.CheckForUpdatesSilentlyInBackgroundAsync();
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
+        _usbDeviceMonitor?.Dispose();
+        _usbDeviceMonitor = null;
         _viewModel.SaveCurrentSettings();
     }
 
