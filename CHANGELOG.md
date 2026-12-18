@@ -2,6 +2,15 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.2.3] - 2026-12-18
+
+Doğrudan (hızlı) yazma ana varsayılan mod haline getirildi; belirgin üst onay şeridi, canlı geçen süre, oturum yazım sayacı, sesli bildirim ve tek tuşla **`Kontrol Et` (`F6`)** doğrulama özelliği eklendi.
+
+### Yenilikler ve İyileştirmeler
+- **Doğrudan Yazma Ana Mod (`ConfirmBeforeWrite = false`):** `Sürücüye Yaz` (`F5`) ve `Programlayıcıya Yaz` artık varsayılan olarak onay penceresi açmadan doğrudan yazar; alt eylem çubuğundaki `Hızlı Yaz` kutucuğu kaldırılarak arayüz sadeleştirildi. Güvenlik kalkanı (aralık dışı değer, model uyuşmazlığı veya yazma/geri okuma hatası) her zaman devrede kalır; isteğe bağlı önizleme `Ayarlar -> Genel Tercihler` altından veya tek seferlik `Shift + Tık` / `Shift + F5` ile açılabilir.
+- **Belirgin Üst Yazım/Kontrol Şeridi + Canlı Süre + Oturum Sayacı:** Yazma veya kontrol sonrası üstte yüksek kontrastlı yeşil/turuncu/kırmızı onay şeridi görünür (`YAZILDI VE DOĞRULANDI · Sürücü #4 · 5 sn önce · 19:28:05`), geçen süre her saniye canlı akar ve Ayarlar'dan açılıp kapatılabilen kısa sesli bildirim çalar.
+- **Tek Tuşla `Kontrol Et` (`F6`) — "Bu Sürücü Zaten Ayarlı mı?":** Düzenleyicideki hedef parametreleri hiç bozmadan bağlı sürücüyü okuyup kıyaslar; birebir uyuşuyorsa **`BU SÜRÜCÜ ZATEN AYARLI`**, fark varsa **`BU SÜRÜCÜ HENÜZ YAZILMAMIŞ`** (değişen parametre özetiyle) şeridini gösterir.
+
 ## [v0.2.2] - 2026-12-18
 
 Türkçe arayüz metin düzeltmesi, boş ekran buton kırpılma giderimi ve tüm sekmeler/butonlar için monokrom vektör ikon sistemi eklendi.

@@ -26,6 +26,8 @@
 
     <Window.InputBindings>
         <KeyBinding Key="F5" Command="{Binding WriteDriverCommand}" />
+        <KeyBinding Key="F5" Modifiers="Shift" Command="{Binding WriteDriverWithPreviewCommand}" />
+        <KeyBinding Key="F6" Command="{Binding VerifyDriverCommand}" />
     </Window.InputBindings>
 
     <Border x:Name="RootWindowBorder"
@@ -932,17 +934,24 @@
                                                   DisplayMemberPath="DisplayName" />
                                     </StackPanel>
 
-                                    <CheckBox Content="{DynamicResource Str_SettingsQuickWrite}"
-                                              IsChecked="{Binding QuickWriteWithoutConfirmation, Mode=TwoWay}"
+                                    <CheckBox Content="{DynamicResource Str_SettingsConfirmBeforeWrite}"
+                                              IsChecked="{Binding ConfirmBeforeWrite, Mode=TwoWay}"
                                               FontSize="12.5"
                                               FontWeight="Medium"
                                               Foreground="{DynamicResource Brush_TextPrimary}"
                                               Margin="0,0,0,4" />
-                                    <TextBlock Text="{DynamicResource Str_SettingsQuickWriteHint}"
+                                    <TextBlock Text="{DynamicResource Str_SettingsConfirmBeforeWriteHint}"
                                                TextWrapping="Wrap"
                                                FontSize="11.5"
                                                Foreground="{DynamicResource Brush_TextMuted}"
-                                               Margin="22,0,0,0" />
+                                               Margin="22,0,0,10" />
+
+                                    <CheckBox Content="{DynamicResource Str_SettingsPlayWriteSound}"
+                                              IsChecked="{Binding PlaySoundOnWriteComplete, Mode=TwoWay}"
+                                              FontSize="12.5"
+                                              FontWeight="Medium"
+                                              Foreground="{DynamicResource Brush_TextPrimary}"
+                                              Margin="0,0,0,2" />
                                 </StackPanel>
                             </Border>
 

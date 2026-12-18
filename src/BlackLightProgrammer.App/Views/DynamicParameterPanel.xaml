@@ -284,6 +284,7 @@
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -362,8 +363,150 @@
                 </DockPanel>
             </Border>
 
+            <!-- Prominent Write / Verify Result Banner -->
+            <Border Grid.Row="1"
+                    Visibility="{Binding HasOperationBanner, Converter={StaticResource BoolToVis}}"
+                    BorderThickness="4,0,0,1"
+                    Padding="14,9">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="#FEF2F2" />
+                        <Setter Property="BorderBrush" Value="#DC2626" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsOperationBannerSuccess}" Value="True">
+                                <Setter Property="Background" Value="#ECFDF5" />
+                                <Setter Property="BorderBrush" Value="#16A34A" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsOperationBannerWarning}" Value="True">
+                                <Setter Property="Background" Value="#FFFBEB" />
+                                <Setter Property="BorderBrush" Value="#D97706" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="12,0,0,0">
+                        <Border CornerRadius="4"
+                                Padding="8,3"
+                                Margin="0,0,8,0"
+                                BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="#FFFFFF" />
+                                    <Setter Property="BorderBrush" Value="#FCA5A5" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsOperationBannerSuccess}" Value="True">
+                                            <Setter Property="BorderBrush" Value="#86EFAC" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsOperationBannerWarning}" Value="True">
+                                            <Setter Property="BorderBrush" Value="#FCD34D" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding OperationBannerMetaText}"
+                                       FontFamily="Consolas"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#991B1B" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsOperationBannerSuccess}" Value="True">
+                                                <Setter Property="Foreground" Value="#166534" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsOperationBannerWarning}" Value="True">
+                                                <Setter Property="Foreground" Value="#92400E" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Border>
+                        <Button Command="{Binding ResetSessionWriteCountCommand}"
+                                ToolTip="{DynamicResource Str_BannerResetCounterTooltip}"
+                                Visibility="{Binding HasSessionWriteCount, Converter={StaticResource BoolToVis}}"
+                                Padding="6,3"
+                                Margin="0,0,4,0"
+                                Background="Transparent"
+                                BorderThickness="0">
+                            <views:MonoIcon Data="{DynamicResource Icon_Reset}" IconSize="12.5" Margin="0" />
+                        </Button>
+                        <Button Content="✕"
+                                Command="{Binding DismissOperationBannerCommand}"
+                                ToolTip="{DynamicResource Str_BannerDismissTooltip}"
+                                Padding="6,2"
+                                FontSize="11"
+                                Background="Transparent"
+                                BorderThickness="0" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <views:MonoIcon IconSize="18" Margin="0,0,10,0">
+                            <views:MonoIcon.Style>
+                                <Style TargetType="{x:Type views:MonoIcon}">
+                                    <Setter Property="Data" Value="{DynamicResource Icon_AlertTriangle}" />
+                                    <Setter Property="Foreground" Value="#DC2626" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsOperationBannerSuccess}" Value="True">
+                                            <Setter Property="Data" Value="{DynamicResource Icon_CheckCircle}" />
+                                            <Setter Property="Foreground" Value="#16A34A" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsOperationBannerWarning}" Value="True">
+                                            <Setter Property="Data" Value="{DynamicResource Icon_AlertTriangle}" />
+                                            <Setter Property="Foreground" Value="#D97706" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </views:MonoIcon.Style>
+                        </views:MonoIcon>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding OperationBannerTitle}"
+                                       FontSize="12.5"
+                                       FontWeight="Bold">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#991B1B" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsOperationBannerSuccess}" Value="True">
+                                                <Setter Property="Foreground" Value="#14532D" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsOperationBannerWarning}" Value="True">
+                                                <Setter Property="Foreground" Value="#92400E" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding OperationBannerDetail}"
+                                       Visibility="{Binding HasOperationBannerDetail, Converter={StaticResource BoolToVis}}"
+                                       FontSize="11.5"
+                                       TextWrapping="Wrap"
+                                       Margin="0,1,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#7F1D1D" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsOperationBannerSuccess}" Value="True">
+                                                <Setter Property="Foreground" Value="#166534" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsOperationBannerWarning}" Value="True">
+                                                <Setter Property="Foreground" Value="#78350F" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
             <!-- Empty state -->
-            <TextBlock Grid.Row="1"
+            <TextBlock Grid.Row="2"
                        Text="{DynamicResource Str_NoModelSelected}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"
@@ -372,7 +515,7 @@
                        Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource InvBoolToVis}}" />
 
             <!-- Dynamic Group Tabs -->
-            <TabControl Grid.Row="1"
+            <TabControl Grid.Row="2"
                         ItemsSource="{Binding ParameterEditor.Groups}"
                         SelectedItem="{Binding ParameterEditor.SelectedGroup}"
                         Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}"
@@ -472,7 +615,7 @@
             </TabControl>
 
             <!-- Action Bar -->
-            <Border Grid.Row="2"
+            <Border Grid.Row="3"
                     Background="{DynamicResource Brush_Surface}"
                     BorderBrush="{DynamicResource Brush_Border}"
                     BorderThickness="0,1,0,0"
@@ -494,51 +637,11 @@
                                    FontSize="12"
                                    Foreground="{DynamicResource Brush_TextMuted}"
                                    Visibility="{Binding ShowDisconnectedActionHint, Converter={StaticResource BoolToVis}}" />
-                        <Border Visibility="{Binding HasQuickWriteBanner, Converter={StaticResource BoolToVis}}"
-                                CornerRadius="5"
-                                BorderThickness="1"
-                                Padding="10,4"
-                                Margin="10,0,0,0"
-                                VerticalAlignment="Center">
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Setter Property="Background" Value="#FEF2F2" />
-                                    <Setter Property="BorderBrush" Value="#FCA5A5" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsQuickWriteBannerSuccess}" Value="True">
-                                            <Setter Property="Background" Value="#F0FDF4" />
-                                            <Setter Property="BorderBrush" Value="#86EFAC" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                            <TextBlock Text="{Binding QuickWriteBannerText}"
-                                       FontSize="11.5"
-                                       FontWeight="SemiBold">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="#991B1B" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsQuickWriteBannerSuccess}" Value="True">
-                                                <Setter Property="Foreground" Value="#166534" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </Border>
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Right"
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Right">
-                        <CheckBox Content="{DynamicResource Str_QuickWriteToggle}"
-                                  IsChecked="{Binding QuickWriteWithoutConfirmation, Mode=TwoWay}"
-                                  ToolTip="{DynamicResource Str_QuickWriteTooltip}"
-                                  VerticalAlignment="Center"
-                                  Margin="0,0,10,0"
-                                  FontSize="12"
-                                  Foreground="{DynamicResource Brush_TextSecondary}" />
                         <Button Command="{Binding ReadProgrammerCommand}"
                                 Visibility="{Binding DeviceBar.SupportsProgrammerMemory, Converter={StaticResource BoolToVis}}"
                                 Padding="9,5"
@@ -563,6 +666,15 @@
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <views:MonoIcon Data="{DynamicResource Icon_ReadDriver}" IconSize="13.5" />
                                 <TextBlock Text="{DynamicResource Str_ReadDriver}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding VerifyDriverCommand}"
+                                ToolTip="{DynamicResource Str_VerifyDriverTooltip}"
+                                Padding="9,5"
+                                Margin="0,0,6,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <views:MonoIcon Data="{DynamicResource Icon_Verify}" IconSize="13.5" />
+                                <TextBlock Text="{DynamicResource Str_VerifyDriver}" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button Command="{Binding WriteDriverCommand}"

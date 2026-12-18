@@ -126,6 +126,14 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
                 Assert.NotNull(Application.Current.TryFindResource("Icon_Settings"));
                 Assert.NotNull(Application.Current.TryFindResource("Icon_ReadDriver"));
                 Assert.NotNull(Application.Current.TryFindResource("Icon_WriteDriver"));
+                Assert.NotNull(Application.Current.TryFindResource("Icon_Verify"));
+                Assert.NotNull(Application.Current.TryFindResource("Icon_CheckCircle"));
+                Assert.NotNull(Application.Current.TryFindResource("Icon_AlertTriangle"));
+
+                // Direct write is primary by default (ConfirmBeforeWrite = false, audio feedback = true).
+                Assert.False(vm.ConfirmBeforeWrite);
+                Assert.True(vm.PlaySoundOnWriteComplete);
+                Assert.Equal("Sürücüye Yaz", vm.WriteDriverButtonText);
 
                 // Verify layout measurement succeeds cleanly at minimum width (1024px) in Turkish.
                 window.Measure(new Size(1024, 720));
@@ -134,12 +142,15 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
 
                 // Exercise live language switch both ways after MainWindow bindings are hooked.
                 LocalizationService.ApplyLanguage(LocalizationService.EnglishCode);
-                Assert.Equal("Write Driver...", vm.WriteDriverButtonText);
-
-                vm.QuickWriteWithoutConfirmation = true;
                 Assert.Equal("Write Driver", vm.WriteDriverButtonText);
 
+                vm.ConfirmBeforeWrite = true;
+                Assert.Equal("Write Driver...", vm.WriteDriverButtonText);
+
                 LocalizationService.ApplyLanguage(LocalizationService.TurkishCode);
+                Assert.Equal("Sürücüye Yaz...", vm.WriteDriverButtonText);
+
+                vm.ConfirmBeforeWrite = false;
                 Assert.Equal("Sürücüye Yaz", vm.WriteDriverButtonText);
             }
             finally

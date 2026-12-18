@@ -2,6 +2,9 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Media;
+using System.Windows;
+using System.Windows.Threading;
 using BlackLightProgrammer.App.Services;
 using BlackLightProgrammer.Core.Models;
 using BlackLightProgrammer.Core.Services;
@@ -17,6 +20,14 @@ public enum WorkspaceTab
     ConnectionAndDevice = 2,
     Logs = 3,
     Settings = 4
+}
+
+public enum OperationBannerSeverity
+{
+    None = 0,
+    Success = 1,
+    Warning = 2,
+    Error = 3
 }
 
 public sealed record TransportFilterOption(TransportKind? Transport, string DisplayText);
@@ -72,8 +83,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private AdapterProcessHost? _activeHost;
     private UpdateCheckResult? _latestUpdateResult;
-    private string? _lastQuickWriteBannerKey;
-    private DateTime? _lastQuickWriteTime;
+    private readonly DispatcherTimer? _bannerElapsedTimer;
+    private string? _bannerTitleKey;
+    private Func<string>? _bannerDetailFactory;
+    private DateTime? _bannerTimestamp;
+    private int? _bannerDriverNumber;
     private string? _loadedCatalogBrandId;
     private bool _suppressBrandChange;
     private bool _suppressLanguageChange;
@@ -116,16 +130,25 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private bool _autoCheckUpdatesOnStartup = true;
 
     [ObservableProperty]
-    private bool _quickWriteWithoutConfirmation;
+    private bool _confirmBeforeWrite;
 
     [ObservableProperty]
-    private string _quickWriteBannerText = string.Empty;
+    private bool _playSoundOnWriteComplete = true;
 
     [ObservableProperty]
-    private bool _hasQuickWriteBanner;
+    private OperationBannerSeverity _operationBannerSeverity;
 
     [ObservableProperty]
-    private bool _isQuickWriteBannerSuccess;
+    private string _operationBannerTitle = string.Empty;
+
+    [ObservableProperty]
+    private string _operationBannerDetail = string.Empty;
+
+    [ObservableProperty]
+    private string _operationBannerMetaText = string.Empty;
+
+    [ObservableProperty]
+    private int _sessionWriteCount;
 
     [ObservableProperty]
     private string _updateStatusText;
@@ -187,6 +210,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _suppressLanguageChange = true;
         _selectedLanguage = ResolveLanguageOption(LocalizationService.CurrentLanguageCode);
         _suppressLanguageChange = false;
+
+        if (Application.Current?.Dispatcher is { } uiDispatcher)
+        {
+            _bannerElapsedTimer = new DispatcherTimer(
+                TimeSpan.FromSeconds(1),
+                DispatcherPriority.Background,
+                (_, _) => RefreshOperationBannerMetaText(),
+                uiDispatcher);
+            _bannerElapsedTimer.Stop();
+        }
 
         LocalizationService.LanguageChanged += OnLanguageChanged;
         DeviceBar.PropertyChanged += OnDeviceBarPropertyChanged;
@@ -260,6 +293,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ParameterEditor.HasSchema &&
         (DeviceBar.ActiveCapabilities?.SupportsDriverReadWrite ?? false);
 
+    public bool CanVerifyDriver => CanWriteDriver;
+
     public bool CanReadProgrammer =>
         !IsBusy &&
         DeviceBar.IsConnected &&
@@ -277,17 +312,31 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public bool ShowDisconnectedActionHint => !DeviceBar.IsConnected;
 
-    public string WriteDriverButtonText => QuickWriteWithoutConfirmation
-        ? AppStrings.Get("Str_WriteDriverDirect")
-        : AppStrings.Get("Str_WriteDriver");
+    public bool HasOperationBanner => OperationBannerSeverity != OperationBannerSeverity.None;
 
-    public string WriteProgrammerButtonText => QuickWriteWithoutConfirmation
-        ? AppStrings.Get("Str_WriteProgrammerDirect")
-        : AppStrings.Get("Str_WriteProgrammer");
+    public bool IsOperationBannerSuccess => OperationBannerSeverity == OperationBannerSeverity.Success;
+
+    public bool IsOperationBannerWarning => OperationBannerSeverity == OperationBannerSeverity.Warning;
+
+    public bool IsOperationBannerError => OperationBannerSeverity == OperationBannerSeverity.Error;
+
+    public bool HasOperationBannerDetail => !string.IsNullOrWhiteSpace(OperationBannerDetail);
+
+    public bool HasSessionWriteCount => SessionWriteCount > 0;
+
+    public string WriteDriverButtonText => ConfirmBeforeWrite
+        ? AppStrings.Get("Str_WriteDriver")
+        : AppStrings.Get("Str_WriteDriverDirect");
+
+    public string WriteProgrammerButtonText => ConfirmBeforeWrite
+        ? AppStrings.Get("Str_WriteProgrammer")
+        : AppStrings.Get("Str_WriteProgrammerDirect");
 
     public Func<WriteDiffViewModel, bool?>? ShowWriteDiffDialogHandler { get; set; }
 
     public Func<bool>? IsShiftPressedHandler { get; set; }
+
+    public Action<bool>? PlayAudioCueHandler { get; set; }
 
     public Action<ParameterEditorViewModel>? ShowModelDetailsHandler { get; set; }
 
@@ -353,7 +402,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    partial void OnQuickWriteWithoutConfirmationChanged(bool value)
+    partial void OnConfirmBeforeWriteChanged(bool value)
     {
         OnPropertyChanged(nameof(WriteDriverButtonText));
         OnPropertyChanged(nameof(WriteProgrammerButtonText));
@@ -362,6 +411,32 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             SaveCurrentSettings();
         }
+    }
+
+    partial void OnPlaySoundOnWriteCompleteChanged(bool value)
+    {
+        if (_initialized)
+        {
+            SaveCurrentSettings();
+        }
+    }
+
+    partial void OnOperationBannerSeverityChanged(OperationBannerSeverity value)
+    {
+        OnPropertyChanged(nameof(HasOperationBanner));
+        OnPropertyChanged(nameof(IsOperationBannerSuccess));
+        OnPropertyChanged(nameof(IsOperationBannerWarning));
+        OnPropertyChanged(nameof(IsOperationBannerError));
+    }
+
+    partial void OnOperationBannerDetailChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasOperationBannerDetail));
+    }
+
+    partial void OnSessionWriteCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(HasSessionWriteCount));
     }
 
     partial void OnHasAvailableUpdateChanged(bool value) => NotifyUpdateCommands();
@@ -400,7 +475,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var settings = _settingsService.Load();
         CaptureConsole.IsExpanded = settings.IsCaptureConsoleExpanded;
         AutoCheckUpdatesOnStartup = settings.AutoCheckUpdatesOnStartup;
-        QuickWriteWithoutConfirmation = settings.QuickWriteWithoutConfirmation;
+        ConfirmBeforeWrite = settings.ConfirmBeforeWrite;
+        PlaySoundOnWriteComplete = settings.PlaySoundOnWriteComplete;
 
         var resolvedLang = LocalizationService.ResolveInitialLanguageCode(settings.LanguageCode);
         if (!string.Equals(resolvedLang, LocalizationService.CurrentLanguageCode, StringComparison.OrdinalIgnoreCase))
@@ -664,7 +740,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         await ExecuteSafeAsync(async () =>
         {
-            ClearQuickWriteBanner();
+            ClearOperationBanner();
             var snapshot = await _activeHost.ReadDriverAsync(modelId: null, target);
             var resolvedModelId = string.IsNullOrWhiteSpace(snapshot.ModelId)
                 ? snapshot.ReportedHardwareModelId
@@ -674,6 +750,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 (ParameterEditor.Schema is null ||
                  !string.Equals(ParameterEditor.Schema.ModelId, resolvedModelId, StringComparison.OrdinalIgnoreCase)))
             {
+                SessionWriteCount = 0;
                 var schema = await _activeHost.GetModelSchemaAsync(resolvedModelId);
                 ParameterEditor.LoadSchema(schema);
                 SyncCatalogSelection(resolvedModelId);
@@ -691,8 +768,98 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         });
     }
 
+    [RelayCommand(CanExecute = nameof(CanVerifyDriver))]
+    private async Task VerifyDriverAsync()
+    {
+        if (!CanVerifyDriver || _activeHost is null || ParameterEditor.Schema is null)
+        {
+            if (!DeviceBar.IsConnected)
+            {
+                StatusText = AppStrings.Get("Str_StatusConnectRequired");
+            }
+
+            return;
+        }
+
+        if (!DeviceBar.TryBuildTargetAddress(out var target, out var targetError))
+        {
+            StatusText = targetError!;
+            return;
+        }
+
+        var schema = ParameterEditor.Schema;
+        var proposed = ParameterEditor.BuildProposedSnapshot();
+
+        await ExecuteSafeAsync(async () =>
+        {
+            StatusText = AppStrings.Get("Str_StatusVerifyingDriver");
+            var snapshot = await _activeHost.ReadDriverAsync(modelId: null, target);
+
+            var reportedModelId = !string.IsNullOrWhiteSpace(snapshot.ReportedHardwareModelId)
+                ? snapshot.ReportedHardwareModelId
+                : snapshot.ModelId;
+
+            if (!string.IsNullOrWhiteSpace(reportedModelId) &&
+                !string.Equals(reportedModelId.Trim(), schema.ModelId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                var capturedReported = reportedModelId;
+                var capturedExpected = schema.ModelId;
+                ShowOperationBanner(
+                    OperationBannerSeverity.Warning,
+                    "Str_BannerVerifyModelMismatchTitle",
+                    () => AppStrings.Format("Str_BannerVerifyModelMismatchDetailFormat", capturedReported, capturedExpected),
+                    driverNumber: null);
+                StatusText = AppStrings.Format("Str_BannerVerifyModelMismatchDetailFormat", capturedReported, capturedExpected);
+                PlayAudioCue(isSuccess: false);
+                return;
+            }
+
+            var comparison = _writeSafetyCoordinator.CompareReadback(schema, proposed, snapshot);
+            if (comparison.Mismatches.Count == 0)
+            {
+                ShowOperationBanner(
+                    OperationBannerSeverity.Success,
+                    "Str_BannerVerifyMatchedTitle",
+                    () => AppStrings.Get("Str_BannerVerifyMatchedDetail"),
+                    driverNumber: null);
+                StatusText = AppStrings.Format("Str_StatusVerifyMatchedFormat", schema.ModelId);
+                PlayAudioCue(isSuccess: true);
+            }
+            else
+            {
+                var capturedMismatches = comparison.Mismatches.ToArray();
+                ShowOperationBanner(
+                    OperationBannerSeverity.Warning,
+                    "Str_BannerVerifyMismatchTitle",
+                    () =>
+                    {
+                        var summary = string.Join("; ", capturedMismatches.Take(3).Select(m =>
+                        {
+                            var label = LocalizationService.TranslateParameterLabel(m.Key, m.Label);
+                            var unitSuffix = string.IsNullOrWhiteSpace(m.Unit) ? string.Empty : $" {m.Unit}";
+                            return $"{label}: {m.Baseline.ToDisplayString()}{unitSuffix} → {m.Proposed.ToDisplayString()}{unitSuffix}";
+                        }));
+                        if (capturedMismatches.Length > 3)
+                        {
+                            summary += $" (+{capturedMismatches.Length - 3})";
+                        }
+
+                        return AppStrings.Format("Str_BannerVerifyMismatchDetailFormat", capturedMismatches.Length, summary);
+                    },
+                    driverNumber: null);
+                StatusText = AppStrings.Format("Str_StatusVerifyMismatchFormat", schema.ModelId, capturedMismatches.Length);
+                PlayAudioCue(isSuccess: false);
+            }
+        });
+    }
+
     [RelayCommand(CanExecute = nameof(CanWriteDriver))]
-    private async Task WriteDriverAsync()
+    private Task WriteDriverAsync() => WriteDriverInternalAsync(forcePreviewOverride: false);
+
+    [RelayCommand(CanExecute = nameof(CanWriteDriver))]
+    private Task WriteDriverWithPreviewAsync() => WriteDriverInternalAsync(forcePreviewOverride: true);
+
+    private async Task WriteDriverInternalAsync(bool forcePreviewOverride)
     {
         if (!CanWriteDriver || ParameterEditor.Schema is null)
         {
@@ -715,6 +882,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             WriteTargetKind.Driver,
             schema,
             preflight,
+            forcePreviewOverride,
             async (forceOverride, ct) =>
             {
                 try
@@ -746,13 +914,24 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                             "Str_BaselineLiveReadFormat",
                             hwModel);
 
+                        SessionWriteCount++;
+                        ShowWriteResultBanner(result, schema.ModelId, SessionWriteCount);
+                        PlayAudioCue(isSuccess: true);
+
                         StatusText = result.VerifiedByReadback
                             ? AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", schema.ModelId)
                             : AppStrings.Format("Str_StatusWriteDriverUnverifiedFormat", schema.ModelId);
                     }
                     else
                     {
-                        StatusText = AppStrings.Format("Str_StatusWriteFailedFormat", result.ErrorMessage ?? string.Empty);
+                        var errText = result.ErrorMessage ?? string.Empty;
+                        ShowOperationBanner(
+                            OperationBannerSeverity.Error,
+                            "Str_BannerWriteFailedTitle",
+                            () => errText,
+                            driverNumber: null);
+                        PlayAudioCue(isSuccess: false);
+                        StatusText = AppStrings.Format("Str_StatusWriteFailedFormat", errText);
                     }
 
                     return result;
@@ -775,7 +954,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         await ExecuteSafeAsync(async () =>
         {
-            ClearQuickWriteBanner();
+            ClearOperationBanner();
             var snapshot = await _activeHost.ReadProgrammerAsync(modelId: null);
             var resolvedModelId = string.IsNullOrWhiteSpace(snapshot.ModelId)
                 ? snapshot.ReportedHardwareModelId
@@ -819,6 +998,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             WriteTargetKind.Programmer,
             schema,
             preflight,
+            forcePreviewOverride: false,
             async (forceOverride, ct) =>
             {
                 if (!preflight.IsValid)
@@ -914,16 +1094,17 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         WriteTargetKind targetKind,
         DriverSchema schema,
         WritePreflightReport preflight,
+        bool forcePreviewOverride,
         Func<bool, CancellationToken, Task<WriteExecutionResult>> executeWriteAsync)
     {
         var dialogVm = new WriteDiffViewModel(targetKind, schema, preflight, executeWriteAsync);
-        var forcePreview = IsShiftPressedHandler?.Invoke() ?? false;
-        var canQuickWrite = QuickWriteWithoutConfirmation &&
-                            !forcePreview &&
-                            preflight.IsValid &&
-                            !preflight.HasModelMismatch;
+        var forcePreview = forcePreviewOverride || (IsShiftPressedHandler?.Invoke() ?? false);
+        var canDirectWrite = !ConfirmBeforeWrite &&
+                             !forcePreview &&
+                             preflight.IsValid &&
+                             !preflight.HasModelMismatch;
 
-        if (!canQuickWrite)
+        if (!canDirectWrite)
         {
             ShowWriteDiffDialogHandler?.Invoke(dialogVm);
             return;
@@ -938,15 +1119,25 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 var result = await executeWriteAsync(false, CancellationToken.None);
                 if (result.Succeeded)
                 {
-                    var badgeKey = result.VerifiedByReadback
-                        ? "Str_QuickWriteSuccessBadgeFormat"
-                        : "Str_QuickWriteUnverifiedBadgeFormat";
-                    SetQuickWriteBanner(badgeKey, DateTime.Now, isSuccess: true);
+                    if (targetKind == WriteTargetKind.Programmer)
+                    {
+                        ShowWriteResultBanner(result, schema.ModelId, driverNumber: null);
+                        PlayAudioCue(isSuccess: true);
+                    }
                 }
                 else
                 {
                     failureResult = result;
-                    SetQuickWriteBanner("Str_QuickWriteFailedBadgeFormat", DateTime.Now, isSuccess: false);
+                    if (targetKind == WriteTargetKind.Programmer)
+                    {
+                        var errText = result.ErrorMessage ?? string.Empty;
+                        ShowOperationBanner(
+                            OperationBannerSeverity.Error,
+                            "Str_BannerWriteFailedTitle",
+                            () => errText,
+                            driverNumber: null);
+                        PlayAudioCue(isSuccess: false);
+                    }
                 }
             }
             catch (Exception ex)
@@ -956,7 +1147,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     VerifiedByReadback: false,
                     ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
                     ErrorMessage: ex.Message);
-                SetQuickWriteBanner("Str_QuickWriteFailedBadgeFormat", DateTime.Now, isSuccess: false);
+                var errMsg = ex.Message;
+                ShowOperationBanner(
+                    OperationBannerSeverity.Error,
+                    "Str_BannerWriteFailedTitle",
+                    () => errMsg,
+                    driverNumber: null);
+                PlayAudioCue(isSuccess: false);
                 if (ex is not AdapterCrashedException)
                 {
                     StatusText = AppStrings.Format("Str_StatusWriteFailedFormat", ex.Message);
@@ -971,27 +1168,166 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    private void ClearQuickWriteBanner()
+    private void ShowWriteResultBanner(WriteExecutionResult result, string modelId, int? driverNumber)
     {
-        _lastQuickWriteBannerKey = null;
-        _lastQuickWriteTime = null;
-        HasQuickWriteBanner = false;
-        QuickWriteBannerText = string.Empty;
+        var titleKey = result.VerifiedByReadback
+            ? "Str_BannerWriteVerifiedTitle"
+            : "Str_BannerWriteUnverifiedTitle";
+
+        Func<string> detailFactory;
+        if (result.QuantizedAdjustments is { Count: > 0 } adjustments)
+        {
+            var capturedAdjustments = adjustments.ToArray();
+            detailFactory = () =>
+            {
+                var details = string.Join("; ", capturedAdjustments.Select(a =>
+                {
+                    var label = LocalizationService.TranslateParameterLabel(a.Key, a.Label);
+                    var unitSuffix = string.IsNullOrWhiteSpace(a.Unit) ? string.Empty : $" {a.Unit}";
+                    return $"{label}: {a.Proposed.ToDisplayString()}{unitSuffix} → {a.Baseline.ToDisplayString()}{unitSuffix}";
+                }));
+                return AppStrings.Format("Str_BannerWriteQuantizedDetailFormat", details);
+            };
+        }
+        else
+        {
+            var capturedModelId = modelId;
+            var verified = result.VerifiedByReadback;
+            detailFactory = () => verified
+                ? AppStrings.Format("Str_StatusWriteDriverVerifiedFormat", capturedModelId)
+                : AppStrings.Format("Str_StatusWriteDriverUnverifiedFormat", capturedModelId);
+        }
+
+        ShowOperationBanner(OperationBannerSeverity.Success, titleKey, detailFactory, driverNumber);
     }
 
-    private void SetQuickWriteBanner(string resourceKey, DateTime timestamp, bool isSuccess)
+    private void ShowOperationBanner(
+        OperationBannerSeverity severity,
+        string titleResourceKey,
+        Func<string>? detailFactory,
+        int? driverNumber)
     {
-        _lastQuickWriteBannerKey = resourceKey;
-        _lastQuickWriteTime = timestamp;
-        QuickWriteBannerText = AppStrings.Format(resourceKey, timestamp);
-        IsQuickWriteBannerSuccess = isSuccess;
-        HasQuickWriteBanner = true;
+        _bannerTitleKey = titleResourceKey;
+        _bannerDetailFactory = detailFactory;
+        _bannerTimestamp = DateTime.Now;
+        _bannerDriverNumber = driverNumber;
+
+        OperationBannerSeverity = severity;
+        RefreshOperationBannerContent();
+        _bannerElapsedTimer?.Start();
+    }
+
+    private void RefreshOperationBannerContent()
+    {
+        if (!HasOperationBanner || string.IsNullOrWhiteSpace(_bannerTitleKey))
+        {
+            return;
+        }
+
+        OperationBannerTitle = AppStrings.Get(_bannerTitleKey);
+        OperationBannerDetail = _bannerDetailFactory?.Invoke() ?? string.Empty;
+        RefreshOperationBannerMetaText();
+    }
+
+    private void RefreshOperationBannerMetaText()
+    {
+        if (!HasOperationBanner || !_bannerTimestamp.HasValue)
+        {
+            OperationBannerMetaText = string.Empty;
+            return;
+        }
+
+        var parts = new List<string>(3);
+        if (_bannerDriverNumber is > 0)
+        {
+            parts.Add(AppStrings.Format("Str_BannerDriverCountFormat", _bannerDriverNumber.Value));
+        }
+
+        var elapsed = DateTime.Now - _bannerTimestamp.Value;
+        var elapsedSeconds = Math.Max(0, (int)elapsed.TotalSeconds);
+        string elapsedText;
+        if (elapsedSeconds < 2)
+        {
+            elapsedText = AppStrings.Get("Str_BannerElapsedJustNow");
+        }
+        else if (elapsedSeconds < 60)
+        {
+            elapsedText = AppStrings.Format("Str_BannerElapsedSecondsFormat", elapsedSeconds);
+        }
+        else
+        {
+            elapsedText = AppStrings.Format("Str_BannerElapsedMinutesFormat", Math.Max(1, (int)elapsed.TotalMinutes));
+        }
+
+        parts.Add(elapsedText);
+        parts.Add(_bannerTimestamp.Value.ToString("HH:mm:ss", LocalizationService.CurrentUiCulture));
+        OperationBannerMetaText = string.Join("  ·  ", parts);
+    }
+
+    private void ClearOperationBanner()
+    {
+        _bannerElapsedTimer?.Stop();
+        _bannerTitleKey = null;
+        _bannerDetailFactory = null;
+        _bannerTimestamp = null;
+        _bannerDriverNumber = null;
+        OperationBannerSeverity = OperationBannerSeverity.None;
+        OperationBannerTitle = string.Empty;
+        OperationBannerDetail = string.Empty;
+        OperationBannerMetaText = string.Empty;
+    }
+
+    private void PlayAudioCue(bool isSuccess)
+    {
+        if (!PlaySoundOnWriteComplete)
+        {
+            return;
+        }
+
+        if (PlayAudioCueHandler is not null)
+        {
+            PlayAudioCueHandler.Invoke(isSuccess);
+            return;
+        }
+
+        try
+        {
+            if (isSuccess)
+            {
+                SystemSounds.Asterisk.Play();
+            }
+            else
+            {
+                SystemSounds.Hand.Play();
+            }
+        }
+        catch
+        {
+            // Audio feedback is best-effort.
+        }
+    }
+
+    [RelayCommand]
+    private void DismissOperationBanner()
+    {
+        ClearOperationBanner();
+    }
+
+    [RelayCommand]
+    private void ResetSessionWriteCount()
+    {
+        SessionWriteCount = 0;
+        if (_bannerDriverNumber is not null)
+        {
+            _bannerDriverNumber = null;
+            RefreshOperationBannerMetaText();
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanResetDefaults))]
     private void ResetDefaults()
     {
-        ClearQuickWriteBanner();
+        ClearOperationBanner();
         ParameterEditor.ResetToDefaults();
         NotifyActionCommands();
     }
@@ -1023,7 +1359,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             }
 
             var schema = await _activeHost.GetModelSchemaAsync(vendorFile.ModelId);
-            ClearQuickWriteBanner();
+            SessionWriteCount = 0;
+            ClearOperationBanner();
             ParameterEditor.LoadSchema(schema);
             var vendorFileName = Path.GetFileName(vendorFile.FilePath);
             ParameterEditor.ApplySnapshot(
@@ -1317,7 +1654,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 IsCaptureConsoleExpanded = CaptureConsole.IsExpanded,
                 FavoriteModelIds = _favoriteModelIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray(),
                 AutoCheckUpdatesOnStartup = AutoCheckUpdatesOnStartup,
-                QuickWriteWithoutConfirmation = QuickWriteWithoutConfirmation,
+                ConfirmBeforeWrite = ConfirmBeforeWrite,
+                PlaySoundOnWriteComplete = PlaySoundOnWriteComplete,
                 LanguageCode = SelectedLanguage?.Code ?? LocalizationService.CurrentLanguageCode
             });
         }
@@ -1329,6 +1667,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _bannerElapsedTimer?.Stop();
         LocalizationService.LanguageChanged -= OnLanguageChanged;
         SaveCurrentSettings();
 
@@ -1390,10 +1729,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(WriteDriverButtonText));
         OnPropertyChanged(nameof(WriteProgrammerButtonText));
 
-        if (HasQuickWriteBanner && _lastQuickWriteBannerKey is not null && _lastQuickWriteTime.HasValue)
-        {
-            QuickWriteBannerText = AppStrings.Format(_lastQuickWriteBannerKey, _lastQuickWriteTime.Value);
-        }
+        RefreshOperationBannerContent();
 
         UpdateLeaseStatus();
 
@@ -1550,7 +1886,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         AllModels.Clear();
         SelectedModel = null;
         ApplyModelFilter();
-        ClearQuickWriteBanner();
+        SessionWriteCount = 0;
+        ClearOperationBanner();
         ParameterEditor.Clear();
         NotifyActionCommands();
     }
@@ -1572,7 +1909,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private async Task LoadModelSchemaInternalAsync(AdapterProcessHost host, string modelId)
     {
-        ClearQuickWriteBanner();
+        SessionWriteCount = 0;
+        ClearOperationBanner();
         var schema = await host.GetModelSchemaAsync(modelId);
         ParameterEditor.LoadSchema(schema);
         NotifyActionCommands();
@@ -1767,6 +2105,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private void NotifyActionCommands()
     {
         OnPropertyChanged(nameof(CanReadDriver));
+        OnPropertyChanged(nameof(CanVerifyDriver));
         OnPropertyChanged(nameof(CanWriteDriver));
         OnPropertyChanged(nameof(CanReadProgrammer));
         OnPropertyChanged(nameof(CanWriteProgrammer));
@@ -1781,7 +2120,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ImportVendorFileCommand.NotifyCanExecuteChanged();
         ExportVendorFileCommand.NotifyCanExecuteChanged();
         ReadDriverCommand.NotifyCanExecuteChanged();
+        VerifyDriverCommand.NotifyCanExecuteChanged();
         WriteDriverCommand.NotifyCanExecuteChanged();
+        WriteDriverWithPreviewCommand.NotifyCanExecuteChanged();
         ReadProgrammerCommand.NotifyCanExecuteChanged();
         WriteProgrammerCommand.NotifyCanExecuteChanged();
         ResetDefaultsCommand.NotifyCanExecuteChanged();
