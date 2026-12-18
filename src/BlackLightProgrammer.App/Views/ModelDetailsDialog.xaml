@@ -9,7 +9,7 @@
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResize"
         Icon="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-icon.ico"
-        Background="#F8F9FA">
+        Background="{DynamicResource Brush_Canvas}">
     <Grid Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -18,8 +18,8 @@
         </Grid.RowDefinitions>
 
         <Border Grid.Row="0"
-                Background="#FFFFFF"
-                BorderBrush="#E2E8F0"
+                Background="{DynamicResource Brush_Surface}"
+                BorderBrush="{DynamicResource Brush_Border}"
                 BorderThickness="1"
                 CornerRadius="6"
                 Padding="12,10"
@@ -28,17 +28,17 @@
                 <TextBlock x:Name="TitleText"
                            FontSize="16"
                            FontWeight="SemiBold"
-                           Foreground="#18181B" />
+                           Foreground="{DynamicResource Brush_TextPrimary}" />
                 <TextBlock x:Name="SubtitleText"
                            FontSize="12"
-                           Foreground="#52525B"
+                           Foreground="{DynamicResource Brush_TextSecondary}"
                            Margin="0,3,0,0" />
             </StackPanel>
         </Border>
 
         <Border Grid.Row="1"
-                Background="#FFFFFF"
-                BorderBrush="#E2E8F0"
+                Background="{DynamicResource Brush_Surface}"
+                BorderBrush="{DynamicResource Brush_Border}"
                 BorderThickness="1"
                 CornerRadius="6"
                 Padding="8">
@@ -50,7 +50,7 @@
                       HeadersVisibility="Column"
                       GridLinesVisibility="Horizontal"
                       BorderThickness="0"
-                      Background="#FFFFFF"
+                      Background="{DynamicResource Brush_Surface}"
                       RowHeight="26"
                       FontSize="12.5">
                 <DataGrid.Columns>

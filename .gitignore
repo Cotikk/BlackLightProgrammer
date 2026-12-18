@@ -16,5 +16,6 @@ logs/
 *.user
 *.suo
 
-# Local AI agent rules
+# Local AI agent rules & knowledge graph outputs
 .agents/
+graphify-out/

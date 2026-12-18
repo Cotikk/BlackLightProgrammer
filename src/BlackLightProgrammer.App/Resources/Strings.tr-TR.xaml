@@ -322,4 +322,10 @@
     <sys:String x:Key="Str_UnsavedChangesTitle">Yazılmamış Değişiklikler</sys:String>
     <sys:String x:Key="Str_UnsavedChangesPromptFormat">Henüz sürücüye yazılmamış {0} parametre değişikliği var. Bunları bırakıp devam etmek istiyor musunuz?</sys:String>
 
+    <!-- Appearance & Theme -->
+    <sys:String x:Key="Str_SettingsThemeLabel">Tema:</sys:String>
+    <sys:String x:Key="Str_ThemeSystem">Sistem (Windows)</sys:String>
+    <sys:String x:Key="Str_ThemeLight">Açık</sys:String>
+    <sys:String x:Key="Str_ThemeDark">Karanlık</sys:String>
+
 </ResourceDictionary>

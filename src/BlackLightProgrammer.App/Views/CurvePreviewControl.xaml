@@ -49,7 +49,7 @@
 
             <!-- Plot -->
             <Border Grid.Row="1"
-                    Background="#FFFFFF"
+                    Background="{DynamicResource Brush_ChartCanvas}"
                     BorderBrush="{DynamicResource Brush_Border}"
                     BorderThickness="1"
                     CornerRadius="5">

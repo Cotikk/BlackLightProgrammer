@@ -1,0 +1,69 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Monochrome-Modern Industrial Dark Palette -->
+    <SolidColorBrush x:Key="Brush_Canvas" Color="#09090B" />
+    <SolidColorBrush x:Key="Brush_Surface" Color="#111114" />
+    <SolidColorBrush x:Key="Brush_SurfaceSubtle" Color="#16161A" />
+    <SolidColorBrush x:Key="Brush_SurfaceMuted" Color="#1E1E22" />
+    <SolidColorBrush x:Key="Brush_SurfacePressed" Color="#27272A" />
+    <SolidColorBrush x:Key="Brush_Border" Color="#27272A" />
+    <SolidColorBrush x:Key="Brush_BorderStrong" Color="#3F3F46" />
+
+    <SolidColorBrush x:Key="Brush_Primary" Color="#F4F4F5" />
+    <SolidColorBrush x:Key="Brush_PrimaryHover" Color="#E4E4E7" />
+    <SolidColorBrush x:Key="Brush_PrimaryPressed" Color="#D4D4D8" />
+    <SolidColorBrush x:Key="Brush_PrimaryForeground" Color="#09090B" />
+
+    <SolidColorBrush x:Key="Brush_DisabledSurface" Color="#1E1E22" />
+    <SolidColorBrush x:Key="Brush_DisabledBorder" Color="#27272A" />
+    <SolidColorBrush x:Key="Brush_ReadOnlyInputBg" Color="#18181B" />
+
+    <SolidColorBrush x:Key="Brush_TextPrimary" Color="#F4F4F5" />
+    <SolidColorBrush x:Key="Brush_TextSecondary" Color="#A1A1AA" />
+    <SolidColorBrush x:Key="Brush_TextMuted" Color="#71717A" />
+
+    <SolidColorBrush x:Key="Brush_Connected" Color="#22C55E" />
+    <SolidColorBrush x:Key="Brush_ConnectedSoft" Color="#072613" />
+    <SolidColorBrush x:Key="Brush_ConnectedBorder" Color="#166534" />
+    <SolidColorBrush x:Key="Brush_SuccessTitle" Color="#DCFCE7" />
+    <SolidColorBrush x:Key="Brush_SuccessText" Color="#86EFAC" />
+
+    <SolidColorBrush x:Key="Brush_Warning" Color="#F59E0B" />
+    <SolidColorBrush x:Key="Brush_WarningSoft" Color="#291E05" />
+    <SolidColorBrush x:Key="Brush_WarningBorder" Color="#92400E" />
+    <SolidColorBrush x:Key="Brush_WarningTitle" Color="#FEF3C7" />
+    <SolidColorBrush x:Key="Brush_WarningText" Color="#FCD34D" />
+
+    <SolidColorBrush x:Key="Brush_Error" Color="#EF4444" />
+    <SolidColorBrush x:Key="Brush_ErrorSoft" Color="#2A0D0F" />
+    <SolidColorBrush x:Key="Brush_ErrorBorder" Color="#991B1B" />
+    <SolidColorBrush x:Key="Brush_ErrorTitle" Color="#FEE2E2" />
+    <SolidColorBrush x:Key="Brush_ErrorText" Color="#FCA5A5" />
+
+    <SolidColorBrush x:Key="Brush_TrackBackground" Color="#27272A" />
+    <SolidColorBrush x:Key="Brush_RowDivider" Color="#1F1F23" />
+    <SolidColorBrush x:Key="Brush_ListItemHover" Color="#1C1C21" />
+    <SolidColorBrush x:Key="Brush_ListItemSelected" Color="#27272A" />
+    <SolidColorBrush x:Key="Brush_DataGridHeader" Color="#18181B" />
+
+    <SolidColorBrush x:Key="Brush_CaptureTx" Color="#60A5FA" />
+    <SolidColorBrush x:Key="Brush_CaptureRx" Color="#4ADE80" />
+
+    <SolidColorBrush x:Key="Brush_ChartCanvas" Color="#111114" />
+    <SolidColorBrush x:Key="Brush_ChartGrid" Color="#27272A" />
+    <SolidColorBrush x:Key="Brush_ChartVerticalGrid" Color="#1D1D22" />
+    <SolidColorBrush x:Key="Brush_ChartAxis" Color="#52525B" />
+    <Color x:Key="Color_ChartAreaTop">#38F4F4F5</Color>
+    <Color x:Key="Color_ChartAreaBottom">#0CF4F4F5</Color>
+    <SolidColorBrush x:Key="Brush_ChartAreaLegend" Color="#38F4F4F5" />
+    <SolidColorBrush x:Key="Brush_ChartCurve" Color="#F4F4F5" />
+    <SolidColorBrush x:Key="Brush_ChartHalo" Color="#33F4F4F5" />
+    <SolidColorBrush x:Key="Brush_ChartInvalidHalo" Color="#38EF4444" />
+    <SolidColorBrush x:Key="Brush_ChartSelectedHalo" Color="#3AF59E0B" />
+    <SolidColorBrush x:Key="Brush_ChartTagBg" Color="#EC111114" />
+
+    <BitmapImage x:Key="AppWordmarkImage" UriSource="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-wordmark-dark.png" />
+    <BitmapImage x:Key="AppLogoImage" UriSource="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-logo-dark.png" />
+
+</ResourceDictionary>

@@ -110,6 +110,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private bool _pendingUsbTopologyRefresh;
     private bool _suppressBrandChange;
     private bool _suppressLanguageChange;
+    private bool _suppressThemeChange;
     private bool _initialized;
 
     [ObservableProperty]
@@ -205,6 +206,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty]
     private LanguageOption? _selectedLanguage;
 
+    [ObservableProperty]
+    private ThemeOption? _selectedTheme;
+
     public MainViewModel(
         AppSettingsService settingsService,
         PortBindingStore portBindingStore,
@@ -237,6 +241,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         TransportFilters = new ObservableCollection<TransportFilterOption>();
         RebuildTransportFilters(null);
 
+        AvailableThemes = new ObservableCollection<ThemeOption>();
+        RebuildThemeOptions(ThemeService.CurrentThemeMode);
+
         _suppressLanguageChange = true;
         _selectedLanguage = ResolveLanguageOption(LocalizationService.CurrentLanguageCode);
         _suppressLanguageChange = false;
@@ -257,6 +264,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     public IReadOnlyList<LanguageOption> AvailableLanguages => LocalizationService.SupportedLanguages;
+
+    public ObservableCollection<ThemeOption> AvailableThemes { get; }
 
     public DeviceBarViewModel DeviceBar { get; }
 
@@ -550,6 +559,24 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    partial void OnSelectedThemeChanged(ThemeOption? value)
+    {
+        if (_suppressThemeChange || value is null)
+        {
+            return;
+        }
+
+        if (!string.Equals(value.Mode, ThemeService.CurrentThemeMode, StringComparison.OrdinalIgnoreCase))
+        {
+            ThemeService.ApplyTheme(value.Mode);
+        }
+
+        if (_initialized)
+        {
+            SaveCurrentSettings();
+        }
+    }
+
     public async Task InitializeAsync()
     {
         if (_initialized)
@@ -575,6 +602,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _suppressLanguageChange = true;
         SelectedLanguage = ResolveLanguageOption(resolvedLang);
         _suppressLanguageChange = false;
+
+        var resolvedTheme = ThemeService.NormalizeThemeMode(settings.ThemeMode);
+        if (!string.Equals(resolvedTheme, ThemeService.CurrentThemeMode, StringComparison.OrdinalIgnoreCase))
+        {
+            ThemeService.ApplyTheme(resolvedTheme);
+        }
+
+        RebuildThemeOptions(resolvedTheme);
 
         _favoriteModelIds.Clear();
         if (settings.FavoriteModelIds is not null)
@@ -1901,7 +1936,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 PlaySoundOnWriteComplete = PlaySoundOnWriteComplete,
                 LanguageCode = SelectedLanguage?.Code ?? LocalizationService.CurrentLanguageCode,
                 AllowManualBrandSelection = AllowManualBrandSelection,
-                AutoConnectSingleProgrammer = AutoConnectSingleProgrammer
+                AutoConnectSingleProgrammer = AutoConnectSingleProgrammer,
+                ThemeMode = SelectedTheme?.Mode ?? ThemeService.CurrentThemeMode
             });
         }
         catch
@@ -1958,12 +1994,35 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             ?? TransportFilters[0];
     }
 
+    private void RebuildThemeOptions(string? selectedMode)
+    {
+        var normalized = ThemeService.NormalizeThemeMode(selectedMode);
+        _suppressThemeChange = true;
+        try
+        {
+            AvailableThemes.Clear();
+            foreach (var option in ThemeService.BuildLocalizedOptions())
+            {
+                AvailableThemes.Add(option);
+            }
+
+            SelectedTheme = AvailableThemes.FirstOrDefault(t =>
+                                string.Equals(t.Mode, normalized, StringComparison.OrdinalIgnoreCase))
+                            ?? AvailableThemes[0];
+        }
+        finally
+        {
+            _suppressThemeChange = false;
+        }
+    }
+
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         _suppressLanguageChange = true;
         SelectedLanguage = ResolveLanguageOption(LocalizationService.CurrentLanguageCode);
         _suppressLanguageChange = false;
 
+        RebuildThemeOptions(SelectedTheme?.Mode ?? ThemeService.CurrentThemeMode);
         RebuildTransportFilters(SelectedTransportFilter?.Transport);
 
         OnPropertyChanged(nameof(WindowTitle));

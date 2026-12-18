@@ -18,7 +18,8 @@ public sealed record AppSettings(
     bool PlaySoundOnWriteComplete = true,
     string? LanguageCode = null,
     bool AllowManualBrandSelection = false,
-    bool AutoConnectSingleProgrammer = true);
+    bool AutoConnectSingleProgrammer = true,
+    string? ThemeMode = null);
 
 public sealed class AppSettingsService
 {

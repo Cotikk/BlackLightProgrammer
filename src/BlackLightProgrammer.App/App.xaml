@@ -5,6 +5,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Resources/Strings.en-US.xaml" />
+                <ResourceDictionary Source="Resources/Theme.Palette.Light.xaml" />
                 <ResourceDictionary Source="Resources/Theme.Monochrome.xaml" />
                 <ResourceDictionary Source="Resources/Icons.Monochrome.xaml" />
             </ResourceDictionary.MergedDictionaries>

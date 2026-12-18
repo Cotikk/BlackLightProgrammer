@@ -123,16 +123,16 @@
                                     <TextBlock Text="{Binding DirectionLabel}" FontWeight="SemiBold">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="#475569" />
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush_TextSecondary}" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding Direction}" Value="{x:Static models:CaptureDirection.Tx}">
-                                                        <Setter Property="Foreground" Value="#2563EB" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource Brush_CaptureTx}" />
                                                     </DataTrigger>
                                                     <DataTrigger Binding="{Binding Direction}" Value="{x:Static models:CaptureDirection.Rx}">
-                                                        <Setter Property="Foreground" Value="#15803D" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource Brush_CaptureRx}" />
                                                     </DataTrigger>
                                                     <DataTrigger Binding="{Binding Direction}" Value="{x:Static models:CaptureDirection.Error}">
-                                                        <Setter Property="Foreground" Value="#DC2626" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource Brush_Error}" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>

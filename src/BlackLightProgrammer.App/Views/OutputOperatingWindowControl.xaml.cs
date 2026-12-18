@@ -15,46 +15,68 @@ public partial class OutputOperatingWindowControl : UserControl
     private const double PadTop = 22;
     private const double PadBottom = 36;
 
-    private static readonly Brush HorizontalGridBrush = new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE7));
-    private static readonly Brush VerticalGridBrush = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9));
-    private static readonly Brush AxisStroke = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1));
-    private static readonly Brush AxisLabelBrush = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
-    private static readonly LinearGradientBrush AreaGradientBrush = new(
-        Color.FromArgb(0x24, 0x18, 0x18, 0x1B),
-        Color.FromArgb(0x07, 0x18, 0x18, 0x1B),
-        new Point(0, 0),
-        new Point(0, 1));
-    private static readonly Brush AreaBorderBrush = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
-    private static readonly Brush PowerLimitBrush = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
-    private static readonly Brush GuideLineBrush = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
-    private static readonly Brush ValidPointFillBrush = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
-    private static readonly Brush ValidHaloBrush = new SolidColorBrush(Color.FromArgb(0x22, 0x18, 0x18, 0x1B));
-    private static readonly Brush InvalidPointFillBrush = new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26));
-    private static readonly Brush InvalidHaloBrush = new SolidColorBrush(Color.FromArgb(0x26, 0xDC, 0x26, 0x26));
-    private static readonly Brush PointBorderBrush = Brushes.White;
-    private static readonly Brush PowerTagBackgroundBrush = new SolidColorBrush(Color.FromArgb(0xEC, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush FallbackHorizontalGridBrush = new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE7));
+    private static readonly Brush FallbackVerticalGridBrush = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9));
+    private static readonly Brush FallbackAxisStroke = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1));
+    private static readonly Brush FallbackAxisLabelBrush = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
+    private static readonly Brush FallbackAreaBorderBrush = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
+    private static readonly Brush FallbackPowerLimitBrush = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
+    private static readonly Brush FallbackGuideLineBrush = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
+    private static readonly Brush FallbackValidPointFillBrush = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
+    private static readonly Brush FallbackValidHaloBrush = new SolidColorBrush(Color.FromArgb(0x22, 0x18, 0x18, 0x1B));
+    private static readonly Brush FallbackInvalidPointFillBrush = new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26));
+    private static readonly Brush FallbackInvalidHaloBrush = new SolidColorBrush(Color.FromArgb(0x26, 0xDC, 0x26, 0x26));
+    private static readonly Brush FallbackPointBorderBrush = Brushes.White;
+    private static readonly Brush FallbackPowerTagBackgroundBrush = new SolidColorBrush(Color.FromArgb(0xEC, 0xFF, 0xFF, 0xFF));
     private static readonly FontFamily MonoFont = new("Consolas");
 
     private OutputOperatingWindowViewModel? _boundVm;
-    private bool _languageHooked;
+    private bool _eventsHooked;
 
     static OutputOperatingWindowControl()
     {
-        HorizontalGridBrush.Freeze();
-        VerticalGridBrush.Freeze();
-        AxisStroke.Freeze();
-        AxisLabelBrush.Freeze();
-        AreaGradientBrush.Freeze();
-        AreaBorderBrush.Freeze();
-        PowerLimitBrush.Freeze();
-        GuideLineBrush.Freeze();
-        ValidPointFillBrush.Freeze();
-        ValidHaloBrush.Freeze();
-        InvalidPointFillBrush.Freeze();
-        InvalidHaloBrush.Freeze();
-        PointBorderBrush.Freeze();
-        PowerTagBackgroundBrush.Freeze();
+        FallbackHorizontalGridBrush.Freeze();
+        FallbackVerticalGridBrush.Freeze();
+        FallbackAxisStroke.Freeze();
+        FallbackAxisLabelBrush.Freeze();
+        FallbackAreaBorderBrush.Freeze();
+        FallbackPowerLimitBrush.Freeze();
+        FallbackGuideLineBrush.Freeze();
+        FallbackValidPointFillBrush.Freeze();
+        FallbackValidHaloBrush.Freeze();
+        FallbackInvalidPointFillBrush.Freeze();
+        FallbackInvalidHaloBrush.Freeze();
+        FallbackPointBorderBrush.Freeze();
+        FallbackPowerTagBackgroundBrush.Freeze();
     }
+
+    private Brush ResolveBrush(string resourceKey, Brush fallback) =>
+        TryFindResource(resourceKey) as Brush ?? fallback;
+
+    private LinearGradientBrush ResolveAreaGradientBrush()
+    {
+        var top = TryFindResource("Color_ChartAreaTop") is Color cTop
+            ? cTop
+            : Color.FromArgb(0x24, 0x18, 0x18, 0x1B);
+        var bottom = TryFindResource("Color_ChartAreaBottom") is Color cBottom
+            ? cBottom
+            : Color.FromArgb(0x07, 0x18, 0x18, 0x1B);
+        return new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(0, 1));
+    }
+
+    private Brush HorizontalGridBrush => ResolveBrush("Brush_ChartGrid", FallbackHorizontalGridBrush);
+    private Brush VerticalGridBrush => ResolveBrush("Brush_ChartVerticalGrid", FallbackVerticalGridBrush);
+    private Brush AxisStroke => ResolveBrush("Brush_ChartAxis", FallbackAxisStroke);
+    private Brush AxisLabelBrush => ResolveBrush("Brush_TextMuted", FallbackAxisLabelBrush);
+    private Brush AreaBorderBrush => ResolveBrush("Brush_TextMuted", FallbackAreaBorderBrush);
+    private Brush PowerLimitBrush => ResolveBrush("Brush_ChartCurve", FallbackPowerLimitBrush);
+    private Brush GuideLineBrush => ResolveBrush("Brush_TextMuted", FallbackGuideLineBrush);
+    private Brush ValidPointFillBrush => ResolveBrush("Brush_ChartCurve", FallbackValidPointFillBrush);
+    private Brush ValidHaloBrush => ResolveBrush("Brush_ChartHalo", FallbackValidHaloBrush);
+    private Brush InvalidPointFillBrush => ResolveBrush("Brush_Error", FallbackInvalidPointFillBrush);
+    private Brush InvalidHaloBrush => ResolveBrush("Brush_ChartInvalidHalo", FallbackInvalidHaloBrush);
+    private Brush PointBorderBrush => ResolveBrush("Brush_PrimaryForeground", FallbackPointBorderBrush);
+    private Brush PowerTagBackgroundBrush => ResolveBrush("Brush_ChartTagBg", FallbackPowerTagBackgroundBrush);
 
     public OutputOperatingWindowControl()
     {
@@ -66,25 +88,29 @@ public partial class OutputOperatingWindowControl : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (!_languageHooked)
+        if (!_eventsHooked)
         {
-            LocalizationService.LanguageChanged += OnLanguageChanged;
-            _languageHooked = true;
+            LocalizationService.LanguageChanged += OnVisualSettingsChanged;
+            ThemeService.ThemeChanged += OnVisualSettingsChanged;
+            _eventsHooked = true;
         }
+
+        Redraw();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        if (_languageHooked)
+        if (_eventsHooked)
         {
-            LocalizationService.LanguageChanged -= OnLanguageChanged;
-            _languageHooked = false;
+            LocalizationService.LanguageChanged -= OnVisualSettingsChanged;
+            ThemeService.ThemeChanged -= OnVisualSettingsChanged;
+            _eventsHooked = false;
         }
 
         DetachViewModel();
     }
 
-    private void OnLanguageChanged(object? sender, EventArgs e)
+    private void OnVisualSettingsChanged(object? sender, EventArgs e)
     {
         Redraw();
     }
@@ -282,7 +308,7 @@ public partial class OutputOperatingWindowControl : UserControl
 
         var polygon = new Polygon
         {
-            Fill = AreaGradientBrush,
+            Fill = ResolveAreaGradientBrush(),
             Stroke = AreaBorderBrush,
             StrokeThickness = 1.25,
             StrokeLineJoin = PenLineJoin.Round
@@ -373,7 +399,7 @@ public partial class OutputOperatingWindowControl : UserControl
         (double Left, double Right) XSpan,
         (double Top, double Bottom) YSpan);
 
-    private static ActiveCrosshairData? PrepareActiveCrosshair(
+    private ActiveCrosshairData? PrepareActiveCrosshair(
         OutputOperatingWindowViewModel vm,
         double plotWidth,
         double plotHeight,
@@ -388,12 +414,13 @@ public partial class OutputOperatingWindowControl : UserControl
         var px = Math.Clamp(toScreenX(vm.CurrentMa), PadLeft, PadLeft + plotWidth);
         var py = Math.Clamp(toScreenY(vm.ActivePointVoltageV), PadTop, PadTop + plotHeight);
         var tagBrush = vm.IsWithinWindow ? PowerLimitBrush : InvalidPointFillBrush;
+        var tagForeground = vm.IsWithinWindow ? PointBorderBrush : Brushes.White;
 
-        var xTag = CreateCrosshairTag(vm.CurrentMa.ToString("0.##", CultureInfo.InvariantCulture), tagBrush);
+        var xTag = CreateCrosshairTag(vm.CurrentMa.ToString("0.##", CultureInfo.InvariantCulture), tagBrush, tagForeground);
         var xTagLeft = Math.Clamp(px - xTag.DesiredSize.Width / 2.0, PadLeft, PadLeft + plotWidth - xTag.DesiredSize.Width);
         var xTagTop = PadTop + plotHeight + 2;
 
-        var yTag = CreateCrosshairTag(vm.ActivePointVoltageV.ToString("0.#", CultureInfo.InvariantCulture), tagBrush);
+        var yTag = CreateCrosshairTag(vm.ActivePointVoltageV.ToString("0.#", CultureInfo.InvariantCulture), tagBrush, tagForeground);
         var yTagLeft = Math.Max(2, PadLeft - yTag.DesiredSize.Width - 3);
         var yTagTop = Math.Clamp(py - yTag.DesiredSize.Height / 2.0, PadTop, PadTop + plotHeight - yTag.DesiredSize.Height);
 
@@ -410,7 +437,7 @@ public partial class OutputOperatingWindowControl : UserControl
             (yTagTop, yTagTop + yTag.DesiredSize.Height));
     }
 
-    private static Border CreateCrosshairTag(string text, Brush background)
+    private static Border CreateCrosshairTag(string text, Brush background, Brush foreground)
     {
         var tag = new Border
         {
@@ -423,7 +450,7 @@ public partial class OutputOperatingWindowControl : UserControl
                 FontFamily = MonoFont,
                 FontSize = 9.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = PointBorderBrush
+                Foreground = foreground
             }
         };
         tag.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

@@ -10,7 +10,7 @@
         WindowStartupLocation="CenterOwner"
         Icon="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-icon.ico"
         ShowInTaskbar="False"
-        Background="#F4F6F8">
+        Background="{DynamicResource Brush_Canvas}">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <views:InverseBooleanToVisibilityConverter x:Key="InvBoolToVis" />
@@ -32,32 +32,32 @@
             <TextBlock Text="{Binding SubtitleText}"
                        FontSize="15"
                        FontWeight="SemiBold"
-                       Foreground="#0F172A" />
+                       Foreground="{DynamicResource Brush_TextPrimary}" />
             <TextBlock Text="{Binding BaselineDescriptionText}"
                        Margin="0,3,0,0"
                        FontSize="12"
-                       Foreground="#475569" />
+                       Foreground="{DynamicResource Brush_TextSecondary}" />
         </StackPanel>
 
         <!-- Model Mismatch Warning + Expert Override -->
         <Border Grid.Row="1"
                 Visibility="{Binding HasModelMismatch, Converter={StaticResource BoolToVis}}"
-                Background="#FEF2F2"
-                BorderBrush="#EF4444"
+                Background="{DynamicResource Brush_ErrorSoft}"
+                BorderBrush="{DynamicResource Brush_ErrorBorder}"
                 BorderThickness="1"
                 CornerRadius="4"
                 Padding="10,8"
                 Margin="0,0,0,8">
             <StackPanel>
                 <TextBlock Text="{Binding ModelMismatchBannerText}"
-                           Foreground="#991B1B"
+                           Foreground="{DynamicResource Brush_ErrorTitle}"
                            FontWeight="SemiBold"
                            TextWrapping="Wrap" />
                 <CheckBox IsChecked="{Binding ForceOverride}"
                           IsEnabled="{Binding CanToggleForceOverride}"
                           Content="{DynamicResource Str_WriteDiffForceOverride}"
                           Margin="0,6,0,0"
-                          Foreground="#7F1D1D"
+                          Foreground="{DynamicResource Brush_ErrorText}"
                           FontWeight="SemiBold" />
             </StackPanel>
         </Border>
@@ -65,21 +65,21 @@
         <!-- Validation Issues -->
         <Border Grid.Row="2"
                 Visibility="{Binding HasValidationIssues, Converter={StaticResource BoolToVis}}"
-                Background="#FEF2F2"
-                BorderBrush="#DC2626"
+                Background="{DynamicResource Brush_ErrorSoft}"
+                BorderBrush="{DynamicResource Brush_ErrorBorder}"
                 BorderThickness="1"
                 CornerRadius="4"
                 Padding="10,8"
                 Margin="0,0,0,8">
             <StackPanel>
                 <TextBlock Text="{DynamicResource Str_WriteDiffValidationHeader}"
-                           Foreground="#991B1B"
+                           Foreground="{DynamicResource Brush_ErrorTitle}"
                            FontWeight="SemiBold"
                            Margin="0,0,0,4" />
                 <ItemsControl ItemsSource="{Binding ValidationIssues}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Foreground="#7F1D1D"
+                            <TextBlock Foreground="{DynamicResource Brush_ErrorText}"
                                        FontSize="11.5"
                                        TextWrapping="Wrap"
                                        Margin="0,1,0,1">
@@ -94,8 +94,8 @@
 
         <!-- Proposed Diffs -->
         <Border Grid.Row="3"
-                Background="#FFFFFF"
-                BorderBrush="#CBD5E1"
+                Background="{DynamicResource Brush_Surface}"
+                BorderBrush="{DynamicResource Brush_BorderStrong}"
                 BorderThickness="1"
                 CornerRadius="4"
                 Padding="8">
@@ -108,7 +108,7 @@
                 <TextBlock Grid.Row="0"
                            Text="{DynamicResource Str_WriteDiffChangesHeader}"
                            FontWeight="SemiBold"
-                           Foreground="#1E293B"
+                           Foreground="{DynamicResource Brush_TextPrimary}"
                            Margin="0,0,0,6" />
 
                 <TextBlock Grid.Row="1"
@@ -116,7 +116,7 @@
                            Visibility="{Binding HasNoDiffs, Converter={StaticResource BoolToVis}}"
                            VerticalAlignment="Center"
                            HorizontalAlignment="Center"
-                           Foreground="#64748B"
+                           Foreground="{DynamicResource Brush_TextMuted}"
                            TextWrapping="Wrap" />
 
                 <DataGrid Grid.Row="1"
@@ -129,7 +129,7 @@
                           HeadersVisibility="Column"
                           GridLinesVisibility="Horizontal"
                           BorderThickness="1"
-                          BorderBrush="#E2E8F0"
+                          BorderBrush="{DynamicResource Brush_Border}"
                           FontSize="12">
                     <DataGrid.Columns>
                         <DataGridTextColumn Binding="{Binding Label}" Width="170">
@@ -181,12 +181,12 @@
                 BorderThickness="1">
             <Border.Style>
                 <Style TargetType="Border">
-                    <Setter Property="Background" Value="#FEF2F2" />
-                    <Setter Property="BorderBrush" Value="#EF4444" />
+                    <Setter Property="Background" Value="{DynamicResource Brush_ErrorSoft}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush_ErrorBorder}" />
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding IsResultSuccess}" Value="True">
-                            <Setter Property="Background" Value="#F0FDF4" />
-                            <Setter Property="BorderBrush" Value="#16A34A" />
+                            <Setter Property="Background" Value="{DynamicResource Brush_ConnectedSoft}" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_ConnectedBorder}" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
@@ -195,9 +195,10 @@
             <StackPanel>
                 <TextBlock Text="{DynamicResource Str_WriteDiffResultHeader}"
                            FontWeight="SemiBold"
-                           Foreground="#0F172A"
+                           Foreground="{DynamicResource Brush_TextPrimary}"
                            Margin="0,0,0,3" />
                 <TextBlock Text="{Binding ResultSummaryText}"
+                           Foreground="{DynamicResource Brush_TextSecondary}"
                            TextWrapping="Wrap"
                            FontSize="12" />
 
@@ -205,7 +206,7 @@
                             Margin="0,6,0,0">
                     <TextBlock Text="{Binding ReadbackMismatchHeaderText}"
                                FontWeight="SemiBold"
-                               Foreground="#991B1B"
+                               Foreground="{DynamicResource Brush_ErrorTitle}"
                                Margin="0,0,0,4" />
                     <DataGrid ItemsSource="{Binding ReadbackMismatchRows}"
                               MaxHeight="110"
@@ -249,7 +250,7 @@
                         Visibility="{Binding IsExecuting, Converter={StaticResource BoolToVis}}">
                 <ProgressBar Width="90" Height="10" IsIndeterminate="True" Margin="0,0,8,0" />
                 <TextBlock Text="{DynamicResource Str_WriteDiffExecuting}"
-                           Foreground="#475569"
+                           Foreground="{DynamicResource Brush_TextSecondary}"
                            FontSize="12" />
             </StackPanel>
 
@@ -259,10 +260,7 @@
                 <Button Content="{Binding ConfirmButtonText}"
                         Command="{Binding ConfirmWriteCommand}"
                         Visibility="{Binding HasResult, Converter={StaticResource InvBoolToVis}}"
-                        Background="#2563EB"
-                        Foreground="#FFFFFF"
-                        BorderBrush="#1D4ED8"
-                        FontWeight="SemiBold"
+                        Style="{DynamicResource PrimaryActionButtonStyle}"
                         Padding="14,6"
                         Margin="0,0,8,0" />
                 <Button Content="{Binding CancelOrCloseButtonText}"

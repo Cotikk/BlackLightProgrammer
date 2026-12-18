@@ -25,10 +25,12 @@ public partial class App : Application
             preloadedSettingsService = new AppSettingsService();
             preloadedSettings = preloadedSettingsService.Load();
             LocalizationService.ApplyLanguage(preloadedSettings.LanguageCode);
+            ThemeService.ApplyTheme(preloadedSettings.ThemeMode);
         }
         catch
         {
             LocalizationService.ApplyLanguage(null);
+            ThemeService.ApplyTheme(null);
         }
 
         var splash = new Views.SplashWindow();

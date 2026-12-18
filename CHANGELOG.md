@@ -2,6 +2,15 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.3.1] - 2026-12-18
+
+**Karanlık Tema (Açık / Karanlık / Sistem) ve Beyaz Ters Çevrilmiş Logolar:** BlackLightProgrammer arayüzünün tamamına yeniden başlatma gerektirmeden anlık geçiş yapan endüstriyel karanlık tema eklendi.
+
+### Yenilikler ve Görsel İyileştirmeler
+- **Anlık Tema Geçişi (`ThemeService` & `Ayarlar → Genel Tercihler → Tema`):** `Sistem (Windows)`, `Açık` ve `Karanlık` seçenekleriyle uygulama kapatılmadan tek tıkla tema değiştirilebilir; ilk açılışta Windows tema tercihine (`AppsUseLightTheme`) otomatik uyum sağlanır ve tercih kaydedilir.
+- **Şeffaf Arka Planlı Beyaz Logolar (`app-wordmark-dark.png`, `app-logo-dark.png`):** Siyah BLACK LIGHT logoları alfa kanalı korunarak karanlık mod için saf beyaza ters çevrildi; üst başlık ve açılış (`Splash`) ekranı aktif temaya göre logoyu otomatik değiştirir.
+- **Tam Dinamik Palet (`Theme.Palette.Light.xaml`, `Theme.Palette.Dark.xaml`, `Theme.Monochrome.xaml`):** Tüm pencereler, parametre kartları, durum/hata şeritleri, `WriteDiffDialog`, `ModelDetailsDialog`, `CaptureConsoleView`, açılış ekranı, `DataGrid`/`ListBox`/`ComboBox`/`CheckBox` stilleri ve özel çizimli `V–I Çalışma Aralığı` ile `Eğri Önizleme` grafikleri karanlık temada tam kontrastla anlık güncellenir.
+
 ## [v0.3.0] - 2026-12-18
 
 **Faz B — Markasız Otomatik Keşif (`Device Router`):** Uygulama açılışında ve günlük kullanımda manuel marka seçimi kaldırıldı; 2 aşamalı donanım/sürücü otomatik yönlendirme, tek programlayıcıda otomatik bağlantı, akıllı USB sıcak algılama, hızlı açılış (Lazy Adapter Loading), birleşik Model Kataloğu ve uzantıdan otomatik dosya içe aktarma eklendi.

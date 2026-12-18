@@ -322,4 +322,10 @@
     <sys:String x:Key="Str_UnsavedChangesTitle">Unsaved Changes</sys:String>
     <sys:String x:Key="Str_UnsavedChangesPromptFormat">You have {0} unwritten parameter change(s). Discard them and continue?</sys:String>
 
+    <!-- Appearance & Theme -->
+    <sys:String x:Key="Str_SettingsThemeLabel">Theme:</sys:String>
+    <sys:String x:Key="Str_ThemeSystem">System (Windows)</sys:String>
+    <sys:String x:Key="Str_ThemeLight">Light</sys:String>
+    <sys:String x:Key="Str_ThemeDark">Dark</sys:String>
+
 </ResourceDictionary>

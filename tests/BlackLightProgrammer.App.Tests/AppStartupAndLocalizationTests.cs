@@ -2,6 +2,8 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using BlackLightProgrammer.App.Services;
 using BlackLightProgrammer.App.ViewModels;
 using BlackLightProgrammer.App.Views;
@@ -338,6 +340,101 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
         // Valid Sosen ping response: FF 01 FF 20 ...
         Assert.True(SerialProgrammerProbe.IsValidSosenResponse([0xFF, 0x01, 0xFF, 0x20, 0xD1, 0x24]));
         Assert.False(SerialProgrammerProbe.IsValidSosenResponse([0x00, 0x01, 0x02, 0x03, 0x04, 0x05]));
+    }
+
+    [Fact]
+    public void ThemeService_SwitchesLiveBetweenLightDarkAndSystemAndPersists()
+    {
+        RunOnStaThread(() =>
+        {
+            EnsureWpfAppInitialized();
+            var originalTheme = ThemeService.CurrentThemeMode;
+            var originalLang = LocalizationService.CurrentLanguageCode;
+
+            var settingsService = new AppSettingsService(_tempRoot);
+            var portBindingStore = new PortBindingStore(settingsService.PortBindingsFilePath);
+            var leaseManager = new TransportLeaseManager();
+            var portDiscoveryService = new WindowsPortDiscoveryService(portBindingStore);
+            var adapterRegistry = new AdapterRegistry(leaseManager);
+            var writeSafetyCoordinator = new WriteSafetyCoordinator();
+
+            LocalizationService.ApplyLanguage(LocalizationService.TurkishCode);
+            ThemeService.ApplyTheme(ThemeService.LightMode);
+
+            var vm = new MainViewModel(
+                settingsService,
+                portBindingStore,
+                leaseManager,
+                portDiscoveryService,
+                adapterRegistry,
+                writeSafetyCoordinator);
+
+            vm.InitializeAsync().GetAwaiter().GetResult();
+            var window = new MainWindow(vm, settingsService.Load());
+            try
+            {
+                // Switch explicitly to Light and check brushes + wordmark.
+                vm.SelectedTheme = vm.AvailableThemes.Single(t => t.Mode == ThemeService.LightMode);
+                Assert.False(ThemeService.IsDarkActive);
+                var lightCanvas = Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_Canvas"));
+                Assert.Equal(Color.FromRgb(0xF8, 0xF9, 0xFA), lightCanvas.Color);
+                var lightWordmark = Assert.IsType<BitmapImage>(Application.Current.TryFindResource("AppWordmarkImage"));
+                Assert.EndsWith("app-wordmark.png", lightWordmark.UriSource.OriginalString, StringComparison.OrdinalIgnoreCase);
+
+                // Switch live to Dark and verify inverted palette + white logos + persistence.
+                var themeChangedRaised = 0;
+                EventHandler onThemeChanged = (_, _) => themeChangedRaised++;
+                ThemeService.ThemeChanged += onThemeChanged;
+                try
+                {
+                    vm.SelectedTheme = vm.AvailableThemes.Single(t => t.Mode == ThemeService.DarkMode);
+                }
+                finally
+                {
+                    ThemeService.ThemeChanged -= onThemeChanged;
+                }
+
+                Assert.True(ThemeService.IsDarkActive);
+                Assert.Equal(1, themeChangedRaised);
+                Assert.Equal(ThemeService.DarkMode, settingsService.Load().ThemeMode);
+
+                var darkCanvas = Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_Canvas"));
+                var darkPrimary = Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_Primary"));
+                var darkPrimaryFg = Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_PrimaryForeground"));
+                Assert.Equal(Color.FromRgb(0x09, 0x09, 0x0B), darkCanvas.Color);
+                Assert.Equal(Color.FromRgb(0xF4, 0xF4, 0xF5), darkPrimary.Color);
+                Assert.Equal(Color.FromRgb(0x09, 0x09, 0x0B), darkPrimaryFg.Color);
+
+                var darkWordmark = Assert.IsType<BitmapImage>(Application.Current.TryFindResource("AppWordmarkImage"));
+                var darkLogo = Assert.IsType<BitmapImage>(Application.Current.TryFindResource("AppLogoImage"));
+                Assert.EndsWith("app-wordmark-dark.png", darkWordmark.UriSource.OriginalString, StringComparison.OrdinalIgnoreCase);
+                Assert.EndsWith("app-logo-dark.png", darkLogo.UriSource.OriginalString, StringComparison.OrdinalIgnoreCase);
+
+                // Measure & arrange MainWindow in Dark Mode cleanly.
+                window.Measure(new Size(1280, 740));
+                window.Arrange(new Rect(0, 0, 1280, 740));
+                window.UpdateLayout();
+
+                // Language switch refreshes theme option labels while preserving Dark mode.
+                Assert.Equal("Karanlık", vm.SelectedTheme?.DisplayName);
+                LocalizationService.ApplyLanguage(LocalizationService.EnglishCode);
+                Assert.Equal(ThemeService.DarkMode, vm.SelectedTheme?.Mode);
+                Assert.Equal("Dark", vm.SelectedTheme?.DisplayName);
+
+                // Switch back to Light and verify full restoration.
+                vm.SelectedTheme = vm.AvailableThemes.Single(t => t.Mode == ThemeService.LightMode);
+                Assert.False(ThemeService.IsDarkActive);
+                var restoredCanvas = Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_Canvas"));
+                Assert.Equal(Color.FromRgb(0xF8, 0xF9, 0xFA), restoredCanvas.Color);
+            }
+            finally
+            {
+                window.Close();
+                vm.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                ThemeService.ApplyTheme(originalTheme);
+                LocalizationService.ApplyLanguage(originalLang);
+            }
+        });
     }
 
     private sealed class FakeSerialPortProbe(IReadOnlyDictionary<string, ProgrammerHardwareKind> map) : ISerialPortProbe

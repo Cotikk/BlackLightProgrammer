@@ -52,7 +52,7 @@
                     <StackPanel DockPanel.Dock="Left"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center">
-                        <Image Source="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-wordmark.png"
+                        <Image Source="{DynamicResource AppWordmarkImage}"
                                Height="20"
                                Stretch="Uniform"
                                RenderOptions.BitmapScalingMode="HighQuality"
@@ -278,7 +278,7 @@
                                                        FontFamily="Consolas"
                                                        FontSize="10.5"
                                                        FontWeight="SemiBold"
-                                                       Foreground="#FFFFFF" />
+                                                       Foreground="{DynamicResource Brush_PrimaryForeground}" />
                                         </Border>
 
                                         <!-- Live Connection Dot Pill -->
@@ -673,15 +673,6 @@
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      VirtualizingPanel.IsVirtualizing="True"
                                      MouseDoubleClick="OnCatalogItemMouseDoubleClick">
-                                <ListBox.ItemContainerStyle>
-                                    <Style TargetType="ListBoxItem">
-                                        <Setter Property="Background" Value="Transparent" />
-                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                        <Setter Property="Padding" Value="10,7" />
-                                        <Setter Property="BorderBrush" Value="#F1F5F9" />
-                                        <Setter Property="BorderThickness" Value="0,0,0,1" />
-                                    </Style>
-                                </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <DockPanel Background="Transparent">
@@ -749,7 +740,7 @@
                                                                    FontFamily="Consolas"
                                                                    FontSize="10"
                                                                    FontWeight="SemiBold"
-                                                                   Foreground="#FFFFFF" />
+                                                                   Foreground="{DynamicResource Brush_PrimaryForeground}" />
                                                     </Border>
                                                     <TextBlock Text="{Binding DisplayTitle}"
                                                                FontWeight="SemiBold"
@@ -1015,6 +1006,18 @@
                                                   Padding="8,5"
                                                   ItemsSource="{Binding AvailableLanguages}"
                                                   SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                                                  DisplayMemberPath="DisplayName" />
+                                    </StackPanel>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                        <TextBlock Text="{DynamicResource Str_SettingsThemeLabel}"
+                                                   Width="150"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush_TextSecondary}" />
+                                        <ComboBox Width="260"
+                                                  Padding="8,5"
+                                                  ItemsSource="{Binding AvailableThemes}"
+                                                  SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
                                                   DisplayMemberPath="DisplayName" />
                                     </StackPanel>
 

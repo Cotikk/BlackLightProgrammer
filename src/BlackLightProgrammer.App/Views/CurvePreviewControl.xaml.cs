@@ -18,21 +18,16 @@ public partial class CurvePreviewControl : UserControl
     private const double PadTop = 14;
     private const double PadBottom = 24;
 
-    private static readonly Brush HorizontalGridBrush = new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE7));
-    private static readonly Brush VerticalGridBrush = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9));
-    private static readonly Brush AxisStroke = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1));
-    private static readonly Brush AxisLabelBrush = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
-    private static readonly Brush CurveLineStroke = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
-    private static readonly LinearGradientBrush CurveFillBrush = new(
-        Color.FromArgb(0x20, 0x18, 0x18, 0x1B),
-        Color.FromArgb(0x05, 0x18, 0x18, 0x1B),
-        new Point(0, 0),
-        new Point(0, 1));
-    private static readonly Brush PointFillBrush = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
-    private static readonly Brush PointHaloBrush = new SolidColorBrush(Color.FromArgb(0x22, 0x18, 0x18, 0x1B));
-    private static readonly Brush SelectedPointFillBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06));
-    private static readonly Brush SelectedPointHaloBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xD9, 0x77, 0x06));
-    private static readonly Brush PointBorderBrush = Brushes.White;
+    private static readonly Brush FallbackHorizontalGridBrush = new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE7));
+    private static readonly Brush FallbackVerticalGridBrush = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9));
+    private static readonly Brush FallbackAxisStroke = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1));
+    private static readonly Brush FallbackAxisLabelBrush = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A));
+    private static readonly Brush FallbackCurveLineStroke = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
+    private static readonly Brush FallbackPointFillBrush = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B));
+    private static readonly Brush FallbackPointHaloBrush = new SolidColorBrush(Color.FromArgb(0x22, 0x18, 0x18, 0x1B));
+    private static readonly Brush FallbackSelectedPointFillBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06));
+    private static readonly Brush FallbackSelectedPointHaloBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xD9, 0x77, 0x06));
+    private static readonly Brush FallbackPointBorderBrush = Brushes.White;
     private static readonly FontFamily MonoFont = new("Consolas");
 
     private ParameterItemViewModel? _boundItem;
@@ -42,33 +37,81 @@ public partial class CurvePreviewControl : UserControl
     private double _plotMaxX;
     private double _plotMinY;
     private double _plotMaxY;
+    private bool _themeHooked;
 
     static CurvePreviewControl()
     {
-        HorizontalGridBrush.Freeze();
-        VerticalGridBrush.Freeze();
-        AxisStroke.Freeze();
-        AxisLabelBrush.Freeze();
-        CurveLineStroke.Freeze();
-        CurveFillBrush.Freeze();
-        PointFillBrush.Freeze();
-        PointHaloBrush.Freeze();
-        SelectedPointFillBrush.Freeze();
-        SelectedPointHaloBrush.Freeze();
-        PointBorderBrush.Freeze();
+        FallbackHorizontalGridBrush.Freeze();
+        FallbackVerticalGridBrush.Freeze();
+        FallbackAxisStroke.Freeze();
+        FallbackAxisLabelBrush.Freeze();
+        FallbackCurveLineStroke.Freeze();
+        FallbackPointFillBrush.Freeze();
+        FallbackPointHaloBrush.Freeze();
+        FallbackSelectedPointFillBrush.Freeze();
+        FallbackSelectedPointHaloBrush.Freeze();
+        FallbackPointBorderBrush.Freeze();
     }
+
+    private Brush ResolveBrush(string resourceKey, Brush fallback) =>
+        TryFindResource(resourceKey) as Brush ?? fallback;
+
+    private LinearGradientBrush ResolveCurveFillBrush()
+    {
+        var top = TryFindResource("Color_ChartAreaTop") is Color cTop
+            ? cTop
+            : Color.FromArgb(0x20, 0x18, 0x18, 0x1B);
+        var bottom = TryFindResource("Color_ChartAreaBottom") is Color cBottom
+            ? cBottom
+            : Color.FromArgb(0x05, 0x18, 0x18, 0x1B);
+        return new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(0, 1));
+    }
+
+    private Brush HorizontalGridBrush => ResolveBrush("Brush_ChartGrid", FallbackHorizontalGridBrush);
+    private Brush VerticalGridBrush => ResolveBrush("Brush_ChartVerticalGrid", FallbackVerticalGridBrush);
+    private Brush AxisStroke => ResolveBrush("Brush_ChartAxis", FallbackAxisStroke);
+    private Brush AxisLabelBrush => ResolveBrush("Brush_TextMuted", FallbackAxisLabelBrush);
+    private Brush CurveLineStroke => ResolveBrush("Brush_ChartCurve", FallbackCurveLineStroke);
+    private Brush PointFillBrush => ResolveBrush("Brush_ChartCurve", FallbackPointFillBrush);
+    private Brush PointHaloBrush => ResolveBrush("Brush_ChartHalo", FallbackPointHaloBrush);
+    private Brush SelectedPointFillBrush => ResolveBrush("Brush_Warning", FallbackSelectedPointFillBrush);
+    private Brush SelectedPointHaloBrush => ResolveBrush("Brush_ChartSelectedHalo", FallbackSelectedPointHaloBrush);
+    private Brush PointBorderBrush => ResolveBrush("Brush_PrimaryForeground", FallbackPointBorderBrush);
 
     public CurvePreviewControl()
     {
         InitializeComponent();
         PlotCanvas.LostMouseCapture += OnPlotCanvasLostMouseCapture;
         DataContextChanged += OnDataContextChanged;
+        Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (!_themeHooked)
+        {
+            ThemeService.ThemeChanged += OnThemeChanged;
+            _themeHooked = true;
+        }
+
+        RedrawCurve();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        if (_themeHooked)
+        {
+            ThemeService.ThemeChanged -= OnThemeChanged;
+            _themeHooked = false;
+        }
+
         DetachItem();
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        RedrawCurve();
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -198,7 +241,7 @@ public partial class CurvePreviewControl : UserControl
         {
             var areaPolygon = new Polygon
             {
-                Fill = CurveFillBrush,
+                Fill = ResolveCurveFillBrush(),
                 StrokeThickness = 0
             };
             var baselineY = PadTop + plotHeight;

@@ -13,8 +13,8 @@
         SizeToContent="WidthAndHeight">
     <Grid Margin="14">
         <Border Width="460"
-                Background="#FFFFFF"
-                BorderBrush="#CBD5E1"
+                Background="{DynamicResource Brush_Surface}"
+                BorderBrush="{DynamicResource Brush_BorderStrong}"
                 BorderThickness="1"
                 CornerRadius="8"
                 Padding="28,26,28,22">
@@ -22,13 +22,13 @@
                 <DropShadowEffect BlurRadius="18"
                                   ShadowDepth="4"
                                   Direction="270"
-                                  Opacity="0.16"
-                                  Color="#0F172A" />
+                                  Opacity="0.24"
+                                  Color="#000000" />
             </Border.Effect>
 
             <StackPanel>
                 <Image x:Name="WordmarkImage"
-                       Source="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-wordmark.png"
+                       Source="{DynamicResource AppWordmarkImage}"
                        MaxWidth="340"
                        MaxHeight="106"
                        Stretch="Uniform"
@@ -38,27 +38,27 @@
 
                 <TextBlock Text="{DynamicResource Str_AppSubtitle}"
                            HorizontalAlignment="Center"
-                           Foreground="#64748B"
+                           Foreground="{DynamicResource Brush_TextSecondary}"
                            FontSize="12.5"
                            Margin="0,0,0,20" />
 
                 <ProgressBar Height="4"
                              IsIndeterminate="True"
-                             Foreground="#2563EB"
-                             Background="#E2E8F0"
+                             Foreground="{DynamicResource Brush_Primary}"
+                             Background="{DynamicResource Brush_TrackBackground}"
                              BorderThickness="0"
                              Margin="0,0,0,10" />
 
                 <DockPanel>
                     <TextBlock x:Name="VersionTextBlock"
                                DockPanel.Dock="Right"
-                               Foreground="#94A3B8"
+                               Foreground="{DynamicResource Brush_TextMuted}"
                                FontSize="11"
                                Margin="12,0,0,0"
                                VerticalAlignment="Center" />
                     <TextBlock x:Name="StatusTextBlock"
                                Text="{DynamicResource Str_SplashStarting}"
-                               Foreground="#334155"
+                               Foreground="{DynamicResource Brush_TextPrimary}"
                                FontSize="11.5"
                                TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center" />
