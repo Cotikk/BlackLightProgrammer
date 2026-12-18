@@ -55,11 +55,11 @@ public sealed partial class CaptureConsoleViewModel : ObservableObject
     {
         _dispatchToUi = dispatchToUi ?? DefaultDispatchToUi;
 
-        DirectionFilters = new ObservableCollection<CaptureDirectionFilterOption>();
-        RebuildDirectionFilters(null);
-
         FilteredEntries = CollectionViewSource.GetDefaultView(Entries);
         FilteredEntries.Filter = FilterEntry;
+
+        DirectionFilters = new ObservableCollection<CaptureDirectionFilterOption>();
+        RebuildDirectionFilters(null);
     }
 
     public void RefreshLocalization()
@@ -100,9 +100,9 @@ public sealed partial class CaptureConsoleViewModel : ObservableObject
 
     public event EventHandler? EntryAdded;
 
-    partial void OnSearchTextChanged(string value) => FilteredEntries.Refresh();
+    partial void OnSearchTextChanged(string value) => FilteredEntries?.Refresh();
 
-    partial void OnSelectedDirectionFilterChanged(CaptureDirectionFilterOption? value) => FilteredEntries.Refresh();
+    partial void OnSelectedDirectionFilterChanged(CaptureDirectionFilterOption? value) => FilteredEntries?.Refresh();
 
     partial void OnTotalCountChanged(int value)
     {

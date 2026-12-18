@@ -2,6 +2,14 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.2.1] - 2026-12-18
+
+`v0.2.0` açılışında görülen `NullReferenceException` başlatma hatası giderildi ve uygulama açılış test projesi eklendi.
+
+### Hata Düzeltmeleri
+- **Açılışta `CaptureConsoleViewModel` Başlatma Sırası Hatası Düzeltildi:** `CaptureConsoleViewModel` kurucusunda `RebuildDirectionFilters` çağrısının `FilteredEntries` oluşturulmadan önce `SelectedDirectionFilter` değişikliğini tetiklemesi nedeniyle oluşan `Object reference not set to an instance of an object` açılış hatası giderildi.
+- **WPF Açılış ve Canlı Dil Değiştirme Testleri (`BlackLightProgrammer.App.Tests`):** `MainViewModel` + `MainWindow` başlatma ve canlı `tr-TR` ↔ `en-US` geçişini doğrulayan otomatik STA regresyon testleri çözüm test paketine eklendi.
+
 ## [v0.2.0] - 2026-12-17
 
 **Faz E:** Yeniden başlatma gerektirmeyen **Türkçe (`tr-TR`) Hibrit Yerelleştirme** ve canlı arayüz dili değiştirme desteği eklendi.
