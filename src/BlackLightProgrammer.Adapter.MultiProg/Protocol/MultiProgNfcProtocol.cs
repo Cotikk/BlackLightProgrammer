@@ -46,6 +46,61 @@ public sealed class MultiProgNfcProtocol
         ];
     }
 
+    public Task<DriverPresenceProbeResult> ProbeDriverPresenceAsync(
+        IMultiProgNfcBridge bridge,
+        string portId,
+        string? hintModelId,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        ArgumentException.ThrowIfNullOrWhiteSpace(portId);
+
+        return Task.Run(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                bridge.OpenTagSession(portId, log: null);
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var tag = bridge.GetTagSystemInfo();
+                    var identityBytes = ReadNfcIdentity(bridge, portId, logFrame: null);
+                    var model = _catalog.ResolveByIdentityBytes(identityBytes, hintModelId, preferDali: true);
+                    var uid = BlackLightProgrammer.Core.Services.AutoProgrammingSessionStore.NormalizeUniqueId(tag.Uid);
+
+                    return new DriverPresenceProbeResult(
+                        IsPresent: true,
+                        BrandId: "multiprog",
+                        ModelId: model?.ModelId,
+                        UniqueId: uid,
+                        IdentityCapability: uid is not null ? DriverIdentityCapability.TagUid : DriverIdentityCapability.None,
+                        RecommendedPollDelayMs: 120,
+                        RecommendedAttachDebounceCount: 2,
+                        RecommendedRemoveDebounceCount: 2);
+                }
+                finally
+                {
+                    bridge.CloseTagSession();
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return new DriverPresenceProbeResult(
+                    IsPresent: false,
+                    BrandId: "multiprog",
+                    RecommendedPollDelayMs: 120,
+                    RecommendedAttachDebounceCount: 2,
+                    RecommendedRemoveDebounceCount: 2,
+                    DiagnosticDetail: ex.Message);
+            }
+        }, ct);
+    }
+
     public Task<DriverSnapshot> ReadDriverAsync(
         IMultiProgNfcBridge bridge,
         string portId,

@@ -328,4 +328,37 @@
     <sys:String x:Key="Str_ThemeLight">Light</sys:String>
     <sys:String x:Key="Str_ThemeDark">Dark</sys:String>
 
+    <!-- Multi-Brand Auto Mode (Phase D) -->
+    <sys:String x:Key="Str_AutoModeStart">Auto Mode</sys:String>
+    <sys:String x:Key="Str_AutoModeStop">Stop Auto</sys:String>
+    <sys:String x:Key="Str_AutoModeTooltip">Continuous batch programming (F7): attach a driver to write &amp; verify automatically, remove and repeat.</sys:String>
+    <sys:String x:Key="Str_AutoModeBadge">AUTO</sys:String>
+    <sys:String x:Key="Str_AutoCompletedLabel">Completed</sys:String>
+    <sys:String x:Key="Str_AutoFailedLabel">Failed</sys:String>
+    <sys:String x:Key="Str_AutoTargetLabel">Target:</sys:String>
+    <sys:String x:Key="Str_AutoTargetTooltip">Optional batch target count (leave blank or 0 for unlimited).</sys:String>
+    <sys:String x:Key="Str_AutoResetCountersTooltip">Reset Auto Mode session counters and serial history</sys:String>
+    <sys:String x:Key="Str_AutoDismissBarTooltip">Close Auto Mode session bar</sys:String>
+    <sys:String x:Key="Str_AutoLastSnFormat">SN: {0}</sys:String>
+    <sys:String x:Key="Str_AutoPhaseIdle">Auto Mode ready</sys:String>
+    <sys:String x:Key="Str_AutoPhaseWaitingForDriver">Waiting for driver... Connect next driver to program automatically.</sys:String>
+    <sys:String x:Key="Str_AutoPhaseVerifying">Checking connected driver identity...</sys:String>
+    <sys:String x:Key="Str_AutoPhaseWriting">Writing &amp; verifying driver...</sys:String>
+    <sys:String x:Key="Str_AutoPhaseWaitingForRemoval">Done — remove driver and connect next unit.</sys:String>
+    <sys:String x:Key="Str_AutoPhaseCompletedBatchFormat">Batch target reached ({0}/{1}) — Auto Mode finished.</sys:String>
+    <sys:String x:Key="Str_AutoPhaseStoppedOnError">Auto Mode stopped due to an error.</sys:String>
+    <sys:String x:Key="Str_AutoPhaseStoppedByUser">Auto Mode stopped.</sys:String>
+    <sys:String x:Key="Str_AutoBannerPassTitle">Auto Mode — Written &amp; Verified</sys:String>
+    <sys:String x:Key="Str_AutoBannerPassDetailFormat">{0} programmed successfully ({1:0.0}s). Remove driver to continue.</sys:String>
+    <sys:String x:Key="Str_AutoBannerDuplicateTitle">Auto Mode — Re-Written (Same SN)</sys:String>
+    <sys:String x:Key="Str_AutoBannerDuplicateDetailFormat">Driver {0} (SN {1}) was already passed in this session — re-written &amp; verified with current settings (counter unchanged).</sys:String>
+    <sys:String x:Key="Str_AutoBannerRecoveredTitle">Auto Mode — Retry Succeeded</sys:String>
+    <sys:String x:Key="Str_AutoBannerRecoveredDetailFormat">Previously failed driver {0} (SN {1}) succeeded — Failed -1, Completed +1.</sys:String>
+    <sys:String x:Key="Str_AutoBannerBatchTitle">Auto Mode — Batch Complete</sys:String>
+    <sys:String x:Key="Str_AutoBannerBatchDetailFormat">Target batch reached ({0}/{1}) for {2}. Auto Mode stopped automatically.</sys:String>
+    <sys:String x:Key="Str_AutoBannerErrorTitle">Auto Mode Stopped — Error</sys:String>
+    <sys:String x:Key="Str_AutoInvalidBatchTarget">Batch target must be blank or a positive integer.</sys:String>
+    <sys:String x:Key="Str_AutoStatusStartedFormat">Auto Mode running for {0} — connect a driver to start writing.</sys:String>
+    <sys:String x:Key="Str_AutoStatusStoppedFormat">Auto Mode stopped (Completed: {0}, Failed: {1}).</sys:String>
+
 </ResourceDictionary>

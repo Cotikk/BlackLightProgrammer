@@ -437,6 +437,84 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
         });
     }
 
+    [Fact]
+    public void MainViewModel_AutoMode_BatchTargetParsing_Localization_AndReset()
+    {
+        Assert.True(MainViewModel.TryParseAutoBatchTarget("", out var unlimitedEmpty));
+        Assert.Null(unlimitedEmpty);
+        Assert.True(MainViewModel.TryParseAutoBatchTarget("0", out var unlimitedZero));
+        Assert.Null(unlimitedZero);
+        Assert.True(MainViewModel.TryParseAutoBatchTarget("25", out var batch25));
+        Assert.Equal(25, batch25);
+        Assert.False(MainViewModel.TryParseAutoBatchTarget("-3", out _));
+        Assert.False(MainViewModel.TryParseAutoBatchTarget("abc", out _));
+
+        RunOnStaThread(() =>
+        {
+            EnsureWpfAppInitialized();
+
+            var originalLang = LocalizationService.CurrentLanguageCode;
+            var tempRoot = Path.Combine(Path.GetTempPath(), $"blp-auto-ui-test-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempRoot);
+
+            var settingsService = new AppSettingsService(tempRoot);
+            var portBindingStore = new PortBindingStore(settingsService.PortBindingsFilePath);
+            var leaseManager = new TransportLeaseManager();
+            var portDiscoveryService = new WindowsPortDiscoveryService(portBindingStore);
+            var adapterRegistry = new AdapterRegistry(leaseManager);
+            var writeSafetyCoordinator = new WriteSafetyCoordinator();
+
+            LocalizationService.ApplyLanguage(LocalizationService.TurkishCode);
+
+            var vm = new MainViewModel(
+                settingsService,
+                portBindingStore,
+                leaseManager,
+                portDiscoveryService,
+                adapterRegistry,
+                writeSafetyCoordinator);
+
+            try
+            {
+                Assert.False(vm.IsAutoModeRunning);
+                Assert.False(vm.ShowAutoModeBar);
+                Assert.Equal("Auto Mode", vm.AutoModeButtonText);
+                Assert.Equal("Auto Mode hazır", vm.AutoStatusHeadline);
+
+                // Simulate completed auto session state and verify bar + localized refresh + reset
+                vm.IsAutoModeBarVisible = true;
+                vm.AutoCompletedCount = 4;
+                vm.AutoFailedCount = 1;
+                vm.AutoModePhase = AutoProgrammingPhase.StoppedByUser;
+                vm.AutoLastSerialText = "SN: SN-999";
+
+                Assert.True(vm.ShowAutoModeBar);
+                Assert.True(vm.HasAutoFailedCount);
+                Assert.True(vm.HasAutoLastSerial);
+                Assert.True(vm.CanResetAutoCounters);
+
+                LocalizationService.ApplyLanguage(LocalizationService.EnglishCode);
+                Assert.Equal("Auto Mode stopped.", vm.AutoStatusHeadline);
+
+                vm.ResetAutoCountersCommand.Execute(null);
+                Assert.Equal(0, vm.AutoCompletedCount);
+                Assert.Equal(0, vm.AutoFailedCount);
+                Assert.False(vm.HasAutoFailedCount);
+                Assert.False(vm.HasAutoLastSerial);
+                Assert.Equal("Auto Mode ready", vm.AutoStatusHeadline);
+
+                vm.DismissAutoModeBarCommand.Execute(null);
+                Assert.False(vm.ShowAutoModeBar);
+            }
+            finally
+            {
+                vm.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                LocalizationService.ApplyLanguage(originalLang);
+                try { Directory.Delete(tempRoot, recursive: true); } catch { }
+            }
+        });
+    }
+
     private sealed class FakeSerialPortProbe(IReadOnlyDictionary<string, ProgrammerHardwareKind> map) : ISerialPortProbe
     {
         public int ProbeCount { get; private set; }

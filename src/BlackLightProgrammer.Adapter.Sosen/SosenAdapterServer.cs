@@ -85,6 +85,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
     private bool _isConnected;
     private string? _connectedPortId;
     private TransportKind _connectedTransport = TransportKind.SerialCom;
+    private volatile bool _suppressCaptureDuringProbe;
     private bool _disposed;
 
     public SosenAdapterServer(JsonRpcLineChannel channel)
@@ -229,6 +230,9 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
 
             case "adapter.readDriver":
                 return await HandleReadDriverAsync(request, ct).ConfigureAwait(false);
+
+            case "adapter.probeDriverPresence":
+                return await HandleProbeDriverPresenceAsync(request, ct).ConfigureAwait(false);
 
             case "adapter.writeDriver":
                 return await HandleWriteDriverAsync(request, ct).ConfigureAwait(false);
@@ -456,6 +460,71 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         DriverSnapshot snapshot = await ReadLiveSnapshotAndPreserveBufferAsync(preloadedCtx, channel, ct).ConfigureAwait(false);
         await FlushCapturesAsync(ct).ConfigureAwait(false);
         return JsonRpcResponse.Success(request.Id, snapshot);
+    }
+
+    private async Task<JsonRpcResponse> HandleProbeDriverPresenceAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        EnsureConnected();
+        await EnsureNativeInitializedAsync(ct).ConfigureAwait(false);
+
+        _suppressCaptureDuringProbe = true;
+        try
+        {
+            await ExecuteNativeOperationAsync(
+                operationName: "ProbeLedDriver",
+                successEvents: [600, 8013, 8024],
+                failureEvents: [2, 3, 4, 601, 602, 603, 604, 605, 606, 607, 608, 1700, 8014, 8025],
+                invokeNative: () => _bridge.ReadLedDriver(),
+                ct: ct,
+                timeoutOverride: TimeSpan.FromSeconds(4)).ConfigureAwait(false);
+
+            CatalogCache? cachedCatalog = Volatile.Read(ref _catalog);
+            string? resolvedModelId = await Task.Run(() =>
+            {
+                string rawName = _bridge.GetParameterString(0, 1).Trim();
+                string rawDesc = _bridge.GetParameterString(0, 2).Trim();
+                var (_, tbId) = _bridge.GetModelBufferWithTbId();
+
+                SosenCatalogEntry? matched = cachedCatalog is not null
+                    ? MatchActiveModelToCatalog(cachedCatalog, rawName, rawDesc, tbId)
+                    : null;
+
+                return matched?.ModelId
+                    ?? (!string.IsNullOrWhiteSpace(rawName) ? rawName : null);
+            }, ct).ConfigureAwait(false);
+
+            var present = new DriverPresenceProbeResult(
+                IsPresent: true,
+                BrandId: SosenSchemaMapper.BrandId,
+                ModelId: resolvedModelId,
+                UniqueId: null,
+                IdentityCapability: DriverIdentityCapability.None,
+                RecommendedPollDelayMs: 200,
+                RecommendedAttachDebounceCount: 1,
+                RecommendedRemoveDebounceCount: 1);
+
+            return JsonRpcResponse.Success(request.Id, present);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var absent = new DriverPresenceProbeResult(
+                IsPresent: false,
+                BrandId: SosenSchemaMapper.BrandId,
+                RecommendedPollDelayMs: 200,
+                RecommendedAttachDebounceCount: 1,
+                RecommendedRemoveDebounceCount: 1,
+                DiagnosticDetail: ex.Message);
+
+            return JsonRpcResponse.Success(request.Id, absent);
+        }
+        finally
+        {
+            _suppressCaptureDuringProbe = false;
+        }
     }
 
     private async Task<JsonRpcResponse> HandleWriteDriverAsync(JsonRpcRequest request, CancellationToken ct)
@@ -748,8 +817,10 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         int[] successEvents,
         int[] failureEvents,
         Action invokeNative,
-        CancellationToken ct)
+        CancellationToken ct,
+        TimeSpan? timeoutOverride = null)
     {
+        var effectiveTimeout = timeoutOverride ?? NativeOperationTimeout;
         var pending = new PendingNativeOperation(
             operationName,
             new HashSet<int>(successEvents),
@@ -768,12 +839,12 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         try
         {
             await Task.Run(invokeNative, ct).ConfigureAwait(false);
-            await pending.Completion.Task.WaitAsync(NativeOperationTimeout, ct).ConfigureAwait(false);
+            await pending.Completion.Task.WaitAsync(effectiveTimeout, ct).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
             throw new InvalidOperationException(
-                $"Sosen {operationName} timed out after {NativeOperationTimeout.TotalSeconds:0}s waiting for Programmer3.dll Callback1 completion.");
+                $"Sosen {operationName} timed out after {effectiveTimeout.TotalSeconds:0}s waiting for Programmer3.dll Callback1 completion.");
         }
         finally
         {
@@ -800,7 +871,10 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             }
         }
 
-        _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
+        if (!_suppressCaptureDuringProbe)
+        {
+            _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
+        }
     }
 
     private void OnBridgeCallbackReceived(object? sender, SosenCallbackEvent evt)
@@ -834,7 +908,10 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             Summary: summary,
             HexPayload: null);
 
-        _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
+        if (!_suppressCaptureDuringProbe)
+        {
+            _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
+        }
 
         PendingNativeOperation? pending;
         lock (_callbackWaiterLock)
@@ -1013,7 +1090,10 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             Summary: summary,
             HexPayload: hexPayload);
 
-        _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
+        if (!_suppressCaptureDuringProbe)
+        {
+            _captureChannel.Writer.TryWrite(new CaptureWorkItem(entry, FlushAck: null));
+        }
     }
 
     internal Task FlushCapturesAsync(CancellationToken ct)

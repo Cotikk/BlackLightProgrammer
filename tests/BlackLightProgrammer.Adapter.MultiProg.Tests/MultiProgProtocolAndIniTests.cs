@@ -762,6 +762,29 @@ public class MultiProgProtocolAndIniTests
         }
     }
 
+    [Fact]
+    public async Task NfcProtocol_ProbeDriverPresenceAsync_ReturnsTagUidWhenPresentAndFalseWhenAbsent()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var catalog = MultiProgCatalogStore.LoadFromFile(paths.CatalogJsonPath);
+        var nfcProtocol = new MultiProgNfcProtocol(catalog);
+        var fakeNfc = CreateNfm680FakeNfcBridge(initialPct: 0x3A, initialStatus: 0xBB);
+
+        var present = await nfcProtocol.ProbeDriverPresenceAsync(fakeNfc, "29267646", hintModelId: null);
+        Assert.True(present.IsPresent);
+        Assert.Equal("multiprog", present.BrandId);
+        Assert.Equal("E002223344556677", present.UniqueId);
+        Assert.Equal(DriverIdentityCapability.TagUid, present.IdentityCapability);
+        Assert.False(string.IsNullOrWhiteSpace(present.ModelId));
+        Assert.Equal(1, fakeNfc.OpenCount);
+        Assert.Equal(1, fakeNfc.CloseCount);
+
+        fakeNfc.ThrowOnOpen = new InvalidOperationException("No tag in RF field");
+        var absent = await nfcProtocol.ProbeDriverPresenceAsync(fakeNfc, "29267646", hintModelId: null);
+        Assert.False(absent.IsPresent);
+        Assert.Null(absent.UniqueId);
+    }
+
     private static FakeMultiProgNfcBridge CreateNfm680FakeNfcBridge(byte initialPct, byte initialStatus)
     {
         var bridge = new FakeMultiProgNfcBridge("29267646", "ID CPR30.xx", icRef: 36, memorySize: 2048);
@@ -796,6 +819,7 @@ public class MultiProgProtocolAndIniTests
         public bool Configured { get; private set; }
         public int OpenCount { get; private set; }
         public int CloseCount { get; private set; }
+        public Exception? ThrowOnOpen { get; set; }
 
         public IReadOnlyList<DevicePortInfo> DiscoverReaders() =>
         [
@@ -813,7 +837,15 @@ public class MultiProgProtocolAndIniTests
             log?.Invoke($"Configured {_readerName}");
         }
 
-        public void OpenTagSession(string portId, Action<string>? log = null) => OpenCount++;
+        public void OpenTagSession(string portId, Action<string>? log = null)
+        {
+            if (ThrowOnOpen is not null)
+            {
+                throw ThrowOnOpen;
+            }
+
+            OpenCount++;
+        }
 
         public void CloseTagSession() => CloseCount++;
 

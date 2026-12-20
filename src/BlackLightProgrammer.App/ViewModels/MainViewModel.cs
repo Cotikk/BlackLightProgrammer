@@ -90,6 +90,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly WindowsPortDiscoveryService _portDiscoveryService;
     private readonly AdapterRegistry _adapterRegistry;
     private readonly WriteSafetyCoordinator _writeSafetyCoordinator;
+    private readonly AutoProgrammingSessionStore _autoSessionStore = new();
+    private readonly AutoProgrammingEngine _autoProgrammingEngine;
     private readonly DeviceRouterService _deviceRouter;
     private readonly UpdateService _updateService;
     private readonly bool _ownsUpdateService;
@@ -98,6 +100,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly SemaphoreSlim _operationGate = new(1, 1);
 
     private AdapterProcessHost? _activeHost;
+    private CancellationTokenSource? _autoModeCts;
+    private Task? _autoModeTask;
+    private string? _autoLastRawUniqueId;
     private UpdateCheckResult? _latestUpdateResult;
     private readonly DispatcherTimer? _bannerElapsedTimer;
     private string? _bannerTitleKey;
@@ -180,6 +185,30 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private int _sessionWriteCount;
 
     [ObservableProperty]
+    private bool _isAutoModeRunning;
+
+    [ObservableProperty]
+    private bool _isAutoModeBarVisible;
+
+    [ObservableProperty]
+    private AutoProgrammingPhase _autoModePhase = AutoProgrammingPhase.Idle;
+
+    [ObservableProperty]
+    private int _autoCompletedCount;
+
+    [ObservableProperty]
+    private int _autoFailedCount;
+
+    [ObservableProperty]
+    private string _autoBatchTargetText = string.Empty;
+
+    [ObservableProperty]
+    private string _autoStatusHeadline = string.Empty;
+
+    [ObservableProperty]
+    private string _autoLastSerialText = string.Empty;
+
+    [ObservableProperty]
     private string _updateStatusText;
 
     [ObservableProperty]
@@ -225,6 +254,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _portDiscoveryService = portDiscoveryService ?? throw new ArgumentNullException(nameof(portDiscoveryService));
         _adapterRegistry = adapterRegistry ?? throw new ArgumentNullException(nameof(adapterRegistry));
         _writeSafetyCoordinator = writeSafetyCoordinator ?? throw new ArgumentNullException(nameof(writeSafetyCoordinator));
+        _autoProgrammingEngine = new AutoProgrammingEngine(_writeSafetyCoordinator);
         _deviceRouter = deviceRouter ?? new DeviceRouterService();
         _updateService = updateService ?? new UpdateService();
         _ownsUpdateService = updateService is null;
@@ -237,6 +267,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _leaseStatusText = AppStrings.Get("Str_LeaseNone");
         _activeTransferSummary = AppStrings.Format("Str_StatusBarTransferFormat", AppStrings.Get("Str_StatusBarTransferNone"));
         _updateStatusText = AppStrings.Get("Str_UpdateStatusIdle");
+        _autoStatusHeadline = AppStrings.Get("Str_AutoPhaseIdle");
 
         TransportFilters = new ObservableCollection<TransportFilterOption>();
         RebuildTransportFilters(null);
@@ -368,6 +399,30 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public bool HasOperationBannerDetail => !string.IsNullOrWhiteSpace(OperationBannerDetail);
 
     public bool HasSessionWriteCount => SessionWriteCount > 0;
+
+    public bool CanToggleAutoMode => IsAutoModeRunning || CanWriteDriver;
+
+    public bool CanEditAutoBatchTarget => !IsAutoModeRunning;
+
+    public bool CanResetAutoCounters =>
+        !IsAutoModeRunning &&
+        (AutoCompletedCount > 0 || AutoFailedCount > 0 || !string.IsNullOrEmpty(AutoLastSerialText));
+
+    public bool CanDismissAutoModeBar => !IsAutoModeRunning;
+
+    public bool ShowAutoModeBar => IsAutoModeRunning || IsAutoModeBarVisible;
+
+    public bool HasAutoFailedCount => AutoFailedCount > 0;
+
+    public bool HasAutoLastSerial => !string.IsNullOrWhiteSpace(AutoLastSerialText);
+
+    public bool IsAutoModeErrorState => AutoModePhase == AutoProgrammingPhase.StoppedOnError;
+
+    public bool IsAutoModeBatchDoneState => AutoModePhase == AutoProgrammingPhase.CompletedBatch;
+
+    public string AutoModeButtonText => IsAutoModeRunning
+        ? AppStrings.Get("Str_AutoModeStop")
+        : AppStrings.Get("Str_AutoModeStart");
 
     public string WriteDriverButtonText => ConfirmBeforeWrite
         ? AppStrings.Get("Str_WriteDriver")
@@ -704,6 +759,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         if (IsBusy)
         {
+            if (IsAutoModeRunning &&
+                DeviceBar.IsConnected &&
+                !string.IsNullOrWhiteSpace(DeviceBar.ConnectedPortId))
+            {
+                var passiveDuringAuto = await Task.Run(() => _portDiscoveryService.DiscoverPorts());
+                var stillPresent = passiveDuringAuto.Any(p =>
+                    string.Equals(p.PortId, DeviceBar.ConnectedPortId, StringComparison.OrdinalIgnoreCase));
+                if (!stillPresent)
+                {
+                    RequestStopAutoMode();
+                }
+            }
+
             _pendingUsbTopologyRefresh = true;
             return;
         }
@@ -1197,6 +1265,378 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     throw;
                 }
             });
+    }
+
+    [RelayCommand(CanExecute = nameof(CanToggleAutoMode))]
+    private async Task ToggleAutoModeAsync()
+    {
+        if (IsAutoModeRunning)
+        {
+            RequestStopAutoMode();
+            return;
+        }
+
+        if (!CanWriteDriver || ParameterEditor.Schema is null)
+        {
+            StatusText = AppStrings.Get("Str_StatusConnectRequired");
+            return;
+        }
+
+        if (!DeviceBar.TryBuildTargetAddress(out var target, out var targetError))
+        {
+            StatusText = targetError!;
+            return;
+        }
+
+        if (!TryParseAutoBatchTarget(AutoBatchTargetText, out var batchTarget))
+        {
+            var errMsg = AppStrings.Get("Str_AutoInvalidBatchTarget");
+            ShowOperationBanner(
+                OperationBannerSeverity.Warning,
+                "Str_AutoBannerErrorTitle",
+                () => errMsg,
+                driverNumber: null);
+            StatusText = errMsg;
+            return;
+        }
+
+        var schema = ParameterEditor.Schema;
+        var proposed = ParameterEditor.BuildProposedSnapshot();
+        var preflight = _writeSafetyCoordinator.BuildPreflight(schema, proposed, liveReadBaseline: null);
+        if (!preflight.IsValid)
+        {
+            var details = string.Join("; ", preflight.ValidationIssues.Select(i => $"{i.Key}: {i.Message}"));
+            ShowOperationBanner(
+                OperationBannerSeverity.Error,
+                "Str_AutoBannerErrorTitle",
+                () => details,
+                driverNumber: null);
+            PlayAudioCue(isSuccess: false);
+            StatusText = AppStrings.Format("Str_StatusWriteFailedFormat", details);
+            return;
+        }
+
+        // If the previous batch target was already reached, reset counters automatically so a fresh run starts cleanly.
+        _autoSessionStore.BatchTargetCount = batchTarget;
+        if (_autoSessionStore.IsBatchReached)
+        {
+            _autoSessionStore.Reset();
+            AutoCompletedCount = 0;
+            AutoFailedCount = 0;
+            _autoLastRawUniqueId = null;
+            AutoLastSerialText = string.Empty;
+        }
+
+        await _operationGate.WaitAsync();
+        var cts = new CancellationTokenSource();
+        _autoModeCts = cts;
+        IsBusy = true;
+        IsAutoModeRunning = true;
+        IsAutoModeBarVisible = true;
+        AutoModePhase = AutoProgrammingPhase.WaitingForDriver;
+        AutoStatusHeadline = FormatAutoPhaseHeadline(AutoProgrammingPhase.WaitingForDriver, AutoCompletedCount, batchTarget);
+        StatusText = AppStrings.Format("Str_AutoStatusStartedFormat", schema.ModelId);
+        NotifyAutoModeProperties();
+
+        try
+        {
+            var host = await EnsureBrandConnectedOnActivePortAsync(schema.BrandId, cts.Token);
+            var options = new AutoProgrammingOptions(
+                BatchTargetCount: batchTarget,
+                StopOnError: true,
+                AllowDuplicateSerials: false);
+
+            var progress = new InlineProgress<AutoProgrammingProgress>(p =>
+                DispatchToUi(() => ApplyAutoModeProgress(p, schema.ModelId)));
+
+            var runTask = _autoProgrammingEngine.RunAsync(
+                host,
+                schema,
+                proposed,
+                _autoSessionStore,
+                target,
+                options,
+                progress,
+                cts.Token);
+            _autoModeTask = runTask;
+
+            var finalProgress = await runTask;
+            ApplyAutoModeProgress(finalProgress, schema.ModelId);
+        }
+        catch (OperationCanceledException)
+        {
+            AutoModePhase = AutoProgrammingPhase.StoppedByUser;
+            AutoStatusHeadline = FormatAutoPhaseHeadline(AutoProgrammingPhase.StoppedByUser, _autoSessionStore.CompletedCount, _autoSessionStore.BatchTargetCount);
+        }
+        catch (AdapterCrashedException ex)
+        {
+            HandleAdapterCrash(schema.BrandId, ex);
+            AutoModePhase = AutoProgrammingPhase.StoppedOnError;
+            AutoStatusHeadline = FormatAutoPhaseHeadline(AutoProgrammingPhase.StoppedOnError, _autoSessionStore.CompletedCount, _autoSessionStore.BatchTargetCount);
+            ShowOperationBanner(
+                OperationBannerSeverity.Error,
+                "Str_AutoBannerErrorTitle",
+                () => ex.Message,
+                driverNumber: null);
+            PlayAudioCue(isSuccess: false);
+        }
+        catch (Exception ex)
+        {
+            CaptureConsole.AppendDiagnostic(schema.BrandId, ex.Message, isError: true);
+            AutoModePhase = AutoProgrammingPhase.StoppedOnError;
+            AutoStatusHeadline = FormatAutoPhaseHeadline(AutoProgrammingPhase.StoppedOnError, _autoSessionStore.CompletedCount, _autoSessionStore.BatchTargetCount);
+            ShowOperationBanner(
+                OperationBannerSeverity.Error,
+                "Str_AutoBannerErrorTitle",
+                () => ex.Message,
+                driverNumber: null);
+            PlayAudioCue(isSuccess: false);
+            StatusText = AppStrings.Format("Str_StatusErrorFormat", ex.Message);
+        }
+        finally
+        {
+            _autoModeTask = null;
+            if (ReferenceEquals(_autoModeCts, cts))
+            {
+                _autoModeCts = null;
+            }
+
+            cts.Dispose();
+            IsAutoModeRunning = false;
+            IsBusy = false;
+            UpdateLeaseStatus();
+            NotifyAutoModeProperties();
+            _operationGate.Release();
+        }
+
+        if (_pendingUsbTopologyRefresh)
+        {
+            _pendingUsbTopologyRefresh = false;
+            _ = HandleUsbTopologyChangedAsync();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanResetAutoCounters))]
+    private void ResetAutoCounters()
+    {
+        if (IsAutoModeRunning)
+        {
+            return;
+        }
+
+        _autoSessionStore.Reset();
+        AutoCompletedCount = 0;
+        AutoFailedCount = 0;
+        _autoLastRawUniqueId = null;
+        AutoLastSerialText = string.Empty;
+        AutoModePhase = AutoProgrammingPhase.Idle;
+        AutoStatusHeadline = AppStrings.Get("Str_AutoPhaseIdle");
+        NotifyAutoModeProperties();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanDismissAutoModeBar))]
+    private void DismissAutoModeBar()
+    {
+        if (IsAutoModeRunning)
+        {
+            return;
+        }
+
+        IsAutoModeBarVisible = false;
+        NotifyAutoModeProperties();
+    }
+
+    private void RequestStopAutoMode()
+    {
+        try
+        {
+            _autoModeCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignore already-disposed CTS.
+        }
+    }
+
+    private void ApplyAutoModeProgress(AutoProgrammingProgress p, string modelId)
+    {
+        AutoModePhase = p.Phase;
+        AutoCompletedCount = p.CompletedCount;
+        AutoFailedCount = p.FailedCount;
+        AutoStatusHeadline = FormatAutoPhaseHeadline(p.Phase, p.CompletedCount, p.BatchTargetCount);
+
+        if (!string.IsNullOrWhiteSpace(p.ActiveUniqueId))
+        {
+            _autoLastRawUniqueId = p.ActiveUniqueId;
+            AutoLastSerialText = AppStrings.Format("Str_AutoLastSnFormat", p.ActiveUniqueId);
+        }
+
+        switch (p.Phase)
+        {
+            case AutoProgrammingPhase.WaitingForRemoval when string.IsNullOrWhiteSpace(p.ErrorMessage):
+            {
+                SessionWriteCount = p.CompletedCount;
+                var durationSec = p.LastWriteDuration?.TotalSeconds ?? 0;
+                if (p.WasDuplicateRewrite && !string.IsNullOrWhiteSpace(p.ActiveUniqueId))
+                {
+                    var sn = p.ActiveUniqueId;
+                    ShowOperationBanner(
+                        OperationBannerSeverity.Warning,
+                        "Str_AutoBannerDuplicateTitle",
+                        () => AppStrings.Format("Str_AutoBannerDuplicateDetailFormat", modelId, sn),
+                        p.CompletedCount);
+                }
+                else if (p.RecoveredFromFailure && !string.IsNullOrWhiteSpace(p.ActiveUniqueId))
+                {
+                    var sn = p.ActiveUniqueId;
+                    ShowOperationBanner(
+                        OperationBannerSeverity.Success,
+                        "Str_AutoBannerRecoveredTitle",
+                        () => AppStrings.Format("Str_AutoBannerRecoveredDetailFormat", modelId, sn),
+                        p.CompletedCount);
+                }
+                else
+                {
+                    ShowOperationBanner(
+                        OperationBannerSeverity.Success,
+                        "Str_AutoBannerPassTitle",
+                        () => AppStrings.Format("Str_AutoBannerPassDetailFormat", modelId, durationSec),
+                        p.CompletedCount);
+                }
+
+                PlayAudioCue(isSuccess: true);
+                StatusText = AutoStatusHeadline;
+                break;
+            }
+
+            case AutoProgrammingPhase.CompletedBatch:
+            {
+                SessionWriteCount = p.CompletedCount;
+                var targetCount = p.BatchTargetCount ?? p.CompletedCount;
+                ShowOperationBanner(
+                    OperationBannerSeverity.Success,
+                    "Str_AutoBannerBatchTitle",
+                    () => AppStrings.Format("Str_AutoBannerBatchDetailFormat", p.CompletedCount, targetCount, modelId),
+                    p.CompletedCount);
+                PlayAudioCue(isSuccess: true);
+                StatusText = AutoStatusHeadline;
+                break;
+            }
+
+            case AutoProgrammingPhase.StoppedOnError:
+            {
+                var errText = p.ErrorMessage ?? AppStrings.Get("Str_AutoPhaseStoppedOnError");
+                ShowOperationBanner(
+                    OperationBannerSeverity.Error,
+                    "Str_AutoBannerErrorTitle",
+                    () => errText,
+                    driverNumber: null);
+                PlayAudioCue(isSuccess: false);
+                StatusText = AppStrings.Format("Str_StatusWriteFailedFormat", errText);
+                break;
+            }
+
+            case AutoProgrammingPhase.StoppedByUser:
+            {
+                StatusText = AppStrings.Format("Str_AutoStatusStoppedFormat", p.CompletedCount, p.FailedCount);
+                break;
+            }
+
+            default:
+            {
+                StatusText = AutoStatusHeadline;
+                break;
+            }
+        }
+
+        NotifyAutoModeProperties();
+    }
+
+    public static bool TryParseAutoBatchTarget(string? text, out int? target)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            target = null;
+            return true;
+        }
+
+        if (int.TryParse(text.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+        {
+            if (parsed == 0)
+            {
+                target = null;
+                return true;
+            }
+
+            if (parsed > 0)
+            {
+                target = parsed;
+                return true;
+            }
+        }
+
+        target = null;
+        return false;
+    }
+
+    private static string FormatAutoPhaseHeadline(AutoProgrammingPhase phase, int completed, int? batchTarget) => phase switch
+    {
+        AutoProgrammingPhase.WaitingForDriver => AppStrings.Get("Str_AutoPhaseWaitingForDriver"),
+        AutoProgrammingPhase.VerifyingIdentity => AppStrings.Get("Str_AutoPhaseVerifying"),
+        AutoProgrammingPhase.Writing => AppStrings.Get("Str_AutoPhaseWriting"),
+        AutoProgrammingPhase.WaitingForRemoval => AppStrings.Get("Str_AutoPhaseWaitingForRemoval"),
+        AutoProgrammingPhase.CompletedBatch => AppStrings.Format("Str_AutoPhaseCompletedBatchFormat", completed, batchTarget ?? completed),
+        AutoProgrammingPhase.StoppedOnError => AppStrings.Get("Str_AutoPhaseStoppedOnError"),
+        AutoProgrammingPhase.StoppedByUser => AppStrings.Get("Str_AutoPhaseStoppedByUser"),
+        _ => AppStrings.Get("Str_AutoPhaseIdle")
+    };
+
+    partial void OnIsAutoModeRunningChanged(bool value) => NotifyAutoModeProperties();
+
+    partial void OnIsAutoModeBarVisibleChanged(bool value) => NotifyAutoModeProperties();
+
+    partial void OnAutoModePhaseChanged(AutoProgrammingPhase value) => NotifyAutoModeProperties();
+
+    partial void OnAutoCompletedCountChanged(int value) => NotifyAutoModeProperties();
+
+    partial void OnAutoFailedCountChanged(int value) => NotifyAutoModeProperties();
+
+    partial void OnAutoLastSerialTextChanged(string value) => NotifyAutoModeProperties();
+
+    private void NotifyAutoModeProperties()
+    {
+        OnPropertyChanged(nameof(CanToggleAutoMode));
+        OnPropertyChanged(nameof(CanEditAutoBatchTarget));
+        OnPropertyChanged(nameof(CanResetAutoCounters));
+        OnPropertyChanged(nameof(CanDismissAutoModeBar));
+        OnPropertyChanged(nameof(ShowAutoModeBar));
+        OnPropertyChanged(nameof(HasAutoFailedCount));
+        OnPropertyChanged(nameof(HasAutoLastSerial));
+        OnPropertyChanged(nameof(IsAutoModeErrorState));
+        OnPropertyChanged(nameof(IsAutoModeBatchDoneState));
+        OnPropertyChanged(nameof(AutoModeButtonText));
+
+        ToggleAutoModeCommand.NotifyCanExecuteChanged();
+        ResetAutoCountersCommand.NotifyCanExecuteChanged();
+        DismissAutoModeBarCommand.NotifyCanExecuteChanged();
+    }
+
+    private static void DispatchToUi(Action action)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            action();
+        }
+        else
+        {
+            dispatcher.Invoke(action);
+        }
+    }
+
+    private sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
     }
 
     [RelayCommand(CanExecute = nameof(CanReadProgrammer))]
@@ -1948,6 +2388,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        RequestStopAutoMode();
+        if (_autoModeTask is { } runningAuto)
+        {
+            try
+            {
+                await Task.WhenAny(runningAuto, Task.Delay(1500)).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort auto mode shutdown.
+            }
+        }
+
         _bannerElapsedTimer?.Stop();
         LocalizationService.LanguageChanged -= OnLanguageChanged;
         SaveCurrentSettings();
@@ -2032,6 +2485,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(HeaderUpdateBadgeText));
         OnPropertyChanged(nameof(WriteDriverButtonText));
         OnPropertyChanged(nameof(WriteProgrammerButtonText));
+        AutoStatusHeadline = FormatAutoPhaseHeadline(AutoModePhase, AutoCompletedCount, _autoSessionStore.BatchTargetCount);
+        if (!string.IsNullOrWhiteSpace(_autoLastRawUniqueId))
+        {
+            AutoLastSerialText = AppStrings.Format("Str_AutoLastSnFormat", _autoLastRawUniqueId);
+        }
+        NotifyAutoModeProperties();
 
         RefreshOperationBannerContent();
 
@@ -2794,6 +3253,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         VerifyDriverCommand.NotifyCanExecuteChanged();
         WriteDriverCommand.NotifyCanExecuteChanged();
         WriteDriverWithPreviewCommand.NotifyCanExecuteChanged();
+        ToggleAutoModeCommand.NotifyCanExecuteChanged();
+        ResetAutoCountersCommand.NotifyCanExecuteChanged();
+        DismissAutoModeBarCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanToggleAutoMode));
+        OnPropertyChanged(nameof(CanEditAutoBatchTarget));
+        OnPropertyChanged(nameof(CanResetAutoCounters));
+        OnPropertyChanged(nameof(CanDismissAutoModeBar));
         ReadProgrammerCommand.NotifyCanExecuteChanged();
         WriteProgrammerCommand.NotifyCanExecuteChanged();
         ResetDefaultsCommand.NotifyCanExecuteChanged();

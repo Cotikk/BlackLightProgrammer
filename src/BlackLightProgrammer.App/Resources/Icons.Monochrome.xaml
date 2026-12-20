@@ -47,6 +47,8 @@
     <!-- Programming & Device Read/Write -->
     <StreamGeometry x:Key="Icon_ReadDriver">M12,3 V13 M8.5,9.5 L12,13 L15.5,9.5 M5,16 H19 V20 H5 Z</StreamGeometry>
     <StreamGeometry x:Key="Icon_WriteDriver">M12,14 V4 M8.5,7.5 L12,4 L15.5,7.5 M5,16 H19 V20 H5 Z</StreamGeometry>
+    <StreamGeometry x:Key="Icon_AutoMode">M17,2 L21,6 L17,10 M3,11 V9 A4,4 0 0 1 7,5 H21 M7,22 L3,18 L7,14 M21,13 V15 A4,4 0 0 1 17,19 H3</StreamGeometry>
+    <StreamGeometry x:Key="Icon_Stop">M6,6 H18 V18 H6 Z</StreamGeometry>
     <StreamGeometry x:Key="Icon_Verify">M12,3 L19,6 V11 C19,16 15.8,19.7 12,21 C8.2,19.7 5,16 5,11 V6 Z M9,12 L11,14 L15.5,9.5</StreamGeometry>
     <StreamGeometry x:Key="Icon_CheckCircle">M12,3 A9,9 0 1 0 12,21 A9,9 0 1 0 12,3 M8.5,12.5 L11,15 L16,9.5</StreamGeometry>
     <StreamGeometry x:Key="Icon_AlertTriangle">M12,4 L21,19 H3 Z M12,10 V14 M12,17 V17.2</StreamGeometry>

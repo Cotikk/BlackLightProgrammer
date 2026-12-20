@@ -2,6 +2,23 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.4.0] - 2026-12-20
+
+**Faz D — Çoklu Marka Auto Mode (Seri Üretim Modu):** Sosen, T4TP ve Inventronics Multi-Prog için tek ortak motor üzerinde çalışan sürekli seri programlama modu eklendi.
+
+### Yenilikler
+- **Çoklu Marka Auto Mode Motoru (`AutoProgrammingEngine` & `AutoProgrammingSessionStore`):**
+  - Sürücü takıldığında otomatik yazma ve doğrulama, çıkarıldığında bir sonraki sürücüye geçme döngüsü (`F7` kısayolu veya `Programlama` sekmesindeki `Auto Mode` butonu).
+  - **Üretim Güvenliği (Seçenek B — T4TP `ResultsDB` uyumlu `SN`/`UID` tekilleştirme):** Daha önce başarıyla yazılan bir sürücü (`SN`/`UID`) tekrar takıldığında güncel ayarlarla yeniden yazılır ve doğrulanır; `Başarılı` sayacı çift sayılmaz ve operatöre bilgi verilir.
+  - **`Hatalı → Başarılı` Akıllı Sayaç Geçişi & Kablo Kopması Koruması:** Yazım öncesi okunan sürücü kimliği önbelleğe alınır; kablo çıkması veya doğrulama hatasında ilgili `SN` `Hatalı` olarak işlenip Auto Mode otomatik durur (sesli ve görsel uyarı ile). Aynı sürücü sonradan düzeltilip başarıyla yazıldığında `Hatalı` 1 düşer, `Başarılı` 1 artar.
+  - **Model Uyumsuzluğu Koruması & Hedef Adet (`Batch Size`):** Auto Mode sırasında farklı model bir sürücü bağlanırsa yazma başlamadan durur ve uyarı verir. İsteğe bağlı hedef adet girilebilir (boş/0 = sınırsız; hedefe ulaşınca otomatik durur).
+  - **Seri Numarası Olmayan Sürücüler İçin Güvenli Fallback:** Benzersiz kimlik döndürmeyen eski seri sürücülerde güvenli `Anonymous` sayaç ve tak/çıkar bekleme modu otomatik devreye girer.
+- **Hızlı & Sessiz Adaptör Yoklaması (`adapter.probeDriverPresence`):**
+  - **T4TP:** `ReadDriverInfoAsync` ile hızlı 64-bit `SerialNumber` + `ModelId` yoklaması ve önbellekli `.osrtup` sayesinde 2. sürücüden itibaren sıfır derleme gecikmesi.
+  - **Multi-Prog:** `1-10V`/`DALI-2` hafif kimlik yoklaması ve FEIG NFC'de 8-byte `Tag UID` (hızlı NFC hot-swap destekli).
+  - **Sosen:** Logları kirletmeyen sessiz bağlantı yoklaması ve hız için optimize edilmiş tek onay eşiği.
+- **Kompakt Auto Mode Oturum Çubuğu (Açık/Karanlık Tema + TR/EN):** `Programlama` sekmesinde canlı aşama bilgisi, `Başarılı` / `Hatalı` sayaç rozetleri, `Hedef` adet girişi, son `SN` göstergesi, sıfırlama ve USB çekildiğinde otomatik durdurma eklendi.
+
 ## [v0.3.1] - 2026-12-18
 
 **Karanlık Tema (Açık / Karanlık / Sistem) ve Beyaz Ters Çevrilmiş Logolar:** BlackLightProgrammer arayüzünün tamamına yeniden başlatma gerektirmeden anlık geçiş yapan endüstriyel karanlık tema eklendi.

@@ -20,6 +20,8 @@ public interface IAdapterClient
 
     Task<DriverSnapshot> ReadDriverAsync(string? modelId = null, TargetAddress? target = null, CancellationToken ct = default);
 
+    Task<DriverPresenceProbeResult> ProbeDriverPresenceAsync(string? hintModelId = null, TargetAddress? target = null, CancellationToken ct = default);
+
     Task WriteDriverAsync(DriverSnapshot snapshot, TargetAddress? target = null, CancellationToken ct = default);
 
     Task<DriverSnapshot> ReadProgrammerAsync(string? modelId = null, CancellationToken ct = default);

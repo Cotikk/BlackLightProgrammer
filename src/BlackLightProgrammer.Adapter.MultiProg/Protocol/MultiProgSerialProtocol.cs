@@ -145,6 +145,117 @@ public sealed class MultiProgSerialProtocol
         return true;
     }
 
+    public async Task<DriverPresenceProbeResult> ProbeDriverPresenceAsync(
+        IMultiProgTransport transport,
+        string? hintModelId,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+
+        var hadError = false;
+        var sessionOpened = false;
+        try
+        {
+            if (!transport.IsOpen)
+            {
+                transport.Open();
+            }
+
+            var hintModel = !string.IsNullOrWhiteSpace(hintModelId) &&
+                            _catalog.ByModelId.TryGetValue(hintModelId.Trim(), out var resolvedHint)
+                ? resolvedHint
+                : null;
+            var preferDaliFirst = hintModel is not null &&
+                                  hintModel.PrgDaliInterfaceEnabled &&
+                                  !hintModel.PrgInterfaceEnabled;
+
+            var initialInterface = preferDaliFirst ? InterfaceDali : Interface1To10V;
+            _ = await OpenOnlineSessionAsync(transport, initialInterface, logFrame: null, ct).ConfigureAwait(false);
+            sessionOpened = true;
+
+            byte[] identityBytes;
+            bool isDali = preferDaliFirst;
+            if (preferDaliFirst)
+            {
+                identityBytes = await ProbeIdentityDali2Async(transport, logFrame: null, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                identityBytes = await ProbeIdentity1To10VAsync(transport, logFrame: null, ct, probeTimeoutMs: 450)
+                    .ConfigureAwait(false);
+            }
+
+            var model = _catalog.ResolveByIdentityBytes(identityBytes, hintModelId, preferDali: isDali);
+
+            string? serialId = null;
+            var capability = DriverIdentityCapability.None;
+            if (isDali)
+            {
+                try
+                {
+                    var serialBytes = await ReadDali2BankBytesAsync(transport, 0x00, 0x0B, 8, logFrame: null, ct)
+                        .ConfigureAwait(false);
+                    if (serialBytes.Length == 8)
+                    {
+                        ulong rawSn = 0;
+                        for (var i = 0; i < 8; i++)
+                        {
+                            rawSn = (rawSn << 8) | serialBytes[i];
+                        }
+
+                        var candidate = BlackLightProgrammer.Core.Services.AutoProgrammingSessionStore.NormalizeUniqueId(
+                            rawSn.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        if (candidate is not null)
+                        {
+                            serialId = candidate;
+                            capability = DriverIdentityCapability.HardwareSerial;
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // Not all DALI drivers expose IEC 62386-102 Bank 0 serial; fall back cleanly to Anonymous.
+                }
+            }
+
+            return new DriverPresenceProbeResult(
+                IsPresent: true,
+                BrandId: "multiprog",
+                ModelId: model?.ModelId,
+                UniqueId: serialId,
+                IdentityCapability: capability,
+                RecommendedPollDelayMs: 120,
+                RecommendedAttachDebounceCount: 3,
+                RecommendedRemoveDebounceCount: 3);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            hadError = true;
+            return new DriverPresenceProbeResult(
+                IsPresent: false,
+                BrandId: "multiprog",
+                RecommendedPollDelayMs: 120,
+                RecommendedAttachDebounceCount: 3,
+                RecommendedRemoveDebounceCount: 3,
+                DiagnosticDetail: ex.Message);
+        }
+        finally
+        {
+            if (sessionOpened)
+            {
+                await CloseOnlineSessionBestEffortAsync(transport, hadError, logFrame: null).ConfigureAwait(false);
+            }
+        }
+    }
+
     public async Task<DriverSnapshot> ReadDriverAsync(
         IMultiProgTransport transport,
         string? hintModelId,

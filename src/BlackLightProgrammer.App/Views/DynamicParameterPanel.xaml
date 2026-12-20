@@ -288,6 +288,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -508,8 +509,178 @@
                 </DockPanel>
             </Border>
 
-            <!-- Pinned Operating Mode & Partial Programming Bar (T4TP / mode-driven schemas) -->
+            <!-- Multi-Brand Auto Mode Session Bar (Phase D) -->
             <Border Grid.Row="2"
+                    Visibility="{Binding ShowAutoModeBar, Converter={StaticResource BoolToVis}}"
+                    BorderThickness="4,0,0,1"
+                    Padding="14,8">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource Brush_SurfaceSubtle}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource Brush_Primary}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsAutoModeRunning}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush_ConnectedSoft}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush_Connected}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsAutoModeBatchDoneState}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush_ConnectedSoft}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush_Connected}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsAutoModeErrorState}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush_ErrorSoft}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush_Error}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="12,0,0,0">
+                        <!-- Completed Count Pill -->
+                        <Border Background="{DynamicResource Brush_ConnectedSoft}"
+                                BorderBrush="{DynamicResource Brush_ConnectedBorder}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="8,3"
+                                Margin="0,0,6,0"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource Str_AutoCompletedLabel}"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource Brush_SuccessText}"
+                                           Margin="0,0,5,0" />
+                                <TextBlock Text="{Binding AutoCompletedCount}"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource Brush_SuccessTitle}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Failed Count Pill -->
+                        <Border CornerRadius="4"
+                                BorderThickness="1"
+                                Padding="8,3"
+                                Margin="0,0,10,0"
+                                VerticalAlignment="Center">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource Brush_Surface}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource Brush_Border}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasAutoFailedCount}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Brush_ErrorSoft}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_ErrorBorder}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource Str_AutoFailedLabel}"
+                                           FontSize="11"
+                                           Margin="0,0,5,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush_TextSecondary}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasAutoFailedCount}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Brush_ErrorText}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding AutoFailedCount}"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           FontWeight="Bold">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush_TextPrimary}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasAutoFailedCount}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Brush_ErrorTitle}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Optional Batch Target -->
+                        <TextBlock Text="{DynamicResource Str_AutoTargetLabel}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource Brush_TextSecondary}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,5,0" />
+                        <TextBox Width="50"
+                                 Text="{Binding AutoBatchTargetText, UpdateSourceTrigger=PropertyChanged}"
+                                 IsEnabled="{Binding CanEditAutoBatchTarget}"
+                                 ToolTip="{DynamicResource Str_AutoTargetTooltip}"
+                                 FontFamily="Consolas"
+                                 FontSize="11.5"
+                                 Padding="6,3"
+                                 Margin="0,0,6,0"
+                                 VerticalContentAlignment="Center" />
+
+                        <Button Command="{Binding ResetAutoCountersCommand}"
+                                ToolTip="{DynamicResource Str_AutoResetCountersTooltip}"
+                                Padding="6,4"
+                                Margin="0,0,4,0">
+                            <views:MonoIcon Data="{DynamicResource Icon_Reset}" IconSize="12.5" Margin="0" />
+                        </Button>
+
+                        <Button Content="✕"
+                                Command="{Binding DismissAutoModeBarCommand}"
+                                Visibility="{Binding CanDismissAutoModeBar, Converter={StaticResource BoolToVis}}"
+                                ToolTip="{DynamicResource Str_AutoDismissBarTooltip}"
+                                Padding="6,2"
+                                FontSize="11"
+                                Background="Transparent"
+                                BorderThickness="0" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="{DynamicResource Brush_Primary}"
+                                CornerRadius="4"
+                                Padding="6,2"
+                                Margin="0,0,8,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{DynamicResource Str_AutoModeBadge}"
+                                       FontFamily="Consolas"
+                                       FontSize="10.5"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource Brush_PrimaryForeground}" />
+                        </Border>
+                        <TextBlock Text="{Binding AutoStatusHeadline}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush_TextPrimary}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                        <Border Visibility="{Binding HasAutoLastSerial, Converter={StaticResource BoolToVis}}"
+                                Background="{DynamicResource Brush_Surface}"
+                                BorderBrush="{DynamicResource Brush_Border}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="6,2"
+                                Margin="10,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{Binding AutoLastSerialText}"
+                                       FontFamily="Consolas"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource Brush_TextSecondary}" />
+                        </Border>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Pinned Operating Mode & Partial Programming Bar (T4TP / mode-driven schemas) -->
+            <Border Grid.Row="3"
                     Visibility="{Binding ParameterEditor.HasPinnedModeController, Converter={StaticResource BoolToVis}}"
                     Background="{DynamicResource Brush_SurfaceSubtle}"
                     BorderBrush="{DynamicResource Brush_Border}"
@@ -605,7 +776,7 @@
             </Border>
 
             <!-- Empty state -->
-            <TextBlock Grid.Row="3"
+            <TextBlock Grid.Row="4"
                        Text="{DynamicResource Str_NoModelSelected}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"
@@ -614,7 +785,7 @@
                        Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource InvBoolToVis}}" />
 
             <!-- Dynamic Group Tabs -->
-            <TabControl Grid.Row="3"
+            <TabControl Grid.Row="4"
                         ItemsSource="{Binding ParameterEditor.Groups}"
                         SelectedItem="{Binding ParameterEditor.SelectedGroup}"
                         Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}"
@@ -784,7 +955,7 @@
             </TabControl>
 
             <!-- Action Bar -->
-            <Border Grid.Row="4"
+            <Border Grid.Row="5"
                     Background="{DynamicResource Brush_Surface}"
                     BorderBrush="{DynamicResource Brush_Border}"
                     BorderThickness="0,1,0,0"
@@ -849,10 +1020,42 @@
                         <Button Command="{Binding WriteDriverCommand}"
                                 ToolTip="{DynamicResource Str_WriteDriverTooltip}"
                                 Padding="12,6"
+                                Margin="0,0,6,0"
                                 Style="{DynamicResource PrimaryActionButtonStyle}">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <views:MonoIcon Data="{DynamicResource Icon_WriteDriver}" IconSize="14" />
                                 <TextBlock Text="{Binding WriteDriverButtonText}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding ToggleAutoModeCommand}"
+                                ToolTip="{DynamicResource Str_AutoModeTooltip}"
+                                Padding="11,6">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsAutoModeRunning}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Brush_ErrorSoft}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_Error}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush_ErrorTitle}" />
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <views:MonoIcon IconSize="13.5">
+                                    <views:MonoIcon.Style>
+                                        <Style TargetType="{x:Type views:MonoIcon}">
+                                            <Setter Property="Data" Value="{DynamicResource Icon_AutoMode}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsAutoModeRunning}" Value="True">
+                                                    <Setter Property="Data" Value="{DynamicResource Icon_Stop}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </views:MonoIcon.Style>
+                                </views:MonoIcon>
+                                <TextBlock Text="{Binding AutoModeButtonText}" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                     </StackPanel>

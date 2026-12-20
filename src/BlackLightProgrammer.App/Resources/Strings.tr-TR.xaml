@@ -328,4 +328,37 @@
     <sys:String x:Key="Str_ThemeLight">Açık</sys:String>
     <sys:String x:Key="Str_ThemeDark">Karanlık</sys:String>
 
+    <!-- Multi-Brand Auto Mode (Phase D) -->
+    <sys:String x:Key="Str_AutoModeStart">Auto Mode</sys:String>
+    <sys:String x:Key="Str_AutoModeStop">Durdur</sys:String>
+    <sys:String x:Key="Str_AutoModeTooltip">Seri üretim modu (F7): sürücüyü taktığınızda otomatik yazar ve doğrular; söküp sıradakini takın.</sys:String>
+    <sys:String x:Key="Str_AutoModeBadge">OTO</sys:String>
+    <sys:String x:Key="Str_AutoCompletedLabel">Başarılı</sys:String>
+    <sys:String x:Key="Str_AutoFailedLabel">Hatalı</sys:String>
+    <sys:String x:Key="Str_AutoTargetLabel">Hedef:</sys:String>
+    <sys:String x:Key="Str_AutoTargetTooltip">İsteğe bağlı hedef adet (boş veya 0 bırakılırsa sınırsız devam eder).</sys:String>
+    <sys:String x:Key="Str_AutoResetCountersTooltip">Auto Mode oturum sayaçlarını ve seri numarası geçmişini sıfırla</sys:String>
+    <sys:String x:Key="Str_AutoDismissBarTooltip">Auto Mode oturum çubuğunu kapat</sys:String>
+    <sys:String x:Key="Str_AutoLastSnFormat">SN: {0}</sys:String>
+    <sys:String x:Key="Str_AutoPhaseIdle">Auto Mode hazır</sys:String>
+    <sys:String x:Key="Str_AutoPhaseWaitingForDriver">Sürücü bekleniyor... Otomatik yazım için sıradaki sürücüyü bağlayın.</sys:String>
+    <sys:String x:Key="Str_AutoPhaseVerifying">Bağlı sürücü kimliği ve modeli doğrulanıyor...</sys:String>
+    <sys:String x:Key="Str_AutoPhaseWriting">Sürücüye yazılıyor ve doğrulanıyor...</sys:String>
+    <sys:String x:Key="Str_AutoPhaseWaitingForRemoval">Tamamlandı — sürücüyü çıkarıp sıradakini takın.</sys:String>
+    <sys:String x:Key="Str_AutoPhaseCompletedBatchFormat">Hedef adet tamamlandı ({0}/{1}) — Auto Mode durduruldu.</sys:String>
+    <sys:String x:Key="Str_AutoPhaseStoppedOnError">Hata nedeniyle Auto Mode otomatik durduruldu.</sys:String>
+    <sys:String x:Key="Str_AutoPhaseStoppedByUser">Auto Mode durduruldu.</sys:String>
+    <sys:String x:Key="Str_AutoBannerPassTitle">Auto Mode — Yazıldı ve Doğrulandı</sys:String>
+    <sys:String x:Key="Str_AutoBannerPassDetailFormat">{0} başarıyla programlandı ({1:0.0} sn). Devam etmek için sürücüyü çıkarın.</sys:String>
+    <sys:String x:Key="Str_AutoBannerDuplicateTitle">Auto Mode — Yeniden Yazıldı (Aynı SN)</sys:String>
+    <sys:String x:Key="Str_AutoBannerDuplicateDetailFormat">{0} sürücüsü (SN {1}) bu oturumda daha önce yazılmıştı — güncel ayarlarla yeniden yazıldı ve doğrulandı (sayaç sabit).</sys:String>
+    <sys:String x:Key="Str_AutoBannerRecoveredTitle">Auto Mode — Hatalı Sürücü Kurtarıldı</sys:String>
+    <sys:String x:Key="Str_AutoBannerRecoveredDetailFormat">Önceki denemede hata veren {0} sürücüsü (SN {1}) başarıyla yazıldı — Hatalı -1, Başarılı +1.</sys:String>
+    <sys:String x:Key="Str_AutoBannerBatchTitle">Auto Mode — Hedef Adet Tamamlandı</sys:String>
+    <sys:String x:Key="Str_AutoBannerBatchDetailFormat">{2} için hedef adete ulaşıldı ({0}/{1}). Auto Mode otomatik durduruldu.</sys:String>
+    <sys:String x:Key="Str_AutoBannerErrorTitle">Auto Mode Durduruldu — Hata</sys:String>
+    <sys:String x:Key="Str_AutoInvalidBatchTarget">Hedef adet boş bırakılmalı veya pozitif bir tam sayı olmalıdır.</sys:String>
+    <sys:String x:Key="Str_AutoStatusStartedFormat">{0} için Auto Mode aktif — yazmak için sürücüyü bağlayın.</sys:String>
+    <sys:String x:Key="Str_AutoStatusStoppedFormat">Auto Mode durduruldu (Başarılı: {0}, Hatalı: {1}).</sys:String>
+
 </ResourceDictionary>

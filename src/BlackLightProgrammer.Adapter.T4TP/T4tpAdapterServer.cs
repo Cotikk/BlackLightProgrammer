@@ -197,6 +197,9 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             case "adapter.readDriver":
                 return await HandleReadDriverAsync(request, ct).ConfigureAwait(false);
 
+            case "adapter.probeDriverPresence":
+                return await HandleProbeDriverPresenceAsync(request, ct).ConfigureAwait(false);
+
             case "adapter.writeDriver":
                 return await HandleWriteDriverAsync(request, ct).ConfigureAwait(false);
 
@@ -347,6 +350,88 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         var liveSnapshot = await ReadLiveHardwareAsync(modelId, isOfflineProgrammerTarget: false, ct).ConfigureAwait(false);
         await FlushCapturesAsync(ct).ConfigureAwait(false);
         return JsonRpcResponse.Success(request.Id, liveSnapshot);
+    }
+
+    private async Task<JsonRpcResponse> HandleProbeDriverPresenceAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        EnsureConnected();
+        var hintModelId = ReadOptionalStringParam(request.Params, "modelId");
+
+        T4tpCatalogEntry? hintEntry = null;
+        CatalogCache? catalog = null;
+        if (!string.IsNullOrWhiteSpace(hintModelId))
+        {
+            catalog = await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
+            catalog.ByModelId.TryGetValue(hintModelId.Trim(), out hintEntry);
+        }
+
+        var iface = T4tpInterfaceResolver.ResolveInterface(
+            _connectedTransport,
+            _connectedPortId!,
+            hintEntry?.InterfaceTypeRaw,
+            isOfflineProgrammerTarget: false);
+
+        try
+        {
+            var bridge = await EnsureBridgeAsync(ct).ConfigureAwait(false);
+            var info = await bridge.ReadDriverInfoAsync(iface, ct).ConfigureAwait(false);
+
+            catalog ??= await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
+            string? resolvedModelId = null;
+            if (!string.IsNullOrWhiteSpace(info.Gtin) &&
+                catalog.ByGtin.TryGetValue(info.Gtin.Trim(), out var byGtin))
+            {
+                resolvedModelId = byGtin.ModelId;
+            }
+            else if (!string.IsNullOrWhiteSpace(info.ModelId))
+            {
+                var rawModel = info.ModelId.Trim();
+                if (catalog.ByModelId.TryGetValue(rawModel, out var byModel))
+                {
+                    resolvedModelId = byModel.ModelId;
+                }
+                else if (catalog.ByBasicCode.TryGetValue(rawModel, out var byBasic))
+                {
+                    resolvedModelId = byBasic.ModelId;
+                }
+                else
+                {
+                    resolvedModelId = rawModel;
+                }
+            }
+
+            var normalizedSerial = BlackLightProgrammer.Core.Services.AutoProgrammingSessionStore.NormalizeUniqueId(info.SerialNumber);
+            var capability = normalizedSerial is not null
+                ? DriverIdentityCapability.HardwareSerial
+                : DriverIdentityCapability.None;
+
+            var result = new DriverPresenceProbeResult(
+                IsPresent: true,
+                BrandId: Capabilities.BrandId,
+                ModelId: resolvedModelId,
+                UniqueId: normalizedSerial,
+                IdentityCapability: capability,
+                RecommendedPollDelayMs: 120,
+                RecommendedAttachDebounceCount: 3,
+                RecommendedRemoveDebounceCount: 3);
+
+            return JsonRpcResponse.Success(request.Id, result);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var absent = new DriverPresenceProbeResult(
+                IsPresent: false,
+                BrandId: Capabilities.BrandId,
+                RecommendedPollDelayMs: 120,
+                RecommendedAttachDebounceCount: 3,
+                RecommendedRemoveDebounceCount: 3,
+                DiagnosticDetail: ex.Message);
+            return JsonRpcResponse.Success(request.Id, absent);
+        }
     }
 
     private async Task<JsonRpcResponse> HandleWriteDriverAsync(JsonRpcRequest request, CancellationToken ct)

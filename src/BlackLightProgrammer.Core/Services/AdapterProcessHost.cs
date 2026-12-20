@@ -293,6 +293,15 @@ public sealed class AdapterProcessHost : IAdapterClient, IAsyncDisposable
         return InvokeAsync<DriverSnapshot>("adapter.readDriver", new { modelId = normalizedModelId, target }, ct);
     }
 
+    public Task<DriverPresenceProbeResult> ProbeDriverPresenceAsync(
+        string? hintModelId = null,
+        TargetAddress? target = null,
+        CancellationToken ct = default)
+    {
+        string? normalizedModelId = string.IsNullOrWhiteSpace(hintModelId) ? null : hintModelId.Trim();
+        return InvokeAsync<DriverPresenceProbeResult>("adapter.probeDriverPresence", new { modelId = normalizedModelId, target }, ct);
+    }
+
     public async Task WriteDriverAsync(DriverSnapshot snapshot, TargetAddress? target = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);

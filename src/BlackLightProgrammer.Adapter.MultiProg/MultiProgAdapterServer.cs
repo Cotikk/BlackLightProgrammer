@@ -186,6 +186,9 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
             case "adapter.readDriver":
                 return await HandleReadDriverAsync(request, ct).ConfigureAwait(false);
 
+            case "adapter.probeDriverPresence":
+                return await HandleProbeDriverPresenceAsync(request, ct).ConfigureAwait(false);
+
             case "adapter.writeDriver":
                 return await HandleWriteDriverAsync(request, ct).ConfigureAwait(false);
 
@@ -331,6 +334,43 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
 
             await FlushCapturesAsync(ct).ConfigureAwait(false);
             return JsonRpcResponse.Success(request.Id, snapshot);
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
+    }
+
+    private async Task<JsonRpcResponse> HandleProbeDriverPresenceAsync(JsonRpcRequest request, CancellationToken ct)
+    {
+        EnsureConnected();
+        var modelId = ReadOptionalStringParam(request.Params, "modelId");
+
+        _ = await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
+
+        await _ioGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            DriverPresenceProbeResult probe;
+            if (_connectedTransport == TransportKind.FeigNfc)
+            {
+                var bridge = await EnsureNfcBridgeAsync(ct).ConfigureAwait(false);
+                probe = await _nfcProtocol!.ProbeDriverPresenceAsync(
+                    bridge,
+                    _connectedPortId!,
+                    modelId,
+                    ct).ConfigureAwait(false);
+            }
+            else
+            {
+                using var transport = _transportFactory(_connectedPortId!);
+                probe = await _protocol!.ProbeDriverPresenceAsync(
+                    transport,
+                    modelId,
+                    ct).ConfigureAwait(false);
+            }
+
+            return JsonRpcResponse.Success(request.Id, probe);
         }
         finally
         {

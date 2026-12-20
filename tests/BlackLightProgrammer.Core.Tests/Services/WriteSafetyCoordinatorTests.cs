@@ -536,6 +536,17 @@ public class WriteSafetyCoordinatorTests
             return Task.FromResult(ReadbackOverride ?? LastWrittenSnapshot ?? CreateSnapshot(modelId: modelId ?? "MOCK-CC-150W", isFromLiveRead: true));
         }
 
+        public Task<DriverPresenceProbeResult> ProbeDriverPresenceAsync(
+            string? hintModelId = null,
+            TargetAddress? target = null,
+            CancellationToken ct = default) =>
+            Task.FromResult(new DriverPresenceProbeResult(
+                IsPresent: true,
+                BrandId: BrandId,
+                ModelId: hintModelId ?? "MOCK-CC-150W",
+                UniqueId: "SN-FAKE-001",
+                IdentityCapability: DriverIdentityCapability.HardwareSerial));
+
         public Task WriteDriverAsync(DriverSnapshot snapshot, TargetAddress? target = null, CancellationToken ct = default)
         {
             WriteDriverCallCount++;
