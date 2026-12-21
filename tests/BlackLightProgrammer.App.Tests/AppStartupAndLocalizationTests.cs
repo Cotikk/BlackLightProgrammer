@@ -551,6 +551,168 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
         });
     }
 
+    [Fact]
+    public void MainViewModel_ProfilesTab_SmartSorting_SameBrandTransfer_AndActiveProfileLifecycle()
+    {
+        RunOnStaThread(() =>
+        {
+            EnsureWpfAppInitialized();
+            var originalLang = LocalizationService.CurrentLanguageCode;
+            var tempRoot = Path.Combine(Path.GetTempPath(), $"blp-profiles-ui-test-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempRoot);
+
+            var settingsService = new AppSettingsService(tempRoot);
+            var portBindingStore = new PortBindingStore(settingsService.PortBindingsFilePath);
+            var leaseManager = new TransportLeaseManager();
+            var portDiscoveryService = new WindowsPortDiscoveryService(portBindingStore);
+            var adapterRegistry = new AdapterRegistry(leaseManager);
+            var writeSafetyCoordinator = new WriteSafetyCoordinator();
+            var profileStore = new LuminaireProfileStore(settingsService.ProfilesDirectory);
+
+            LocalizationService.ApplyLanguage(LocalizationService.TurkishCode);
+
+            // Seed two profiles: one T4TP P67 E and one Sosen 100W
+            var p67eProfile = profileStore.Save(new LuminaireProfile(
+                SchemaVersion: 1,
+                ProfileId: "baham-150w-p67e",
+                ProfileName: "BAHAM 150W • 192L (P67 E)",
+                LuminaireFamily: "BAHAM",
+                TargetPowerW: 150,
+                MeasuredPowerW: 146,
+                LedBoardSpec: "192L",
+                Notes: "Wattmetre 146W",
+                DriverBinding: new LuminaireDriverBinding("t4tp", "AM52320", "IT 0-10 150/100-277/1A05 P67 E"),
+                Parameters: new Dictionary<string, ParameterValue>(StringComparer.Ordinal)
+                {
+                    ["cur.0"] = ParameterValue.FromNumber(720),
+                    ["clm.en"] = ParameterValue.FromBool(true)
+                },
+                SelectedProgrammingFeatures: ["cur", "clm"],
+                DefaultChangesSummary:
+                [
+                    new LuminaireProfileChangeSummary("cur.0", "Current", "700 mA", "720 mA", "mA"),
+                    new LuminaireProfileChangeSummary("clm.en", "Enable", "Off", "On")
+                ],
+                CreatedAtUtc: DateTimeOffset.UtcNow,
+                UpdatedAtUtc: DateTimeOffset.UtcNow)
+            {
+                OutputCurrentDisplay = "720 mA"
+            });
+
+            profileStore.Save(new LuminaireProfile(
+                SchemaVersion: 1,
+                ProfileId: "baham-100w-sosen",
+                ProfileName: "BAHAM 100W • 96L (Sosen)",
+                LuminaireFamily: "BAHAM",
+                TargetPowerW: 100,
+                MeasuredPowerW: 97,
+                LedBoardSpec: "96L",
+                Notes: null,
+                DriverBinding: new LuminaireDriverBinding("sosen", "SS-100VH-E95B", "SS-100VH-E95B"),
+                Parameters: new Dictionary<string, ParameterValue>(StringComparer.Ordinal)
+                {
+                    ["output_current_ma"] = ParameterValue.FromNumber(680)
+                },
+                SelectedProgrammingFeatures: null,
+                DefaultChangesSummary:
+                [
+                    new LuminaireProfileChangeSummary("output_current_ma", "Output Current", "700 mA", "680 mA", "mA")
+                ],
+                CreatedAtUtc: DateTimeOffset.UtcNow,
+                UpdatedAtUtc: DateTimeOffset.UtcNow)
+            {
+                OutputCurrentDisplay = "680 mA"
+            });
+
+            var vm = new MainViewModel(
+                settingsService,
+                portBindingStore,
+                leaseManager,
+                portDiscoveryService,
+                adapterRegistry,
+                writeSafetyCoordinator,
+                profileStore: profileStore);
+
+            try
+            {
+                vm.ReloadProfilesFromStore();
+
+                // Before reading any driver: all 2 profiles visible, zero adapters spawned, none dimmed
+                Assert.Equal(0, adapterRegistry.ActiveHostCount);
+                Assert.Equal(2, vm.FilteredProfiles.Count);
+                Assert.False(vm.HasLiveDriverForProfiles);
+                Assert.All(vm.FilteredProfiles, c => Assert.False(c.IsDimmed));
+
+                // Simulate reading T4TP P67 G (different modelId AM52329, SAME brand t4tp)
+                var p67gSchema = new DriverSchema(
+                    BrandId: "t4tp",
+                    ModelId: "AM52329",
+                    ModelName: "IT 0-10 150/100-277/1A05 P67 G",
+                    SupportedTransports: [TransportKind.SerialCom],
+                    Parameters:
+                    [
+                        new ParameterDescriptor("cur.0", "Current", "Output Current", ParameterKind.Numeric, "mA", 70, 1050, 1, null, false, ParameterValue.FromNumber(700)),
+                        new ParameterDescriptor("clm.en", "Enable", "Constant Lumen", ParameterKind.Boolean, null, null, null, null, null, false, ParameterValue.FromBool(false))
+                    ]);
+                vm.ParameterEditor.LoadSchema(p67gSchema);
+                vm.ParameterEditor.ApplySnapshot(
+                    new DriverSnapshot("t4tp", "AM52329", "AM52329", new Dictionary<string, ParameterValue>
+                    {
+                        ["cur.0"] = ParameterValue.FromNumber(700),
+                        ["clm.en"] = ParameterValue.FromBool(false)
+                    }, IsFromLiveRead: true),
+                    setAsLiveBaseline: true,
+                    "Live read");
+
+                Assert.True(vm.HasLiveDriverForProfiles);
+                Assert.Empty(vm.CompatibleProfiles);
+                Assert.Equal(2, vm.OtherProfiles.Count);
+
+                // P67 E (same brand t4tp) allows TransferSettings; Sosen (different brand) does NOT!
+                var p67eCard = vm.OtherProfiles.Single(c => c.ProfileId == p67eProfile.ProfileId);
+                var sosenCard = vm.OtherProfiles.Single(c => c.BrandId == "sosen");
+                Assert.True(p67eCard.IsDimmed);
+                Assert.True(p67eCard.CanTransferSettings);
+                Assert.True(sosenCard.IsDimmed);
+                Assert.False(sosenCard.CanTransferSettings);
+
+                // Execute same-brand transfer -> updates editor values while keeping LiveReadBaseline intact!
+                vm.TransferProfileSettingsCommand.Execute(p67eCard);
+                Assert.NotNull(vm.ParameterEditor.LiveReadBaseline);
+                Assert.Equal(720, vm.ParameterEditor.Parameters.Single(p => p.Key == "cur.0").NumberValue);
+                Assert.True(vm.ParameterEditor.Parameters.Single(p => p.Key == "clm.en").BoolValue);
+
+                // Save new profile for P67 G via automated dialog handler
+                vm.ShowSaveProfileDialogHandler = dlg =>
+                {
+                    dlg.LuminaireFamily = "BAHAM";
+                    dlg.TargetPowerText = "150";
+                    dlg.MeasuredPowerText = "145.5";
+                    dlg.LedBoardSpec = "192L";
+                    return true;
+                };
+                vm.OpenSaveProfileDialogCommand.Execute(null);
+                Assert.True(vm.HasActiveProfile);
+                Assert.Equal("BAHAM 150W • 192L", vm.ActiveProfileName);
+                Assert.False(vm.IsActiveProfileDirty);
+                Assert.Single(vm.CompatibleProfiles);
+
+                // Editing current flips ActiveProfileDirty -> UpdateActiveProfile saves & clears dirty!
+                vm.ParameterEditor.Parameters.Single(p => p.Key == "cur.0").NumberValue = 715;
+                Assert.True(vm.IsActiveProfileDirty);
+                vm.UpdateActiveProfileCommand.Execute(null);
+                Assert.False(vm.IsActiveProfileDirty);
+                Assert.Equal("715 mA", vm.CompatibleProfiles[0].OutputCurrentText);
+            }
+            finally
+            {
+                vm.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                LocalizationService.ApplyLanguage(originalLang);
+                try { Directory.Delete(tempRoot, recursive: true); } catch { }
+            }
+        });
+    }
+
     private sealed class FakeSerialPortProbe(IReadOnlyDictionary<string, ProgrammerHardwareKind> map) : ISerialPortProbe
     {
         public int ProbeCount { get; private set; }

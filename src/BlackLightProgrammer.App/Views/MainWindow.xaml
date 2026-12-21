@@ -112,7 +112,7 @@
                 </DockPanel>
             </Border>
 
-            <!-- Row 1: 5 Navigation Tabs -->
+            <!-- Row 1: 6 Navigation Tabs -->
             <Border Grid.Row="1"
                     Background="{DynamicResource Brush_Surface}"
                     BorderBrush="{DynamicResource Brush_Border}"
@@ -130,9 +130,19 @@
                     </ToggleButton>
 
                     <ToggleButton Style="{DynamicResource TopNavTabButtonStyle}"
-                                  IsChecked="{Binding IsModelCatalogTabActive, Mode=OneWay}"
+                                  IsChecked="{Binding IsProfilesTabActive, Mode=OneWay}"
                                   Command="{Binding SelectTabCommand}"
                                   CommandParameter="1">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <views:MonoIcon Data="{DynamicResource Icon_Profiles}" IconSize="14" />
+                            <TextBlock Text="{DynamicResource Str_TabProfiles}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ToggleButton>
+
+                    <ToggleButton Style="{DynamicResource TopNavTabButtonStyle}"
+                                  IsChecked="{Binding IsModelCatalogTabActive, Mode=OneWay}"
+                                  Command="{Binding SelectTabCommand}"
+                                  CommandParameter="2">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <views:MonoIcon Data="{DynamicResource Icon_Catalog}" IconSize="14" />
                             <TextBlock Text="{DynamicResource Str_TabModelCatalog}" VerticalAlignment="Center" />
@@ -142,7 +152,7 @@
                     <ToggleButton Style="{DynamicResource TopNavTabButtonStyle}"
                                   IsChecked="{Binding IsConnectionTabActive, Mode=OneWay}"
                                   Command="{Binding SelectTabCommand}"
-                                  CommandParameter="2">
+                                  CommandParameter="3">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <views:MonoIcon Data="{DynamicResource Icon_Connection}" IconSize="14" />
                             <TextBlock Text="{DynamicResource Str_TabConnectionDevice}" VerticalAlignment="Center" />
@@ -152,7 +162,7 @@
                     <ToggleButton Style="{DynamicResource TopNavTabButtonStyle}"
                                   IsChecked="{Binding IsLogsTabActive, Mode=OneWay}"
                                   Command="{Binding SelectTabCommand}"
-                                  CommandParameter="3">
+                                  CommandParameter="4">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <views:MonoIcon Data="{DynamicResource Icon_Logs}" IconSize="14" />
                             <TextBlock Text="{DynamicResource Str_TabLogs}" VerticalAlignment="Center" />
@@ -190,7 +200,7 @@
                     <ToggleButton Style="{DynamicResource TopNavTabButtonStyle}"
                                   IsChecked="{Binding IsSettingsTabActive, Mode=OneWay}"
                                   Command="{Binding SelectTabCommand}"
-                                  CommandParameter="4">
+                                  CommandParameter="5">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <views:MonoIcon Data="{DynamicResource Icon_Settings}" IconSize="14" />
                             <TextBlock Text="{DynamicResource Str_TabSettings}" VerticalAlignment="Center" />
@@ -503,7 +513,12 @@
                     </Grid>
                 </TabItem>
 
-                <!-- TAB 1: Model Catalog (Lazy Loaded On Demand) -->
+                <!-- TAB 1: Luminaire Profiles (Phase C, zero adapter spawn on open) -->
+                <TabItem>
+                    <views:ProfilesView />
+                </TabItem>
+
+                <!-- TAB 2: Model Catalog (Lazy Loaded On Demand) -->
                 <TabItem>
                     <Border Margin="14,10"
                             Background="{DynamicResource Brush_Surface}"

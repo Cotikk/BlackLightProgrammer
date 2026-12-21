@@ -2,6 +2,21 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.5.0] - 2026-12-21
+
+**Faz C — Armatür Bazlı Profil Kütüphanesi (`Profiller` Sekmesi):** Tek PC atölye kullanımına özel, wattmetre kalibrasyonu destekli `.blp.json` profil kütüphanesi, akıllı sürücü eşleştirme/sıralama, marka içi varyant aktarımı ve yazma öncesi Model Uyumsuzluğu Kalkanı (Seçenek A) eklendi.
+
+### Yenilikler
+- **Dosya Bazlı Profil Deposu (`LuminaireProfileStore`):** Profiller `%LOCALAPPDATA%\BlackLightProgrammer\profiles\*.blp.json` altında atomik yazma ile saklanır; tekli `.blp.json` dışa/içe aktarma ve toplu `.zip` yedekleme desteklenir. Armatür ailesi, hedef güç (`W`), wattmetre ölçümü (`W`), LED kartı (`192L`), atölye notu, bağlı `(brandId, modelId)`, tam parametreler, T4TP kısmi programlama tikleri ve fabrika varsayılanından fark (`defaultChangesSummary`) önbelleği kayıpsız kaydedilir.
+- **`Profiller` Sekmesi (2 Sütunlu Kartlar & Akıllı Sıralama):**
+  - Açık/Karanlık tema ve TR/EN uyumlu; hiçbir x86 adaptör süreci başlatmadan (Lazy Adapter Loading korunarak) anında açılır.
+  - Her kartta `Akım (mA) | Wattmetre (W) | Kart / Hedef` özeti ve **Varsayılandan Değişen Ayarlar** kıyaslama tablosu bulunur.
+  - Sürücü okutulunca eşleşen profiller **en üst bölümde** yeşil `Uyumlu ✓` rozetiyle, diğer sürücüler altta silik olarak sıralanır.
+  - Karttan tek tıkla **`Editöre Yükle`**, **`Auto Başlat`** (Faz D Auto Mode entegrasyonu), **`Çoğalt`**, **`Dışa Aktar`** ve **`Sil`** yapılabilir.
+- **Marka İçi Varyant Aktarımı (`ParameterTransferHelper`):** Okunan sürücüyle **aynı markada farklı bir model** (ör. T4TP `P67 E` → `P67 G`) profili varsa kartta **`Ayarları Aktar`** butonu açılır; ortak parametreler ve T4TP tikleri hedef şemanın min/max/enum sınırlarına göre kontrol edilip güvenli şekilde aktarılır, sınır dışı/desteklenmeyenler net biçimde raporlanır. Farklı markalar arasında aktarım engellenir.
+- **`Programlama` Sekmesi Entegrasyonu (`SaveProfileDialog` & Aktif Profil Şeridi):** Üst başlığa **`Profil Kaydet...`** eklendi; yüklü profilde değişiklik yapıldığında **`Değiştirildi`** rozeti ve **`Profili Güncelle`** / **`Farklı Kaydet...`** aksiyonları görünür. `Sürücüyü Oku` sonrası kayıtlı bir profille birebir eşleşme varsa otomatik *"Eşleşen Profil Bulundu"* bildirimi çıkar.
+- **Model Uyumsuzluğu Kalkanı — Seçenek A (`WriteSafetyCoordinator`):** Profilden veya katalogdan yüklenip `Sürücüyü Oku` yapmadan doğrudan `Sürücüye Yaz` (`F5`) basıldığında, yazma öncesi hızlı kimlik yoklaması yapılır; farklı marka/model bağlıysa veya uyumlu sürücü yanıt vermiyorsa yazma otomatik engellenir.
+
 ## [v0.4.2] - 2026-12-21
 
 **Otomatik Programlayıcı Algılama Düzeltmesi ve Arayüz Sadeleştirmesi:** `v0.4.1` ile oluşan COM programlayıcı algılama/otomatik bağlanma gerilemesi giderildi, `Kontrol Et` butonu kaldırıldı ve Sosen Auto Mode deneyimi iyileştirildi.

@@ -111,7 +111,8 @@ public sealed class WriteSafetyCoordinator
         DriverSnapshot? liveReadBaseline,
         bool forceModelMismatchOverride,
         TargetAddress? target = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool verifyIdentityWhenBaselineMissing = false)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(schema);
@@ -135,6 +136,46 @@ public sealed class WriteSafetyCoordinator
                 VerifiedByReadback: false,
                 ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
                 ErrorMessage: $"Hardware model mismatch: connected '{preflight.ReportedModelId}' does not match selected '{preflight.SelectedModelId}'. Enable Force Override to proceed.");
+        }
+
+        // Option A pre-write identity shield: when writing from a saved profile or catalog model
+        // without a fresh live read baseline, verify connected driver identity before writing.
+        if (liveReadBaseline is null &&
+            !forceModelMismatchOverride &&
+            verifyIdentityWhenBaselineMissing)
+        {
+            var probe = await client.ProbeDriverPresenceAsync(schema.ModelId, target, ct).ConfigureAwait(false);
+            if (!probe.IsPresent)
+            {
+                var detail = string.IsNullOrWhiteSpace(probe.DiagnosticDetail)
+                    ? "driver did not respond or belongs to a different brand"
+                    : probe.DiagnosticDetail.Trim();
+                return new WriteExecutionResult(
+                    Succeeded: false,
+                    VerifiedByReadback: false,
+                    ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
+                    ErrorMessage: $"Pre-write identity check failed for '{schema.ModelId}' ({schema.BrandId}): {detail}.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(probe.BrandId) &&
+                !string.Equals(probe.BrandId.Trim(), schema.BrandId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return new WriteExecutionResult(
+                    Succeeded: false,
+                    VerifiedByReadback: false,
+                    ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
+                    ErrorMessage: $"Hardware brand mismatch: connected '{probe.BrandId}' ({probe.ModelId ?? "unknown"}) does not match selected '{schema.BrandId}' ({schema.ModelId}). Enable Force Override to proceed.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(probe.ModelId) &&
+                !string.Equals(probe.ModelId.Trim(), schema.ModelId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return new WriteExecutionResult(
+                    Succeeded: false,
+                    VerifiedByReadback: false,
+                    ReadbackMismatches: Array.Empty<ParameterDiffEntry>(),
+                    ErrorMessage: $"Hardware model mismatch: connected '{probe.ModelId}' does not match selected '{schema.ModelId}'. Enable Force Override to proceed.");
+            }
         }
 
         await client.WriteDriverAsync(proposed, target, ct).ConfigureAwait(false);

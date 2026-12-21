@@ -44,11 +44,14 @@ public sealed class AppSettingsService
         BaseDirectory = rootDir;
         _settingsFilePath = Path.Combine(rootDir, "app-settings.json");
         PortBindingsFilePath = Path.Combine(rootDir, "port-bindings.json");
+        ProfilesDirectory = Path.Combine(rootDir, "profiles");
     }
 
     public string BaseDirectory { get; }
 
     public string PortBindingsFilePath { get; }
+
+    public string ProfilesDirectory { get; }
 
     public AppSettings Load()
     {

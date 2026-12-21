@@ -30,6 +30,7 @@
 
     <!-- Navigation Tabs -->
     <StreamGeometry x:Key="Icon_Programming">M4,6 H20 M4,12 H20 M4,18 H20 M9,4 V8 M15,10 V14 M11,16 V20</StreamGeometry>
+    <StreamGeometry x:Key="Icon_Profiles">M6,4 H18 A1,1 0 0 1 19,5 V20 L12,16 L5,20 V5 A1,1 0 0 1 6,4 Z</StreamGeometry>
     <StreamGeometry x:Key="Icon_Catalog">M4,5 H10 V11 H4 Z M14,5 H20 V11 H14 Z M4,14 H10 V20 H4 Z M14,14 H20 V20 H14 Z</StreamGeometry>
     <StreamGeometry x:Key="Icon_Connection">M9,3 V8 M15,3 V8 M6,8 H18 V12 A6,6 0 0 1 12,18 A6,6 0 0 1 6,12 Z M12,18 V21</StreamGeometry>
     <StreamGeometry x:Key="Icon_Logs">M4,5 H20 V19 H4 Z M8,9 L11,12 L8,15 M13,15 H16</StreamGeometry>

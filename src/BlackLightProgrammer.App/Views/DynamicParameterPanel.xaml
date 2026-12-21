@@ -289,6 +289,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -357,6 +358,13 @@
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource Brush_WarningTitle}" />
                         </Border>
+                        <Button Command="{Binding OpenSaveProfileDialogCommand}"
+                                Margin="0,0,6,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <views:MonoIcon Data="{DynamicResource Icon_Save}" IconSize="13.5" />
+                                <TextBlock Text="{DynamicResource Str_ProfileBtnSave}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                         <Button Command="{Binding ShowModelDetailsCommand}">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <views:MonoIcon Data="{DynamicResource Icon_Info}" IconSize="13.5" />
@@ -693,8 +701,90 @@
                 </DockPanel>
             </Border>
 
-            <!-- Pinned Operating Mode & Partial Programming Bar (T4TP / mode-driven schemas) -->
+            <!-- Active Luminaire Profile Bar (Phase C) -->
             <Border Grid.Row="3"
+                    Visibility="{Binding HasActiveProfile, Converter={StaticResource BoolToVis}}"
+                    Background="{DynamicResource Brush_SurfaceSubtle}"
+                    BorderBrush="{DynamicResource Brush_Border}"
+                    BorderThickness="0,0,0,1"
+                    Padding="16,7">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="12,0,0,0">
+                        <Button Command="{Binding UpdateActiveProfileCommand}"
+                                Visibility="{Binding IsActiveProfileDirty, Converter={StaticResource BoolToVis}}"
+                                Style="{DynamicResource PrimaryActionButtonStyle}"
+                                Padding="10,4"
+                                FontSize="11.5"
+                                Margin="0,0,6,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <views:MonoIcon Data="{DynamicResource Icon_Save}" IconSize="12" />
+                                <TextBlock Text="{DynamicResource Str_ProfileBtnUpdate}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding SaveActiveProfileAsCommand}"
+                                Padding="9,4"
+                                FontSize="11.5"
+                                Margin="0,0,4,0">
+                            <TextBlock Text="{DynamicResource Str_ProfileBtnSaveAs}" VerticalAlignment="Center" />
+                        </Button>
+                        <Button Content="✕"
+                                Command="{Binding ClearActiveProfileCommand}"
+                                ToolTip="{DynamicResource Str_ProfileClearActiveTooltip}"
+                                Padding="6,2"
+                                FontSize="11"
+                                Background="Transparent"
+                                BorderThickness="0" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <views:MonoIcon Data="{DynamicResource Icon_Profiles}"
+                                        IconSize="14"
+                                        Foreground="{DynamicResource Brush_TextPrimary}" />
+                        <TextBlock Text="{DynamicResource Str_ProfileActiveBarLabel}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource Brush_TextMuted}"
+                                   Margin="0,0,6,0"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ActiveProfileName}"
+                                   FontSize="12.5"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush_TextPrimary}"
+                                   VerticalAlignment="Center" />
+                        <Border Visibility="{Binding HasActiveProfileWattmeter, Converter={StaticResource BoolToVis}}"
+                                Background="{DynamicResource Brush_Surface}"
+                                BorderBrush="{DynamicResource Brush_Border}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="6,1"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ActiveProfileWattmeterText}"
+                                       FontFamily="Consolas"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource Brush_TextSecondary}" />
+                        </Border>
+                        <Border Visibility="{Binding IsActiveProfileDirty, Converter={StaticResource BoolToVis}}"
+                                Background="{DynamicResource Brush_WarningSoft}"
+                                BorderBrush="{DynamicResource Brush_WarningBorder}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="6,1"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{DynamicResource Str_ProfileModifiedBadge}"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush_WarningTitle}" />
+                        </Border>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Pinned Operating Mode & Partial Programming Bar (T4TP / mode-driven schemas) -->
+            <Border Grid.Row="4"
                     Visibility="{Binding ParameterEditor.HasPinnedModeController, Converter={StaticResource BoolToVis}}"
                     Background="{DynamicResource Brush_SurfaceSubtle}"
                     BorderBrush="{DynamicResource Brush_Border}"
@@ -790,7 +880,7 @@
             </Border>
 
             <!-- Empty state -->
-            <TextBlock Grid.Row="4"
+            <TextBlock Grid.Row="5"
                        Text="{DynamicResource Str_NoModelSelected}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"
@@ -799,7 +889,7 @@
                        Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource InvBoolToVis}}" />
 
             <!-- Dynamic Group Tabs -->
-            <TabControl Grid.Row="4"
+            <TabControl Grid.Row="5"
                         ItemsSource="{Binding ParameterEditor.Groups}"
                         SelectedItem="{Binding ParameterEditor.SelectedGroup}"
                         Visibility="{Binding ParameterEditor.HasSchema, Converter={StaticResource BoolToVis}}"
@@ -969,7 +1059,7 @@
             </TabControl>
 
             <!-- Action Bar -->
-            <Border Grid.Row="5"
+            <Border Grid.Row="6"
                     Background="{DynamicResource Brush_Surface}"
                     BorderBrush="{DynamicResource Brush_Border}"
                     BorderThickness="0,1,0,0"

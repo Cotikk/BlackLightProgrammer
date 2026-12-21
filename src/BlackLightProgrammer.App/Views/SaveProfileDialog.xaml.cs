@@ -1,0 +1,37 @@
+using System.Windows;
+using System.Windows.Input;
+using BlackLightProgrammer.App.ViewModels;
+
+namespace BlackLightProgrammer.App.Views;
+
+public partial class SaveProfileDialog : Window
+{
+    private readonly SaveProfileDialogViewModel _viewModel;
+
+    public SaveProfileDialog(SaveProfileDialogViewModel viewModel)
+    {
+        InitializeComponent();
+        _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+        DataContext = _viewModel;
+    }
+
+    private void OnProfileNameUserInput(object sender, TextCompositionEventArgs e)
+    {
+        _viewModel.MarkProfileNameManuallyEdited();
+    }
+
+    private void OnSaveClick(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.TryBuildMetadata(out _, out _, out _, out _, out _, out _))
+        {
+            DialogResult = true;
+            Close();
+        }
+    }
+
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        DialogResult = false;
+        Close();
+    }
+}

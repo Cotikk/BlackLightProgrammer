@@ -16,10 +16,11 @@ namespace BlackLightProgrammer.App.ViewModels;
 public enum WorkspaceTab
 {
     Programming = 0,
-    ModelCatalog = 1,
-    ConnectionAndDevice = 2,
-    Logs = 3,
-    Settings = 4
+    Profiles = 1,
+    ModelCatalog = 2,
+    ConnectionAndDevice = 3,
+    Logs = 4,
+    Settings = 5
 }
 
 public enum OperationBannerSeverity
@@ -93,6 +94,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly AutoProgrammingSessionStore _autoSessionStore = new();
     private readonly AutoProgrammingEngine _autoProgrammingEngine;
     private readonly DeviceRouterService _deviceRouter;
+    private readonly LuminaireProfileStore _profileStore;
     private readonly UpdateService _updateService;
     private readonly bool _ownsUpdateService;
     private readonly HashSet<AdapterProcessHost> _subscribedHosts = new();
@@ -212,6 +214,18 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private bool _isAutoAnonymousDriver;
 
     [ObservableProperty]
+    private string _profileSearchText = string.Empty;
+
+    [ObservableProperty]
+    private string _profileBrandFilterKey = "All";
+
+    [ObservableProperty]
+    private LuminaireProfile? _activeProfile;
+
+    [ObservableProperty]
+    private bool _isActiveProfileDirty;
+
+    [ObservableProperty]
     private string _updateStatusText;
 
     [ObservableProperty]
@@ -249,7 +263,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         AdapterRegistry adapterRegistry,
         WriteSafetyCoordinator writeSafetyCoordinator,
         UpdateService? updateService = null,
-        DeviceRouterService? deviceRouter = null)
+        DeviceRouterService? deviceRouter = null,
+        LuminaireProfileStore? profileStore = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _portBindingStore = portBindingStore ?? throw new ArgumentNullException(nameof(portBindingStore));
@@ -259,6 +274,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _writeSafetyCoordinator = writeSafetyCoordinator ?? throw new ArgumentNullException(nameof(writeSafetyCoordinator));
         _autoProgrammingEngine = new AutoProgrammingEngine(_writeSafetyCoordinator);
         _deviceRouter = deviceRouter ?? new DeviceRouterService();
+        _profileStore = profileStore ?? new LuminaireProfileStore(_settingsService.ProfilesDirectory);
         _updateService = updateService ?? new UpdateService();
         _ownsUpdateService = updateService is null;
 
@@ -295,6 +311,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         LocalizationService.LanguageChanged += OnLanguageChanged;
         DeviceBar.PropertyChanged += OnDeviceBarPropertyChanged;
         ParameterEditor.PropertyChanged += OnParameterEditorPropertyChanged;
+        ParameterEditor.ParameterValuesChanged += (_, _) => RefreshActiveProfileDirtyState();
     }
 
     public IReadOnlyList<LanguageOption> AvailableLanguages => LocalizationService.SupportedLanguages;
@@ -311,15 +328,51 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public ObservableCollection<CatalogModelItemViewModel> FilteredModels { get; } = new();
 
+    public ObservableCollection<ProfileCardViewModel> AllProfiles { get; } = new();
+
+    public ObservableCollection<ProfileCardViewModel> FilteredProfiles { get; } = new();
+
+    public ObservableCollection<ProfileCardViewModel> CompatibleProfiles { get; } = new();
+
+    public ObservableCollection<ProfileCardViewModel> OtherProfiles { get; } = new();
+
     public ObservableCollection<TransportFilterOption> TransportFilters { get; }
 
     public bool HasFilteredModels => FilteredModels.Count > 0;
 
     public bool IsProgrammingTabActive => SelectedTabIndex == (int)WorkspaceTab.Programming;
+    public bool IsProfilesTabActive => SelectedTabIndex == (int)WorkspaceTab.Profiles;
     public bool IsModelCatalogTabActive => SelectedTabIndex == (int)WorkspaceTab.ModelCatalog;
     public bool IsConnectionTabActive => SelectedTabIndex == (int)WorkspaceTab.ConnectionAndDevice;
     public bool IsLogsTabActive => SelectedTabIndex == (int)WorkspaceTab.Logs;
     public bool IsSettingsTabActive => SelectedTabIndex == (int)WorkspaceTab.Settings;
+
+    public bool IsProfileBrandFilterAll => string.Equals(ProfileBrandFilterKey, "All", StringComparison.OrdinalIgnoreCase);
+    public bool IsProfileBrandFilterSosen => string.Equals(ProfileBrandFilterKey, "sosen", StringComparison.OrdinalIgnoreCase);
+    public bool IsProfileBrandFilterT4tp => string.Equals(ProfileBrandFilterKey, "t4tp", StringComparison.OrdinalIgnoreCase);
+    public bool IsProfileBrandFilterMultiProg => string.Equals(ProfileBrandFilterKey, "multiprog", StringComparison.OrdinalIgnoreCase);
+
+    public bool HasAnyProfiles => AllProfiles.Count > 0;
+    public bool HasFilteredProfiles => FilteredProfiles.Count > 0;
+    public bool ShowProfilesNoMatchMessage => HasAnyProfiles && !HasFilteredProfiles;
+    public bool HasCompatibleProfiles => CompatibleProfiles.Count > 0;
+    public bool HasOtherProfiles => OtherProfiles.Count > 0;
+    public bool CanExportProfilesZip => !IsBusy && AllProfiles.Count > 0;
+    public bool CanSaveProfile => !IsBusy && ParameterEditor.HasSchema;
+    public bool HasActiveProfile => ActiveProfile is not null;
+    public string ActiveProfileName => ActiveProfile?.ProfileName ?? string.Empty;
+    public bool HasActiveProfileWattmeter => ActiveProfile?.MeasuredPowerW.HasValue == true;
+    public string ActiveProfileWattmeterText => ActiveProfile?.MeasuredPowerW is double w
+        ? $"{w.ToString("G", System.Globalization.CultureInfo.InvariantCulture)} W"
+        : string.Empty;
+    public string ProfilesCountText => AppStrings.Format("Str_ProfilesCountFormat", FilteredProfiles.Count, AllProfiles.Count);
+    public bool HasLiveDriverForProfiles => ParameterEditor.LiveReadBaseline is not null && ParameterEditor.Schema is not null;
+    public string ProfilesLiveDriverBannerText => HasLiveDriverForProfiles && ParameterEditor.Schema is { } liveSchema
+        ? AppStrings.Format(
+            "Str_ProfilesLiveBannerFormat",
+            VendorFileExtensionRouter.FormatBrandBadge(liveSchema.BrandId),
+            string.IsNullOrWhiteSpace(liveSchema.ModelName) ? liveSchema.ModelId : liveSchema.ModelName)
+        : string.Empty;
 
     public bool IsFilterAll => string.Equals(CatalogFilterKey, "All", StringComparison.OrdinalIgnoreCase);
     public bool IsFilterCom => string.Equals(CatalogFilterKey, "COM", StringComparison.OrdinalIgnoreCase);
@@ -455,13 +508,29 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public Func<string, bool>? ConfirmDiscardUnsavedChangesHandler { get; set; }
 
+    public Func<SaveProfileDialogViewModel, bool?>? ShowSaveProfileDialogHandler { get; set; }
+
+    public Func<string?>? PickImportProfilePathHandler { get; set; }
+
+    public Func<string, string?>? PickExportSingleProfilePathHandler { get; set; }
+
+    public Func<string, string?>? PickExportProfilesZipPathHandler { get; set; }
+
+    public Func<string, bool>? ConfirmDeleteProfileHandler { get; set; }
+
     partial void OnSelectedTabIndexChanged(int value)
     {
         OnPropertyChanged(nameof(IsProgrammingTabActive));
+        OnPropertyChanged(nameof(IsProfilesTabActive));
         OnPropertyChanged(nameof(IsModelCatalogTabActive));
         OnPropertyChanged(nameof(IsConnectionTabActive));
         OnPropertyChanged(nameof(IsLogsTabActive));
         OnPropertyChanged(nameof(IsSettingsTabActive));
+
+        if (value == (int)WorkspaceTab.Profiles && _initialized)
+        {
+            ApplyProfileFilterAndSorting();
+        }
 
         if (value == (int)WorkspaceTab.ModelCatalog &&
             !IsCatalogLoaded &&
@@ -474,6 +543,34 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     partial void OnCatalogSearchTextChanged(string value) => ApplyModelFilter();
+
+    partial void OnProfileSearchTextChanged(string value) => ApplyProfileFilterAndSorting();
+
+    partial void OnProfileBrandFilterKeyChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsProfileBrandFilterAll));
+        OnPropertyChanged(nameof(IsProfileBrandFilterSosen));
+        OnPropertyChanged(nameof(IsProfileBrandFilterT4tp));
+        OnPropertyChanged(nameof(IsProfileBrandFilterMultiProg));
+        ApplyProfileFilterAndSorting();
+    }
+
+    partial void OnActiveProfileChanged(LuminaireProfile? value)
+    {
+        OnPropertyChanged(nameof(HasActiveProfile));
+        OnPropertyChanged(nameof(ActiveProfileName));
+        OnPropertyChanged(nameof(HasActiveProfileWattmeter));
+        OnPropertyChanged(nameof(ActiveProfileWattmeterText));
+        UpdateActiveProfileCommand.NotifyCanExecuteChanged();
+        SaveActiveProfileAsCommand.NotifyCanExecuteChanged();
+        ClearActiveProfileCommand.NotifyCanExecuteChanged();
+        ApplyProfileFilterAndSorting();
+    }
+
+    partial void OnIsActiveProfileDirtyChanged(bool value)
+    {
+        UpdateActiveProfileCommand.NotifyCanExecuteChanged();
+    }
 
     partial void OnCatalogFilterKeyChanged(string value)
     {
@@ -684,6 +781,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         OnPropertyChanged(nameof(FavoritesCountText));
+
+        ReloadProfilesFromStore();
 
         DeviceBar.Brands.Clear();
         foreach (var brand in _adapterRegistry.RegisteredBrands)
@@ -901,11 +1000,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     private void SelectTab(object? tabParam)
     {
-        if (tabParam is int intVal && intVal is >= 0 and <= 4)
+        if (tabParam is int intVal && intVal is >= 0 and <= 5)
         {
             SelectedTabIndex = intVal;
         }
-        else if (tabParam is string strVal && int.TryParse(strVal, out var parsed) && parsed is >= 0 and <= 4)
+        else if (tabParam is string strVal && int.TryParse(strVal, out var parsed) && parsed is >= 0 and <= 5)
         {
             SelectedTabIndex = parsed;
         }
@@ -1091,6 +1190,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 "Str_BaselineLiveReadFormat",
                 hwModel);
             NotifyActionCommands();
+            TryMatchReadDriverToSavedProfile(snapshot);
+            ApplyProfileFilterAndSorting();
             StatusText = AppStrings.Format("Str_StatusReadDriverOkFormat", resolvedModelId ?? hwModel);
         });
     }
@@ -1223,7 +1324,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                         liveBaseline,
                         forceOverride,
                         target,
-                        ct);
+                        ct,
+                        verifyIdentityWhenBaselineMissing: true);
 
                     if (result.Succeeded)
                     {
@@ -2529,6 +2631,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         DeviceBar.RefreshLocalization();
         CaptureConsole.RefreshLocalization();
         ParameterEditor.RefreshLocalization();
+
+        foreach (var card in AllProfiles)
+        {
+            card.RefreshLocalization();
+        }
+
+        OnPropertyChanged(nameof(ProfilesCountText));
+        OnPropertyChanged(nameof(ProfilesLiveDriverBannerText));
     }
 
     private void OnDeviceBarPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -2556,7 +2666,23 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (e.PropertyName is nameof(ParameterEditorViewModel.Schema) or nameof(ParameterEditorViewModel.HasSchema))
         {
             OnPropertyChanged(nameof(ActiveModelStatusText));
+            OnPropertyChanged(nameof(HasLiveDriverForProfiles));
+            OnPropertyChanged(nameof(ProfilesLiveDriverBannerText));
             NotifyActionCommands();
+            ApplyProfileFilterAndSorting();
+        }
+        else if (e.PropertyName == nameof(ParameterEditorViewModel.LiveReadBaseline))
+        {
+            OnPropertyChanged(nameof(HasLiveDriverForProfiles));
+            OnPropertyChanged(nameof(ProfilesLiveDriverBannerText));
+            ApplyProfileFilterAndSorting();
+        }
+        else if (e.PropertyName is nameof(ParameterEditorViewModel.ModifiedCount) or
+                 nameof(ParameterEditorViewModel.IsPartialProgrammingActive) or
+                 nameof(ParameterEditorViewModel.SelectedProgrammableCount) or
+                 nameof(ParameterEditorViewModel.IsModeControllerProgrammed))
+        {
+            RefreshActiveProfileDirtyState();
         }
     }
 
@@ -2719,6 +2845,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         SelectedModel = null;
         ApplyModelFilter();
         SessionWriteCount = 0;
+        ActiveProfile = null;
+        IsActiveProfileDirty = false;
         ClearOperationBanner();
         ParameterEditor.Clear();
         NotifyActionCommands();
@@ -2745,6 +2873,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private async Task LoadModelSchemaInternalAsync(AdapterProcessHost host, string modelId)
     {
         SessionWriteCount = 0;
+        ActiveProfile = null;
+        IsActiveProfileDirty = false;
         ClearOperationBanner();
         var schema = await host.GetModelSchemaAsync(modelId);
         ParameterEditor.LoadSchema(schema);
@@ -3287,6 +3417,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(CanWriteProgrammer));
         OnPropertyChanged(nameof(CanResetDefaults));
         OnPropertyChanged(nameof(CanLoadCatalogModel));
+        OnPropertyChanged(nameof(CanSaveProfile));
+        OnPropertyChanged(nameof(CanExportProfilesZip));
         OnPropertyChanged(nameof(ShowDisconnectedActionHint));
 
         RefreshPortsCommand.NotifyCanExecuteChanged();
@@ -3302,6 +3434,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ToggleAutoModeCommand.NotifyCanExecuteChanged();
         ResetAutoCountersCommand.NotifyCanExecuteChanged();
         DismissAutoModeBarCommand.NotifyCanExecuteChanged();
+        OpenSaveProfileDialogCommand.NotifyCanExecuteChanged();
+        SaveActiveProfileAsCommand.NotifyCanExecuteChanged();
+        UpdateActiveProfileCommand.NotifyCanExecuteChanged();
+        ClearActiveProfileCommand.NotifyCanExecuteChanged();
+        ImportProfilesCommand.NotifyCanExecuteChanged();
+        ExportProfilesZipCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanToggleAutoMode));
         OnPropertyChanged(nameof(CanEditAutoBatchTarget));
         OnPropertyChanged(nameof(CanResetAutoCounters));
@@ -3353,5 +3491,519 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         CaptureConsole.AppendDiagnostic(brand, ex.Message, isError: true);
         StatusText = AppStrings.Format("Str_StatusAdapterCrashedFormat", brand, ex.Message);
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase C: Luminaire Profiles Library & Same-Brand Variant Transfer
+    // -------------------------------------------------------------------------
+
+    [RelayCommand]
+    private void SelectProfileBrandFilter(string? brandKey)
+    {
+        if (!string.IsNullOrWhiteSpace(brandKey))
+        {
+            ProfileBrandFilterKey = brandKey;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSaveProfile))]
+    private void OpenSaveProfileDialog()
+    {
+        SaveProfileWithDialogCore(seedProfile: ActiveProfile, saveAsNew: ActiveProfile is null);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSaveProfile))]
+    private void SaveActiveProfileAs()
+    {
+        SaveProfileWithDialogCore(seedProfile: ActiveProfile, saveAsNew: true);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanUpdateActiveProfile))]
+    private void UpdateActiveProfile()
+    {
+        if (ActiveProfile is null || ParameterEditor.Schema is null)
+        {
+            return;
+        }
+
+        var schema = ParameterEditor.Schema;
+        var proposed = ParameterEditor.BuildProposedSnapshot();
+        var diffs = ParameterDefaultDiffBuilder.BuildDefaultChanges(schema, proposed);
+        var currentDisplay = ParameterDefaultDiffBuilder.ExtractOutputCurrentDisplay(schema, proposed.Values);
+
+        var updated = ActiveProfile with
+        {
+            DriverBinding = new LuminaireDriverBinding(schema.BrandId, schema.ModelId, schema.ModelName),
+            Parameters = proposed.Values,
+            SelectedProgrammingFeatures = proposed.SelectedProgrammingFeatures,
+            DefaultChangesSummary = diffs,
+            OutputCurrentDisplay = currentDisplay,
+            UpdatedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        var saved = _profileStore.Save(updated);
+        ActiveProfile = saved;
+        IsActiveProfileDirty = false;
+        ReloadProfilesFromStore();
+        StatusText = AppStrings.Format("Str_ProfileStatusUpdatedFormat", saved.ProfileName);
+    }
+
+    private bool CanUpdateActiveProfile => !IsBusy && HasActiveProfile && IsActiveProfileDirty && ParameterEditor.HasSchema;
+
+    [RelayCommand(CanExecute = nameof(HasActiveProfile))]
+    private void ClearActiveProfile()
+    {
+        ActiveProfile = null;
+        IsActiveProfileDirty = false;
+    }
+
+    [RelayCommand]
+    private async Task LoadProfileToEditorAsync(ProfileCardViewModel? card)
+    {
+        if (card is null || IsBusy)
+        {
+            return;
+        }
+
+        if (!ConfirmDiscardUnsavedChangesIfNeeded())
+        {
+            return;
+        }
+
+        await LoadProfileToEditorInternalAsync(card.Profile, startAutoModeAfterLoad: false);
+    }
+
+    [RelayCommand]
+    private async Task StartAutoModeFromProfileAsync(ProfileCardViewModel? card)
+    {
+        if (card is null || IsBusy)
+        {
+            return;
+        }
+
+        if (!ConfirmDiscardUnsavedChangesIfNeeded())
+        {
+            return;
+        }
+
+        await LoadProfileToEditorInternalAsync(card.Profile, startAutoModeAfterLoad: true);
+    }
+
+    [RelayCommand]
+    private void TransferProfileSettings(ProfileCardViewModel? card)
+    {
+        if (card is null || IsBusy || ParameterEditor.Schema is null)
+        {
+            return;
+        }
+
+        var targetSchema = ParameterEditor.Schema;
+        if (!string.Equals(card.BrandId, targetSchema.BrandId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var result = ParameterTransferHelper.TransferWithinBrand(
+            card.Profile,
+            targetSchema,
+            ParameterEditor.LiveReadBaseline);
+
+        ParameterEditor.ApplyTransferredValues(result.TransferredSnapshot);
+        ActiveProfile = null;
+        IsActiveProfileDirty = false;
+        SelectedTabIndex = (int)WorkspaceTab.Programming;
+
+        var sourceName = card.ProfileName;
+        var appliedCount = result.AppliedChangedCount > 0 ? result.AppliedChangedCount : result.AppliedCount;
+        if (result.SkippedEntries.Count == 0)
+        {
+            ShowOperationBanner(
+                OperationBannerSeverity.Success,
+                "Str_ProfileTransferBannerTitle",
+                () => AppStrings.Format("Str_ProfileTransferOkDetailFormat", sourceName, appliedCount),
+                driverNumber: null);
+        }
+        else
+        {
+            var skippedSummary = string.Join(", ", result.SkippedEntries.Take(4).Select(s => $"{s.Label} ({s.Reason})"));
+            var skippedCount = result.SkippedEntries.Count;
+            ShowOperationBanner(
+                OperationBannerSeverity.Warning,
+                "Str_ProfileTransferBannerTitle",
+                () => AppStrings.Format("Str_ProfileTransferSkippedDetailFormat", sourceName, appliedCount, skippedCount, skippedSummary),
+                driverNumber: null);
+        }
+
+        StatusText = AppStrings.Format("Str_ProfileStatusLoadedFormat", sourceName);
+    }
+
+    [RelayCommand]
+    private void DuplicateProfile(ProfileCardViewModel? card)
+    {
+        if (card is null || IsBusy)
+        {
+            return;
+        }
+
+        try
+        {
+            var copy = _profileStore.Duplicate(card.ProfileId);
+            ReloadProfilesFromStore();
+            StatusText = AppStrings.Format("Str_ProfileStatusDuplicatedFormat", copy.ProfileName);
+        }
+        catch (Exception ex)
+        {
+            StatusText = AppStrings.Format("Str_StatusErrorFormat", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void DeleteProfile(ProfileCardViewModel? card)
+    {
+        if (card is null || IsBusy)
+        {
+            return;
+        }
+
+        if (ConfirmDeleteProfileHandler is not null)
+        {
+            var prompt = AppStrings.Format("Str_ProfileConfirmDeletePromptFormat", card.ProfileName);
+            if (!ConfirmDeleteProfileHandler(prompt))
+            {
+                return;
+            }
+        }
+
+        if (_profileStore.Delete(card.ProfileId))
+        {
+            if (ActiveProfile is not null &&
+                string.Equals(ActiveProfile.ProfileId, card.ProfileId, StringComparison.OrdinalIgnoreCase))
+            {
+                ActiveProfile = null;
+                IsActiveProfileDirty = false;
+            }
+
+            ReloadProfilesFromStore();
+            StatusText = AppStrings.Format("Str_ProfileStatusDeletedFormat", card.ProfileName);
+        }
+    }
+
+    [RelayCommand]
+    private void ExportSingleProfile(ProfileCardViewModel? card)
+    {
+        if (card is null || IsBusy || PickExportSingleProfilePathHandler is null)
+        {
+            return;
+        }
+
+        var suggested = $"{card.ProfileId}{LuminaireProfileStore.ProfileExtension}";
+        var targetPath = PickExportSingleProfilePathHandler(suggested);
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            return;
+        }
+
+        try
+        {
+            _profileStore.ExportProfileToFile(card.Profile, targetPath);
+            StatusText = AppStrings.Format("Str_ProfileStatusExportedSingleFormat", Path.GetFileName(targetPath));
+        }
+        catch (Exception ex)
+        {
+            StatusText = AppStrings.Format("Str_StatusErrorFormat", ex.Message);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExportProfilesZip))]
+    private void ExportProfilesZip()
+    {
+        if (IsBusy || PickExportProfilesZipPathHandler is null)
+        {
+            return;
+        }
+
+        var defaultName = $"BlackLight-Profiller-{DateTime.Now:yyyyMMdd}.zip";
+        var targetPath = PickExportProfilesZipPathHandler(defaultName);
+        if (string.IsNullOrWhiteSpace(targetPath))
+        {
+            return;
+        }
+
+        try
+        {
+            var count = _profileStore.ExportAllToZip(targetPath);
+            StatusText = AppStrings.Format("Str_ProfileStatusExportedZipFormat", count);
+        }
+        catch (Exception ex)
+        {
+            StatusText = AppStrings.Format("Str_StatusErrorFormat", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void ImportProfiles()
+    {
+        if (IsBusy || PickImportProfilePathHandler is null)
+        {
+            return;
+        }
+
+        var sourcePath = PickImportProfilePathHandler();
+        if (string.IsNullOrWhiteSpace(sourcePath))
+        {
+            return;
+        }
+
+        try
+        {
+            var imported = _profileStore.ImportFromFile(sourcePath, overwriteExisting: false);
+            ReloadProfilesFromStore();
+            StatusText = AppStrings.Format("Str_ProfileStatusImportedFormat", imported.Count);
+        }
+        catch (Exception ex)
+        {
+            StatusText = AppStrings.Format("Str_StatusErrorFormat", ex.Message);
+        }
+    }
+
+    private void SaveProfileWithDialogCore(LuminaireProfile? seedProfile, bool saveAsNew)
+    {
+        if (!CanSaveProfile || ParameterEditor.Schema is null)
+        {
+            return;
+        }
+
+        var schema = ParameterEditor.Schema;
+        var proposed = ParameterEditor.BuildProposedSnapshot();
+        var diffs = ParameterDefaultDiffBuilder.BuildDefaultChanges(schema, proposed);
+        var currentDisplay = ParameterDefaultDiffBuilder.ExtractOutputCurrentDisplay(schema, proposed.Values) ?? "—";
+
+        var dialogVm = new SaveProfileDialogViewModel(schema, currentDisplay, diffs.Count, seedProfile);
+        if (ShowSaveProfileDialogHandler is not null && ShowSaveProfileDialogHandler(dialogVm) != true)
+        {
+            return;
+        }
+
+        if (!dialogVm.TryBuildMetadata(
+                out var profileName,
+                out var family,
+                out var targetW,
+                out var measuredW,
+                out var ledBoard,
+                out var notes))
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var profileId = !saveAsNew && seedProfile is not null
+            ? seedProfile.ProfileId
+            : _profileStore.CreateUniqueProfileId(profileName);
+
+        var profile = new LuminaireProfile(
+            SchemaVersion: LuminaireProfile.CurrentSchemaVersion,
+            ProfileId: profileId,
+            ProfileName: profileName,
+            LuminaireFamily: family,
+            TargetPowerW: targetW,
+            MeasuredPowerW: measuredW,
+            LedBoardSpec: ledBoard,
+            Notes: notes,
+            DriverBinding: new LuminaireDriverBinding(schema.BrandId, schema.ModelId, schema.ModelName),
+            Parameters: proposed.Values,
+            SelectedProgrammingFeatures: proposed.SelectedProgrammingFeatures,
+            DefaultChangesSummary: diffs,
+            CreatedAtUtc: !saveAsNew && seedProfile is not null ? seedProfile.CreatedAtUtc : now,
+            UpdatedAtUtc: now)
+        {
+            OutputCurrentDisplay = currentDisplay
+        };
+
+        var saved = _profileStore.Save(profile);
+        ActiveProfile = saved;
+        IsActiveProfileDirty = false;
+        ReloadProfilesFromStore();
+        StatusText = AppStrings.Format("Str_ProfileStatusSavedFormat", saved.ProfileName);
+    }
+
+    private async Task LoadProfileToEditorInternalAsync(LuminaireProfile profile, bool startAutoModeAfterLoad)
+    {
+        var loadedSuccessfully = false;
+        await ExecuteSafeAsync(async () =>
+        {
+            var binding = profile.DriverBinding;
+            var sameSchemaAlreadyLoaded =
+                ParameterEditor.Schema is { } existingSchema &&
+                string.Equals(existingSchema.BrandId, binding.BrandId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(existingSchema.ModelId, binding.ModelId, StringComparison.OrdinalIgnoreCase);
+
+            var preserveLiveBaseline = sameSchemaAlreadyLoaded && ParameterEditor.LiveReadBaseline is not null;
+
+            if (!sameSchemaAlreadyLoaded)
+            {
+                var host = await EnsureActiveHostAsync(binding.BrandId);
+                var capabilities = await host.GetCapabilitiesAsync();
+                SetActiveBrandSilently(binding.BrandId, capabilities);
+                var schema = await host.GetModelSchemaAsync(binding.ModelId);
+                SessionWriteCount = 0;
+                ClearOperationBanner();
+                ParameterEditor.LoadSchema(schema);
+                SyncCatalogSelection(binding.ModelId, binding.BrandId);
+            }
+
+            var profileSnapshot = new DriverSnapshot(
+                BrandId: binding.BrandId,
+                ModelId: binding.ModelId,
+                ReportedHardwareModelId: preserveLiveBaseline ? ParameterEditor.LiveReadBaseline?.ReportedHardwareModelId : null,
+                Values: profile.Parameters,
+                IsFromLiveRead: false)
+            {
+                SelectedProgrammingFeatures = profile.SelectedProgrammingFeatures
+            };
+
+            if (preserveLiveBaseline)
+            {
+                ParameterEditor.ApplyTransferredValues(profileSnapshot);
+            }
+            else
+            {
+                ParameterEditor.ApplySnapshot(
+                    profileSnapshot,
+                    setAsLiveBaseline: false,
+                    AppStrings.Format("Str_ProfileBaselineFormat", profile.ProfileName),
+                    "Str_ProfileBaselineFormat",
+                    profile.ProfileName);
+            }
+
+            ActiveProfile = profile;
+            IsActiveProfileDirty = false;
+            NotifyActionCommands();
+            SelectedTabIndex = (int)WorkspaceTab.Programming;
+            StatusText = AppStrings.Format("Str_ProfileStatusLoadedFormat", profile.ProfileName);
+            loadedSuccessfully = true;
+        });
+
+        if (loadedSuccessfully && startAutoModeAfterLoad)
+        {
+            if (CanToggleAutoMode && !IsAutoModeRunning)
+            {
+                await ToggleAutoModeAsync();
+            }
+            else if (!DeviceBar.IsConnected)
+            {
+                StatusText = AppStrings.Get("Str_StatusConnectRequired");
+            }
+        }
+    }
+
+    public void ReloadProfilesFromStore()
+    {
+        var loaded = _profileStore.LoadAll();
+        AllProfiles.Clear();
+        foreach (var profile in loaded)
+        {
+            AllProfiles.Add(new ProfileCardViewModel(profile));
+        }
+
+        ApplyProfileFilterAndSorting();
+        OnPropertyChanged(nameof(HasAnyProfiles));
+        OnPropertyChanged(nameof(CanExportProfilesZip));
+        ExportProfilesZipCommand.NotifyCanExecuteChanged();
+    }
+
+    private void ApplyProfileFilterAndSorting()
+    {
+        var liveBrandId = HasLiveDriverForProfiles ? ParameterEditor.Schema?.BrandId : null;
+        var liveModelId = HasLiveDriverForProfiles ? ParameterEditor.Schema?.ModelId : null;
+        var activeProfileId = ActiveProfile?.ProfileId;
+        var query = ProfileSearchText.Trim();
+
+        FilteredProfiles.Clear();
+        CompatibleProfiles.Clear();
+        OtherProfiles.Clear();
+
+        foreach (var card in AllProfiles)
+        {
+            card.UpdateLiveContext(liveBrandId, liveModelId, activeProfileId);
+
+            if (!IsProfileBrandFilterAll &&
+                !string.Equals(card.BrandId, ProfileBrandFilterKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!card.MatchesSearch(query))
+            {
+                continue;
+            }
+
+            FilteredProfiles.Add(card);
+            if (HasLiveDriverForProfiles)
+            {
+                if (card.IsCompatibleWithReadDriver)
+                {
+                    CompatibleProfiles.Add(card);
+                }
+                else
+                {
+                    OtherProfiles.Add(card);
+                }
+            }
+        }
+
+        OnPropertyChanged(nameof(HasAnyProfiles));
+        OnPropertyChanged(nameof(HasFilteredProfiles));
+        OnPropertyChanged(nameof(ShowProfilesNoMatchMessage));
+        OnPropertyChanged(nameof(HasCompatibleProfiles));
+        OnPropertyChanged(nameof(HasOtherProfiles));
+        OnPropertyChanged(nameof(ProfilesCountText));
+        OnPropertyChanged(nameof(HasLiveDriverForProfiles));
+        OnPropertyChanged(nameof(ProfilesLiveDriverBannerText));
+    }
+
+    private void TryMatchReadDriverToSavedProfile(DriverSnapshot liveSnapshot)
+    {
+        if (ParameterEditor.Schema is null)
+        {
+            return;
+        }
+
+        var schema = ParameterEditor.Schema;
+        foreach (var card in AllProfiles)
+        {
+            if (ParameterDefaultDiffBuilder.MatchesLiveSnapshot(schema, liveSnapshot, card.Profile))
+            {
+                ActiveProfile = card.Profile;
+                IsActiveProfileDirty = false;
+                var matchedName = card.ProfileName;
+                ShowOperationBanner(
+                    OperationBannerSeverity.Success,
+                    "Str_ProfileMatchedBannerTitle",
+                    () => AppStrings.Format("Str_ProfileMatchedBannerDetailFormat", matchedName),
+                    driverNumber: null);
+                return;
+            }
+        }
+
+        if (ActiveProfile is not null)
+        {
+            ActiveProfile = null;
+            IsActiveProfileDirty = false;
+        }
+    }
+
+    private void RefreshActiveProfileDirtyState()
+    {
+        if (ActiveProfile is null || ParameterEditor.Schema is null)
+        {
+            IsActiveProfileDirty = false;
+            return;
+        }
+
+        var current = ParameterEditor.BuildProposedSnapshot();
+        IsActiveProfileDirty = !ParameterDefaultDiffBuilder.MatchesLiveSnapshot(
+            ParameterEditor.Schema,
+            current,
+            ActiveProfile);
     }
 }

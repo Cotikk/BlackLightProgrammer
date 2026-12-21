@@ -1069,6 +1069,8 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
 
     public ObservableCollection<ParameterGroupViewModel> Groups { get; } = new();
 
+    public event EventHandler? ParameterValuesChanged;
+
     public IEnumerable<ParameterItemViewModel> Parameters => EnumerateAllItems();
 
     public bool HasSchema => Schema is not null;
@@ -1322,6 +1324,36 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         if (Schema?.SupportsPartialProgramming == true)
         {
             ApplyProgrammingSelectionFromSnapshot(snapshot.SelectedProgrammingFeatures);
+        }
+
+        OnPropertyChanged(nameof(ModelSummaryText));
+        OnPropertyChanged(nameof(HasModelSummary));
+        foreach (var group in _allGroups)
+        {
+            group.RefreshDerivedVisuals();
+        }
+
+        NotifyPartialProgrammingStateChanged();
+        RecalculateModifiedCount();
+    }
+
+    public void ApplyTransferredValues(DriverSnapshot transferredSnapshot)
+    {
+        ArgumentNullException.ThrowIfNull(transferredSnapshot);
+
+        foreach (var item in EnumerateAllItems())
+        {
+            if (transferredSnapshot.Values.TryGetValue(item.Key, out var value))
+            {
+                item.ApplyValue(value, updateBaseline: false);
+            }
+        }
+
+        RefreshVisibleGroups(SelectedGroup?.GroupName);
+
+        if (Schema?.SupportsPartialProgramming == true)
+        {
+            ApplyProgrammingSelectionFromSnapshot(transferredSnapshot.SelectedProgrammingFeatures);
         }
 
         OnPropertyChanged(nameof(ModelSummaryText));
@@ -1999,5 +2031,6 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
     private void RecalculateModifiedCount()
     {
         ModifiedCount = EnumerateActiveItems().Count(i => i.IsModified);
+        ParameterValuesChanged?.Invoke(this, EventArgs.Empty);
     }
 }

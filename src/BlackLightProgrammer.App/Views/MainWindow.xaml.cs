@@ -123,6 +123,62 @@ public partial class MainWindow : Window
                 MessageBoxResult.No);
             return result == MessageBoxResult.Yes;
         };
+
+        _viewModel.ShowSaveProfileDialogHandler = dialogVm =>
+        {
+            var dialog = new SaveProfileDialog(dialogVm)
+            {
+                Owner = this
+            };
+            return dialog.ShowDialog();
+        };
+
+        _viewModel.PickImportProfilePathHandler = () =>
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = AppStrings.Get("Str_ProfileBtnImport"),
+                Filter = AppStrings.Get("Str_ProfileImportFilter"),
+                CheckFileExists = true
+            };
+            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        };
+
+        _viewModel.PickExportSingleProfilePathHandler = suggestedFileName =>
+        {
+            var dialog = new SaveFileDialog
+            {
+                Title = AppStrings.Get("Str_ProfileBtnExportSingle"),
+                Filter = AppStrings.Get("Str_ProfileExportSingleFilter"),
+                FileName = suggestedFileName,
+                AddExtension = true
+            };
+            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        };
+
+        _viewModel.PickExportProfilesZipPathHandler = defaultFileName =>
+        {
+            var dialog = new SaveFileDialog
+            {
+                Title = AppStrings.Get("Str_ProfileBtnExportZip"),
+                Filter = AppStrings.Get("Str_ProfileExportZipFilter"),
+                FileName = defaultFileName,
+                AddExtension = true
+            };
+            return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        };
+
+        _viewModel.ConfirmDeleteProfileHandler = promptMessage =>
+        {
+            var result = MessageBox.Show(
+                this,
+                promptMessage,
+                AppStrings.Get("Str_ProfileConfirmDeleteTitle"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.No);
+            return result == MessageBoxResult.Yes;
+        };
     }
 
     internal static void SetClipboardTextReliably(string text, IntPtr ownerHwnd = default)
