@@ -510,6 +510,10 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
                 Assert.Equal("Auto Mode durduruluyor...", vm.AutoStatusHeadline);
                 vm.IsAutoModeRunning = false;
 
+                // Simulate anonymous driver (no hardware SN, e.g. Sosen COM) badge behavior
+                vm.IsAutoAnonymousDriver = true;
+                Assert.True(vm.ShowAutoNoSerialBadge);
+
                 // Simulate completed auto session state and verify bar + localized refresh + reset
                 vm.IsAutoModeBarVisible = true;
                 vm.AutoCompletedCount = 4;
@@ -520,6 +524,7 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
                 Assert.True(vm.ShowAutoModeBar);
                 Assert.True(vm.HasAutoFailedCount);
                 Assert.True(vm.HasAutoLastSerial);
+                Assert.False(vm.ShowAutoNoSerialBadge);
                 Assert.True(vm.CanResetAutoCounters);
 
                 LocalizationService.ApplyLanguage(LocalizationService.EnglishCode);
@@ -530,6 +535,8 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
                 Assert.Equal(0, vm.AutoFailedCount);
                 Assert.False(vm.HasAutoFailedCount);
                 Assert.False(vm.HasAutoLastSerial);
+                Assert.False(vm.IsAutoAnonymousDriver);
+                Assert.False(vm.ShowAutoNoSerialBadge);
                 Assert.Equal("Auto Mode ready", vm.AutoStatusHeadline);
 
                 vm.DismissAutoModeBarCommand.Execute(null);

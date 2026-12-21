@@ -112,8 +112,8 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
             {
                 ReadTimeout = 80,
                 WriteTimeout = 200,
-                DtrEnable = true,
-                RtsEnable = true
+                DtrEnable = false,
+                RtsEnable = false
             };
 
             port.Open();
@@ -196,19 +196,19 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
             {
                 ReadTimeout = 80,
                 WriteTimeout = 200,
-                DtrEnable = true,
-                RtsEnable = true
+                DtrEnable = false,
+                RtsEnable = false
             };
 
             port.Open();
 
-            // Try Sosen V11 status ping (FE 00 60 00 FD B2 -> FF 00 60 ...) first.
+            // Send proven legacy Sosen ping (FE 01 FF 00 18 8D -> FF 01 FF ...) first.
             port.DiscardInBuffer();
             port.DiscardOutBuffer();
-            port.Write(SosenV11StatusFrame, 0, SosenV11StatusFrame.Length);
+            port.Write(SosenPingFrame, 0, SosenPingFrame.Length);
 
-            var v11Response = ReadAvailableBytes(port, ProbeTimeoutMs, ct, maxBytes: 128, stopOnCrLf: false);
-            if (IsValidSosenResponse(v11Response))
+            var legacyResponse = ReadAvailableBytes(port, ProbeTimeoutMs, ct, maxBytes: 128, stopOnCrLf: false);
+            if (IsValidSosenResponse(legacyResponse))
             {
                 return true;
             }
@@ -218,13 +218,13 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
                 return false;
             }
 
-            // Fallback to legacy Sosen ping (FE 01 FF 00 18 8D -> FF 01 FF ...).
+            // Fallback to Sosen V11 status ping (FE 00 60 00 FD B2 -> FF 00 60 ...).
             port.DiscardInBuffer();
             port.DiscardOutBuffer();
-            port.Write(SosenPingFrame, 0, SosenPingFrame.Length);
+            port.Write(SosenV11StatusFrame, 0, SosenV11StatusFrame.Length);
 
-            var legacyResponse = ReadAvailableBytes(port, ProbeTimeoutMs, ct, maxBytes: 128, stopOnCrLf: false);
-            return IsValidSosenResponse(legacyResponse);
+            var v11Response = ReadAvailableBytes(port, ProbeTimeoutMs, ct, maxBytes: 128, stopOnCrLf: false);
+            return IsValidSosenResponse(v11Response);
         }
         catch
         {

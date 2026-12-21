@@ -340,6 +340,8 @@
     <sys:String x:Key="Str_AutoResetCountersTooltip">Reset Auto Mode session counters and serial history</sys:String>
     <sys:String x:Key="Str_AutoDismissBarTooltip">Close Auto Mode session bar</sys:String>
     <sys:String x:Key="Str_AutoLastSnFormat">SN: {0}</sys:String>
+    <sys:String x:Key="Str_AutoNoSerialBadge">No Serial ID</sys:String>
+    <sys:String x:Key="Str_AutoNoSerialTooltip">This driver does not expose a hardware serial number — re-inserting the same unit increments the counter.</sys:String>
     <sys:String x:Key="Str_AutoPhaseIdle">Auto Mode ready</sys:String>
     <sys:String x:Key="Str_AutoPhaseWaitingForDriver">Waiting for driver... Connect next driver to program automatically.</sys:String>
     <sys:String x:Key="Str_AutoPhaseVerifying">Checking connected driver identity...</sys:String>

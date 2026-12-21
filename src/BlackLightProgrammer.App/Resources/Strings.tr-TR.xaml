@@ -340,6 +340,8 @@
     <sys:String x:Key="Str_AutoResetCountersTooltip">Auto Mode oturum sayaçlarını ve seri numarası geçmişini sıfırla</sys:String>
     <sys:String x:Key="Str_AutoDismissBarTooltip">Auto Mode oturum çubuğunu kapat</sys:String>
     <sys:String x:Key="Str_AutoLastSnFormat">SN: {0}</sys:String>
+    <sys:String x:Key="Str_AutoNoSerialBadge">Seri No Yok</sys:String>
+    <sys:String x:Key="Str_AutoNoSerialTooltip">Bu sürücü donanımsal seri numarası taşımıyor — aynı sürücü sökülüp tekrar takılırsa sayaç +1 artar.</sys:String>
     <sys:String x:Key="Str_AutoPhaseIdle">Auto Mode hazır</sys:String>
     <sys:String x:Key="Str_AutoPhaseWaitingForDriver">Sürücü bekleniyor... Otomatik yazım için sıradaki sürücüyü bağlayın.</sys:String>
     <sys:String x:Key="Str_AutoPhaseVerifying">Bağlı sürücü kimliği ve modeli doğrulanıyor...</sys:String>

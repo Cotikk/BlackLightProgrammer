@@ -2,6 +2,15 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.4.2] - 2026-12-21
+
+**Otomatik Programlayıcı Algılama Düzeltmesi ve Arayüz Sadeleştirmesi:** `v0.4.1` ile oluşan COM programlayıcı algılama/otomatik bağlanma gerilemesi giderildi, `Kontrol Et` butonu kaldırıldı ve Sosen Auto Mode deneyimi iyileştirildi.
+
+### Düzeltmeler ve İyileştirmeler
+- **Otomatik Programlayıcı Algılama ve Etiketleme Geri Getirildi (`SerialProgrammerProbe`):** `v0.4.1`'de açılan `DtrEnable`/`RtsEnable` hatları USB-UART programlayıcılarda MCU/hat resetine yol açarak hem `Sosen Programmer` hem de `Inventronics PRG-MUL2` tespitini ve tek programlayıcı otomatik bağlantısını bozuyordu. `DtrEnable = false, RtsEnable = false` ve kanıtlanmış Sosen ping sırası (`FE 01 FF 00 18 8D` birincil, V11 `0x60` ikincil) geri getirildi; yarım-dupleks yankı (`echo`) koruması ve hızlı T4TP `SelectBank(0)` tespiti korundu.
+- **`Kontrol Et` Seçeneği Kaldırıldı (`DynamicParameterPanel`, `MainWindow`):** Yazma işlemi zaten otomatik doğrulama yaptığı için alt işlem çubuğundaki `Kontrol Et` butonu ve `F6` kısayolu kaldırıldı.
+- **Sosen Auto Mode Yoklama Aralığı ve `Seri No Yok` Rozeti (`SosenAdapterServer`, `MainViewModel`, `DynamicParameterPanel`):** Sosen COM yoklamaları arasındaki bekleme süresi `200 ms` → `900 ms` çıkarılarak programlayıcı hattının sürekli tetiklenmesi yumuşatıldı; donanımsal seri numarası taşımayan sürücülerde (Sosen 1-10V COM) Auto Mode çubuğunda açıklayıcı **`Seri No Yok`** uyarısı gösterilir.
+
 ## [v0.4.1] - 2026-12-21
 
 **Canlı Donanım Test Düzeltmeleri (Auto Mode Durdurma, Sosen, T4TP 1-10V Geçiş ve Hızlı T4TP Keşfi):** İş yerinde yapılan gerçek donanım testlerindeki loglardan tespit edilen 4 temel sorun giderildi.

@@ -27,7 +27,6 @@
     <Window.InputBindings>
         <KeyBinding Key="F5" Command="{Binding WriteDriverCommand}" />
         <KeyBinding Key="F5" Modifiers="Shift" Command="{Binding WriteDriverWithPreviewCommand}" />
-        <KeyBinding Key="F6" Command="{Binding VerifyDriverCommand}" />
         <KeyBinding Key="F7" Command="{Binding ToggleAutoModeCommand}" />
     </Window.InputBindings>
 

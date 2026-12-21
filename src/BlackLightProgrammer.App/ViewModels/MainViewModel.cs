@@ -209,6 +209,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private string _autoLastSerialText = string.Empty;
 
     [ObservableProperty]
+    private bool _isAutoAnonymousDriver;
+
+    [ObservableProperty]
     private string _updateStatusText;
 
     [ObservableProperty]
@@ -415,6 +418,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public bool HasAutoFailedCount => AutoFailedCount > 0;
 
     public bool HasAutoLastSerial => !string.IsNullOrWhiteSpace(AutoLastSerialText);
+
+    public bool ShowAutoNoSerialBadge => IsAutoAnonymousDriver && !HasAutoLastSerial;
 
     public bool IsAutoModeErrorState => AutoModePhase == AutoProgrammingPhase.StoppedOnError;
 
@@ -1335,6 +1340,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         IsBusy = true;
         IsAutoModeRunning = true;
         IsAutoModeBarVisible = true;
+        IsAutoAnonymousDriver = string.Equals(schema.BrandId, "sosen", StringComparison.OrdinalIgnoreCase);
         AutoModePhase = AutoProgrammingPhase.WaitingForDriver;
         AutoStatusHeadline = FormatAutoPhaseHeadline(AutoProgrammingPhase.WaitingForDriver, AutoCompletedCount, batchTarget);
         StatusText = AppStrings.Format("Str_AutoStatusStartedFormat", schema.ModelId);
@@ -1431,6 +1437,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         AutoFailedCount = 0;
         _autoLastRawUniqueId = null;
         AutoLastSerialText = string.Empty;
+        IsAutoAnonymousDriver = false;
         AutoModePhase = AutoProgrammingPhase.Idle;
         AutoStatusHeadline = AppStrings.Get("Str_AutoPhaseIdle");
         NotifyAutoModeProperties();
@@ -1471,6 +1478,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             _autoLastRawUniqueId = p.ActiveUniqueId;
             AutoLastSerialText = AppStrings.Format("Str_AutoLastSnFormat", p.ActiveUniqueId);
+            IsAutoAnonymousDriver = false;
+        }
+        else if (p.Phase is AutoProgrammingPhase.VerifyingIdentity
+                 or AutoProgrammingPhase.Writing
+                 or AutoProgrammingPhase.WaitingForRemoval
+                 or AutoProgrammingPhase.CompletedBatch &&
+                 p.ActiveIdentityCapability == DriverIdentityCapability.None)
+        {
+            IsAutoAnonymousDriver = true;
         }
 
         switch (p.Phase)
@@ -1605,6 +1621,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     partial void OnAutoLastSerialTextChanged(string value) => NotifyAutoModeProperties();
 
+    partial void OnIsAutoAnonymousDriverChanged(bool value) => NotifyAutoModeProperties();
+
     private void NotifyAutoModeProperties()
     {
         OnPropertyChanged(nameof(CanToggleAutoMode));
@@ -1614,6 +1632,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(ShowAutoModeBar));
         OnPropertyChanged(nameof(HasAutoFailedCount));
         OnPropertyChanged(nameof(HasAutoLastSerial));
+        OnPropertyChanged(nameof(ShowAutoNoSerialBadge));
         OnPropertyChanged(nameof(IsAutoModeErrorState));
         OnPropertyChanged(nameof(IsAutoModeBatchDoneState));
         OnPropertyChanged(nameof(AutoModeButtonText));

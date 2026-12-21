@@ -501,7 +501,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
                 ModelId: resolvedModelId,
                 UniqueId: null,
                 IdentityCapability: DriverIdentityCapability.None,
-                RecommendedPollDelayMs: 200,
+                RecommendedPollDelayMs: 900,
                 RecommendedAttachDebounceCount: 1,
                 RecommendedRemoveDebounceCount: 1);
 
@@ -516,7 +516,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
             var absent = new DriverPresenceProbeResult(
                 IsPresent: false,
                 BrandId: SosenSchemaMapper.BrandId,
-                RecommendedPollDelayMs: 200,
+                RecommendedPollDelayMs: 900,
                 RecommendedAttachDebounceCount: 1,
                 RecommendedRemoveDebounceCount: 1,
                 DiagnosticDetail: ex.Message);
