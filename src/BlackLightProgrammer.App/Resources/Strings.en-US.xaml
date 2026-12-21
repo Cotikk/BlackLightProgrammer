@@ -347,6 +347,7 @@
     <sys:String x:Key="Str_AutoPhaseWaitingForRemoval">Done — remove driver and connect next unit.</sys:String>
     <sys:String x:Key="Str_AutoPhaseCompletedBatchFormat">Batch target reached ({0}/{1}) — Auto Mode finished.</sys:String>
     <sys:String x:Key="Str_AutoPhaseStoppedOnError">Auto Mode stopped due to an error.</sys:String>
+    <sys:String x:Key="Str_AutoPhaseStopping">Stopping Auto Mode...</sys:String>
     <sys:String x:Key="Str_AutoPhaseStoppedByUser">Auto Mode stopped.</sys:String>
     <sys:String x:Key="Str_AutoBannerPassTitle">Auto Mode — Written &amp; Verified</sys:String>
     <sys:String x:Key="Str_AutoBannerPassDetailFormat">{0} programmed successfully ({1:0.0}s). Remove driver to continue.</sys:String>

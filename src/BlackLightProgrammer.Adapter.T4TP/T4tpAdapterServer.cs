@@ -374,7 +374,17 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         try
         {
             var bridge = await EnsureBridgeAsync(ct).ConfigureAwait(false);
-            var info = await bridge.ReadDriverInfoAsync(iface, ct).ConfigureAwait(false);
+            var info = await bridge.ProbeDriverPresenceAsync(iface, ct).ConfigureAwait(false);
+            if (info is null)
+            {
+                var notPresent = new DriverPresenceProbeResult(
+                    IsPresent: false,
+                    BrandId: Capabilities.BrandId,
+                    RecommendedPollDelayMs: 120,
+                    RecommendedAttachDebounceCount: 3,
+                    RecommendedRemoveDebounceCount: 3);
+                return JsonRpcResponse.Success(request.Id, notPresent);
+            }
 
             catalog ??= await EnsureCatalogLoadedAsync(ct).ConfigureAwait(false);
             string? resolvedModelId = null;

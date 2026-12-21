@@ -69,6 +69,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
     private readonly SosenNativeBridge _bridge;
     private readonly string _callerBaseDirectory;
     private readonly SemaphoreSlim _initGate = new(1, 1);
+    private readonly SemaphoreSlim _nativeOpGate = new(1, 1);
     private readonly Dictionary<string, AdHocModelEntry> _adHocModels = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, byte[]> _preservedModelBuffers = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _preservedBuffersLock = new();
@@ -200,6 +201,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         _shutdownCts.Cancel();
         _shutdownCts.Dispose();
         _initGate.Dispose();
+        _nativeOpGate.Dispose();
         _bridge.Dispose();
     }
 
@@ -476,7 +478,7 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
                 failureEvents: [2, 3, 4, 601, 602, 603, 604, 605, 606, 607, 608, 1700, 8014, 8025],
                 invokeNative: () => _bridge.ReadLedDriver(),
                 ct: ct,
-                timeoutOverride: TimeSpan.FromSeconds(4)).ConfigureAwait(false);
+                timeoutOverride: TimeSpan.FromSeconds(10)).ConfigureAwait(false);
 
             CatalogCache? cachedCatalog = Volatile.Read(ref _catalog);
             string? resolvedModelId = await Task.Run(() =>
@@ -821,40 +823,48 @@ internal sealed class SosenAdapterServer : IAsyncDisposable
         TimeSpan? timeoutOverride = null)
     {
         var effectiveTimeout = timeoutOverride ?? NativeOperationTimeout;
+        await _nativeOpGate.WaitAsync(ct).ConfigureAwait(false);
         var pending = new PendingNativeOperation(
             operationName,
             new HashSet<int>(successEvents),
             new HashSet<int>(failureEvents));
 
-        lock (_callbackWaiterLock)
-        {
-            if (_pendingNativeOp is not null)
-            {
-                throw new InvalidOperationException($"Another Sosen hardware operation ('{_pendingNativeOp.Name}') is already in progress.");
-            }
-
-            _pendingNativeOp = pending;
-        }
-
         try
-        {
-            await Task.Run(invokeNative, ct).ConfigureAwait(false);
-            await pending.Completion.Task.WaitAsync(effectiveTimeout, ct).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            throw new InvalidOperationException(
-                $"Sosen {operationName} timed out after {effectiveTimeout.TotalSeconds:0}s waiting for Programmer3.dll Callback1 completion.");
-        }
-        finally
         {
             lock (_callbackWaiterLock)
             {
-                if (ReferenceEquals(_pendingNativeOp, pending))
+                if (_pendingNativeOp is not null)
                 {
-                    _pendingNativeOp = null;
+                    throw new InvalidOperationException($"Another Sosen hardware operation ('{_pendingNativeOp.Name}') is already in progress.");
+                }
+
+                _pendingNativeOp = pending;
+            }
+
+            try
+            {
+                await Task.Run(invokeNative, ct).ConfigureAwait(false);
+                await pending.Completion.Task.WaitAsync(effectiveTimeout, ct).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                throw new InvalidOperationException(
+                    $"Sosen {operationName} timed out after {effectiveTimeout.TotalSeconds:0}s waiting for Programmer3.dll Callback1 completion.");
+            }
+            finally
+            {
+                lock (_callbackWaiterLock)
+                {
+                    if (ReferenceEquals(_pendingNativeOp, pending))
+                    {
+                        _pendingNativeOp = null;
+                    }
                 }
             }
+        }
+        finally
+        {
+            _nativeOpGate.Release();
         }
     }
 

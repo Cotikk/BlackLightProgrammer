@@ -106,6 +106,22 @@ public interface IT4tpHardwareBridge : IDisposable
 
     Task<T4tpDriverIdentity> ReadDriverInfoAsync(T4tpResolvedInterface iface, CancellationToken ct = default);
 
+    async Task<T4tpDriverIdentity?> ProbeDriverPresenceAsync(T4tpResolvedInterface iface, CancellationToken ct = default)
+    {
+        try
+        {
+            return await ReadDriverInfoAsync(iface, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     Task<byte[]> ReadbackDriverAsync(T4tpResolvedInterface iface, CancellationToken ct = default);
 
     Task<T4tpProgramResult> ProgramFileAsync(

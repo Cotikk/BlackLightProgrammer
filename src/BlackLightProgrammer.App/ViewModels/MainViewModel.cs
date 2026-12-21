@@ -1267,11 +1267,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             });
     }
 
-    [RelayCommand(CanExecute = nameof(CanToggleAutoMode))]
+    [RelayCommand(CanExecute = nameof(CanToggleAutoMode), AllowConcurrentExecutions = true)]
     private async Task ToggleAutoModeAsync()
     {
         if (IsAutoModeRunning)
         {
+            AutoStatusHeadline = AppStrings.Get("Str_AutoPhaseStopping");
+            StatusText = AutoStatusHeadline;
             RequestStopAutoMode();
             return;
         }
@@ -2840,6 +2842,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        // If Stage 1 confirmed a T4TP Dx2 driver is already attached on PRG-MUL2, connect t4tp
+        // immediately so its OnPrem engine starts warming up in the background before Read Driver.
+        if (probed.HardwareKind == ProgrammerHardwareKind.InventronicsPrgMul2T4tp &&
+            candidates.Any(b => string.Equals(b, "t4tp", StringComparison.OrdinalIgnoreCase)))
+        {
+            await ConnectBrandToPortInternalAsync("t4tp", port);
+            return;
+        }
+
         // Multi-family programmer (e.g. PRG-MUL2 or FEIG NFC): enter Auto-Ready mode without locking to one brand yet.
         if (DeviceBar.IsConnected || _leaseManager.ActiveLease is not null)
         {
@@ -2911,6 +2922,22 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (candidates.Count == 0)
         {
             throw new InvalidOperationException(AppStrings.Get("Str_StatusNoAdapterCandidates"));
+        }
+
+        // Fast (~100 ms) Bank 0 check on PRG-MUL2 when no brand is locked yet: if a T4TP Dx2
+        // driver (e.g. IT 0-10 series) is attached, jump straight to t4tp without failing multiprog first.
+        if (probedPort.HardwareKind == ProgrammerHardwareKind.InventronicsPrgMul2 &&
+            DeviceBar.IsAutoReadyMode &&
+            candidates.Any(b => string.Equals(b, "t4tp", StringComparison.OrdinalIgnoreCase)) &&
+            !string.Equals(candidates[0], "t4tp", StringComparison.OrdinalIgnoreCase))
+        {
+            var dx2Attached = await SerialProgrammerProbe.ProbePrgMul2Dx2AttachedAsync(port.PortId);
+            if (dx2Attached)
+            {
+                candidates = candidates
+                    .OrderByDescending(b => string.Equals(b, "t4tp", StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+            }
         }
 
         var errors = new List<string>();

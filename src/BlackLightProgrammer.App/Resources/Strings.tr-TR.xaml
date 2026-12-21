@@ -347,6 +347,7 @@
     <sys:String x:Key="Str_AutoPhaseWaitingForRemoval">Tamamlandı — sürücüyü çıkarıp sıradakini takın.</sys:String>
     <sys:String x:Key="Str_AutoPhaseCompletedBatchFormat">Hedef adet tamamlandı ({0}/{1}) — Auto Mode durduruldu.</sys:String>
     <sys:String x:Key="Str_AutoPhaseStoppedOnError">Hata nedeniyle Auto Mode otomatik durduruldu.</sys:String>
+    <sys:String x:Key="Str_AutoPhaseStopping">Auto Mode durduruluyor...</sys:String>
     <sys:String x:Key="Str_AutoPhaseStoppedByUser">Auto Mode durduruldu.</sys:String>
     <sys:String x:Key="Str_AutoBannerPassTitle">Auto Mode — Yazıldı ve Doğrulandı</sys:String>
     <sys:String x:Key="Str_AutoBannerPassDetailFormat">{0} başarıyla programlandı ({1:0.0} sn). Devam etmek için sürücüyü çıkarın.</sys:String>

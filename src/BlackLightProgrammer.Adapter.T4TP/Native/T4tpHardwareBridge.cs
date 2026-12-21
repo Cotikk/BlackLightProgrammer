@@ -222,6 +222,181 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         }
     }
 
+    public async Task<T4tpDriverIdentity?> ProbeDriverPresenceAsync(T4tpResolvedInterface iface, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(iface);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        // On PRG-MUL2 1-10V, ProgrammingAPI.ReadDriverInfo triggers a slow/blocking full readback
+        // (OneToTenReadbackEngine.StartConnectedEcgReadback). Use OneToTenHWS directly for a ~100ms
+        // non-blocking Bank 0 presence + GTIN + 64-bit SerialNumber probe instead.
+        if (iface.InterfaceTypeValue == T4tpInterfaceResolver.InterfaceTypePrgMul2_1To10)
+        {
+            return await ProbeOneToTenPresenceAsync(iface, ct).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await ReadDriverInfoAsync(iface, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task<T4tpDriverIdentity?> ProbeOneToTenPresenceAsync(T4tpResolvedInterface iface, CancellationToken ct)
+    {
+        await _hwLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            using var baseDirScope = PushBaseDirectory(_paths.ProgDir);
+
+            return await Task.Run(() =>
+            {
+                ct.ThrowIfCancellationRequested();
+
+                var hwAsm = _loadContext.LoadFromAssemblyName(new AssemblyName("OneToTenHWS"));
+                var dx2Type = hwAsm.GetType("OneToTenHW.OneToTenInventronicsHwDx2", throwOnError: true)!;
+                var hw = Activator.CreateInstance(dx2Type, false)
+                    ?? throw new InvalidOperationException("Failed to instantiate OneToTenInventronicsHwDx2.");
+
+                var openMethod = dx2Type.GetMethod("Open", [typeof(string)])!;
+                var closeMethod = dx2Type.GetMethod("Close", Type.EmptyTypes)!;
+                var selectBankMethod = dx2Type.GetMethod("SelectBank", [typeof(int)])!;
+                var readMethod = dx2Type.GetMethod("Read", [typeof(int), typeof(int), typeof(byte[]).MakeByRefType()])!;
+                var readByteLegacyMethod = dx2Type.GetMethod("ReadByteLegacy", [typeof(int), typeof(byte).MakeByRefType()])!;
+                var readGeneralLegacyMethod = dx2Type.GetMethod("ReadGeneralLegacy", [typeof(int), typeof(int), typeof(byte[]).MakeByRefType()])!;
+
+                try
+                {
+                    openMethod.Invoke(hw, [iface.InterfaceName]);
+                }
+                catch
+                {
+                    return (T4tpDriverIdentity?)null;
+                }
+
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+
+                    var bank0Selected = selectBankMethod.Invoke(hw, [0]) is bool ok && ok;
+                    if (bank0Selected)
+                    {
+                        var readArgs = new object?[] { 0, 21, null };
+                        var readOk = readMethod.Invoke(hw, readArgs) is bool rOk && rOk;
+                        if (readOk && readArgs[2] is byte[] bank0 && bank0.Length >= 19)
+                        {
+                            return ParseDali2Bank0Identity(bank0);
+                        }
+
+                        // SelectBank(0) succeeded, so a Dx2 driver is definitely present even if full Bank 0 read fell short.
+                        return new T4tpDriverIdentity(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
+                    }
+
+                    // Fallback: check legacy Dx1 1-10V driver presence via ReadByteLegacy(0).
+                    var legacyByteArgs = new object?[] { 0, (byte)0 };
+                    var legacyPresent = readByteLegacyMethod.Invoke(hw, legacyByteArgs) is bool legOk && legOk;
+                    if (!legacyPresent)
+                    {
+                        return null;
+                    }
+
+                    var legacySn = string.Empty;
+                    try
+                    {
+                        var snArgs = new object?[] { 0, 8, null };
+                        if (readGeneralLegacyMethod.Invoke(hw, snArgs) is bool snOk &&
+                            snOk &&
+                            snArgs[2] is byte[] rawSn &&
+                            rawSn.Length == 8)
+                        {
+                            legacySn = DecodeBigEndianUInt64(rawSn).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        }
+                    }
+                    catch
+                    {
+                        // Optional legacy serial read; presence is already confirmed.
+                    }
+
+                    return new T4tpDriverIdentity(string.Empty, string.Empty, string.Empty, string.Empty, legacySn);
+                }
+                catch
+                {
+                    return null;
+                }
+                finally
+                {
+                    try
+                    {
+                        closeMethod.Invoke(hw, null);
+                    }
+                    catch
+                    {
+                        // Best-effort COM port release.
+                    }
+                }
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _hwLock.Release();
+        }
+    }
+
+    public static T4tpDriverIdentity ParseDali2Bank0Identity(ReadOnlySpan<byte> bank0)
+    {
+        if (bank0.Length < 19)
+        {
+            return new T4tpDriverIdentity(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
+        }
+
+        // IEC 62386-102 Memory Bank 0 layout (verified from MemoryBanks.dll MemoryBank0.DecodeData):
+        //   0x03..0x08: 48-bit Big-Endian GTIN
+        //   0x09..0x0A: FW high / FW low
+        //   0x0B..0x12: 64-bit Big-Endian SerialNumber
+        //   0x13..0x14: HW high / HW low (optional if length >= 21)
+        ulong gtinVal = 0;
+        for (var i = 3; i <= 8; i++)
+        {
+            gtinVal = (gtinVal << 8) | bank0[i];
+        }
+
+        var gtin = gtinVal > 0
+            ? gtinVal.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : string.Empty;
+        var fw = $"{bank0[9]}.{bank0[10]}";
+        var snVal = DecodeBigEndianUInt64(bank0.Slice(11, 8));
+        var serial = snVal > 0
+            ? snVal.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : string.Empty;
+        var hw = bank0.Length >= 21 ? $"{bank0[19]}.{bank0[20]}" : string.Empty;
+
+        return new T4tpDriverIdentity(
+            Gtin: gtin,
+            ModelId: string.Empty,
+            FwVersion: fw,
+            HwVersion: hw,
+            SerialNumber: serial);
+    }
+
+    private static ulong DecodeBigEndianUInt64(ReadOnlySpan<byte> bytes)
+    {
+        ulong value = 0;
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            value = (value << 8) | bytes[i];
+        }
+
+        return value;
+    }
+
     public async Task<byte[]> ReadbackDriverAsync(T4tpResolvedInterface iface, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(iface);

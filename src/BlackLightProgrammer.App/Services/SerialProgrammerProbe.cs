@@ -12,12 +12,30 @@ namespace BlackLightProgrammer.App.Services;
 /// </summary>
 public sealed class SerialProgrammerProbe : ISerialPortProbe
 {
-    private const int ProbeTimeoutMs = 240;
+    private const int ProbeTimeoutMs = 320;
 
     // 3A F0 00 01 F0 E1 0D 0A (PRG-MUL2 CmdVersionProbe)
     private static readonly byte[] PrgMul2VersionProbeFrame =
     [
         0x3A, 0xF0, 0x00, 0x01, 0xF0, 0xE1, 0x0D, 0x0A
+    ];
+
+    // 3A 21 00 01 03 25 0D 0A (PRG-MUL2 select 1-10V bus)
+    private static readonly byte[] PrgMul2Select1To10Frame =
+    [
+        0x3A, 0x21, 0x00, 0x01, 0x03, 0x25, 0x0D, 0x0A
+    ];
+
+    // 3A 51 00 01 00 52 0D 0A (OneToTenInventronicsHwDx2.SelectBank(0))
+    private static readonly byte[] PrgMul2SelectBank0Frame =
+    [
+        0x3A, 0x51, 0x00, 0x01, 0x00, 0x52, 0x0D, 0x0A
+    ];
+
+    // 3A 21 00 01 01 23 0D 0A (PRG-MUL2 normal end online bus)
+    private static readonly byte[] PrgMul2EndBusFrame =
+    [
+        0x3A, 0x21, 0x00, 0x01, 0x01, 0x23, 0x0D, 0x0A
     ];
 
     // 3A F0 00 01 01 F2 0D 0A (PRG-MUL2 close session)
@@ -26,7 +44,13 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
         0x3A, 0xF0, 0x00, 0x01, 0x01, 0xF2, 0x0D, 0x0A
     ];
 
-    // FE 01 FF 00 18 8D (Sosen read-only device ping, CRC-16/CCITT-FALSE LE)
+    // FE 00 60 00 FD B2 (Sosen V11 read-only status ping -> expects FF 00 60 ...)
+    private static readonly byte[] SosenV11StatusFrame =
+    [
+        0xFE, 0x00, 0x60, 0x00, 0xFD, 0xB2
+    ];
+
+    // FE 01 FF 00 18 8D (Sosen legacy read-only device ping -> expects FF 01 FF ...)
     private static readonly byte[] SosenPingFrame =
     [
         0xFE, 0x01, 0xFF, 0x00, 0x18, 0x8D
@@ -42,6 +66,16 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
         return Task.Run(() => ProbeComPortBlocking(portName.Trim(), ct), ct);
     }
 
+    public static Task<bool> ProbePrgMul2Dx2AttachedAsync(string portName, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(portName))
+        {
+            return Task.FromResult(false);
+        }
+
+        return Task.Run(() => TryProbePrgMul2(portName.Trim(), ct, out var isDx2) && isDx2, ct);
+    }
+
     private static ProgrammerHardwareKind ProbeComPortBlocking(string portName, CancellationToken ct)
     {
         if (ct.IsCancellationRequested)
@@ -49,9 +83,11 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
             return ProgrammerHardwareKind.Unknown;
         }
 
-        if (TryProbePrgMul2(portName, ct))
+        if (TryProbePrgMul2(portName, ct, out var isDx2T4tp))
         {
-            return ProgrammerHardwareKind.InventronicsPrgMul2;
+            return isDx2T4tp
+                ? ProgrammerHardwareKind.InventronicsPrgMul2T4tp
+                : ProgrammerHardwareKind.InventronicsPrgMul2;
         }
 
         if (ct.IsCancellationRequested)
@@ -67,16 +103,17 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
         return ProgrammerHardwareKind.Unknown;
     }
 
-    private static bool TryProbePrgMul2(string portName, CancellationToken ct)
+    private static bool TryProbePrgMul2(string portName, CancellationToken ct, out bool isDx2T4tp)
     {
+        isDx2T4tp = false;
         try
         {
             using var port = new SerialPort(portName, 9600, Parity.None, 8, StopBits.Two)
             {
-                ReadTimeout = 60,
-                WriteTimeout = 150,
-                DtrEnable = false,
-                RtsEnable = false
+                ReadTimeout = 80,
+                WriteTimeout = 200,
+                DtrEnable = true,
+                RtsEnable = true
             };
 
             port.Open();
@@ -84,10 +121,53 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
             port.DiscardOutBuffer();
             port.Write(PrgMul2VersionProbeFrame, 0, PrgMul2VersionProbeFrame.Length);
 
-            var response = ReadAvailableBytes(port, ProbeTimeoutMs, ct, maxBytes: 64, stopOnCrLf: true);
+            var response = ReadAvailableBytes(
+                port,
+                ProbeTimeoutMs,
+                ct,
+                maxBytes: 64,
+                stopOnCrLf: true,
+                ignoreEchoFrame: PrgMul2VersionProbeFrame);
             if (!IsValidPrgMul2Response(response))
             {
                 return false;
+            }
+
+            // Fast (~90 ms) read-only check: select 1-10V bus and test Bank 0 (0x51).
+            // If byte[4] == 0x55, a T4TP Dx2 driver (e.g. IT 0-10 series) is currently attached.
+            try
+            {
+                port.DiscardInBuffer();
+                port.Write(PrgMul2Select1To10Frame, 0, PrgMul2Select1To10Frame.Length);
+                var busResp = ReadAvailableBytes(
+                    port,
+                    180,
+                    ct,
+                    maxBytes: 32,
+                    stopOnCrLf: true,
+                    ignoreEchoFrame: PrgMul2Select1To10Frame);
+
+                if (IsValidPrgMul2AckFrame(busResp, expectedCmd: 0x22))
+                {
+                    port.DiscardInBuffer();
+                    port.Write(PrgMul2SelectBank0Frame, 0, PrgMul2SelectBank0Frame.Length);
+                    var bankResp = ReadAvailableBytes(
+                        port,
+                        180,
+                        ct,
+                        maxBytes: 32,
+                        stopOnCrLf: true,
+                        ignoreEchoFrame: PrgMul2SelectBank0Frame);
+
+                    isDx2T4tp = IsValidPrgMul2AckFrame(bankResp, expectedCmd: 0x52);
+
+                    port.Write(PrgMul2EndBusFrame, 0, PrgMul2EndBusFrame.Length);
+                    Thread.Sleep(20);
+                }
+            }
+            catch
+            {
+                // Optional Dx2 hint only; PRG-MUL2 identity is already confirmed.
             }
 
             try
@@ -114,24 +194,72 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
         {
             using var port = new SerialPort(portName, 38400, Parity.None, 8, StopBits.One)
             {
-                ReadTimeout = 60,
-                WriteTimeout = 150,
-                DtrEnable = false,
-                RtsEnable = false
+                ReadTimeout = 80,
+                WriteTimeout = 200,
+                DtrEnable = true,
+                RtsEnable = true
             };
 
             port.Open();
+
+            // Try Sosen V11 status ping (FE 00 60 00 FD B2 -> FF 00 60 ...) first.
+            port.DiscardInBuffer();
+            port.DiscardOutBuffer();
+            port.Write(SosenV11StatusFrame, 0, SosenV11StatusFrame.Length);
+
+            var v11Response = ReadAvailableBytes(port, ProbeTimeoutMs, ct, maxBytes: 128, stopOnCrLf: false);
+            if (IsValidSosenResponse(v11Response))
+            {
+                return true;
+            }
+
+            if (ct.IsCancellationRequested)
+            {
+                return false;
+            }
+
+            // Fallback to legacy Sosen ping (FE 01 FF 00 18 8D -> FF 01 FF ...).
             port.DiscardInBuffer();
             port.DiscardOutBuffer();
             port.Write(SosenPingFrame, 0, SosenPingFrame.Length);
 
-            var response = ReadAvailableBytes(port, ProbeTimeoutMs, ct, maxBytes: 128, stopOnCrLf: false);
-            return IsValidSosenResponse(response);
+            var legacyResponse = ReadAvailableBytes(port, ProbeTimeoutMs, ct, maxBytes: 128, stopOnCrLf: false);
+            return IsValidSosenResponse(legacyResponse);
         }
         catch
         {
             return false;
         }
+    }
+
+    public static bool IsValidPrgMul2AckFrame(ReadOnlySpan<byte> rx, byte expectedCmd)
+    {
+        if (rx.Length < 8)
+        {
+            return false;
+        }
+
+        for (var i = 0; i <= rx.Length - 8; i++)
+        {
+            if (rx[i] != 0x3A || rx[i + 1] != expectedCmd || rx[i + 3] != 0x01)
+            {
+                continue;
+            }
+
+            var frame = rx.Slice(i, 8);
+            if (frame[6] != 0x0D || frame[7] != 0x0A)
+            {
+                continue;
+            }
+
+            var sum = unchecked((byte)(frame[1] + frame[2] + frame[3] + frame[4]));
+            if (sum == frame[5] && frame[4] == 0x55)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static bool IsValidPrgMul2Response(ReadOnlySpan<byte> rx)
@@ -192,7 +320,9 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
 
         for (var i = 0; i <= rx.Length - 6; i++)
         {
-            if (rx[i] == 0xFF && rx[i + 1] == 0x01 && rx[i + 2] == 0xFF)
+            if (rx[i] == 0xFF &&
+                ((rx[i + 1] == 0x01 && rx[i + 2] == 0xFF) ||
+                 (rx[i + 1] == 0x00 && rx[i + 2] == 0x60)))
             {
                 return true;
             }
@@ -206,7 +336,8 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
         int totalTimeoutMs,
         CancellationToken ct,
         int maxBytes,
-        bool stopOnCrLf)
+        bool stopOnCrLf,
+        byte[]? ignoreEchoFrame = null)
     {
         var buffer = new List<byte>(maxBytes);
         var chunk = new byte[64];
@@ -229,7 +360,13 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
                     lastDataMs = sw.ElapsedMilliseconds;
                     if (stopOnCrLf && buffer.Count >= 7 && buffer[^2] == 0x0D && buffer[^1] == 0x0A)
                     {
-                        break;
+                        // Do not break early if the only bytes received so far are our own half-duplex TX echo!
+                        if (ignoreEchoFrame is null ||
+                            buffer.Count != ignoreEchoFrame.Length ||
+                            !buffer.SequenceEqual(ignoreEchoFrame))
+                        {
+                            break;
+                        }
                     }
                 }
             }
@@ -237,7 +374,12 @@ public sealed class SerialProgrammerProbe : ISerialPortProbe
             {
                 if (lastDataMs >= 0 && sw.ElapsedMilliseconds - lastDataMs >= 50)
                 {
-                    break;
+                    if (ignoreEchoFrame is null ||
+                        buffer.Count != ignoreEchoFrame.Length ||
+                        !buffer.SequenceEqual(ignoreEchoFrame))
+                    {
+                        break;
+                    }
                 }
             }
         }

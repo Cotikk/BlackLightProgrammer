@@ -13,7 +13,8 @@ public enum ProgrammerHardwareKind
     SosenCom = 1,
     InventronicsPrgMul2 = 2,
     FeigNfc = 3,
-    DaliUsb = 4
+    DaliUsb = 4,
+    InventronicsPrgMul2T4tp = 5
 }
 
 public sealed record DevicePortInfo(

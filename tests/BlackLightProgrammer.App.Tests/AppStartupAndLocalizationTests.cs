@@ -337,9 +337,29 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
         // Bad checksum rejected
         Assert.False(SerialProgrammerProbe.IsValidPrgMul2Response([0x3A, 0xF1, 0x00, 0x01, 0xA5, 0x00, 0x0D, 0x0A]));
 
-        // Valid Sosen ping response: FF 01 FF 20 ...
+        // Valid Sosen ping responses: legacy FF 01 FF 20 ... and V11 FF 00 60 60 ...
         Assert.True(SerialProgrammerProbe.IsValidSosenResponse([0xFF, 0x01, 0xFF, 0x20, 0xD1, 0x24]));
+        Assert.True(SerialProgrammerProbe.IsValidSosenResponse([0xFF, 0x00, 0x60, 0x60, 0xD1, 0x24]));
         Assert.False(SerialProgrammerProbe.IsValidSosenResponse([0x00, 0x01, 0x02, 0x03, 0x04, 0x05]));
+
+        // Real hardware PRG-MUL2 version reply observed on COM5: 3A F0 00 01 A0 91 0D 0A
+        Assert.True(SerialProgrammerProbe.IsValidPrgMul2Response([0x3A, 0xF0, 0x00, 0x01, 0xA0, 0x91, 0x0D, 0x0A]));
+        // Real hardware PRG-MUL2 version reply preceded by half-duplex TX echo
+        Assert.True(SerialProgrammerProbe.IsValidPrgMul2Response([
+            0x3A, 0xF0, 0x00, 0x01, 0xF0, 0xE1, 0x0D, 0x0A,
+            0x3A, 0xF0, 0x00, 0x01, 0xA0, 0x91, 0x0D, 0x0A
+        ]));
+        // PRG-MUL2 bus select (0x22) and Dx2 Bank 0 select (0x52) ACK frames
+        Assert.True(SerialProgrammerProbe.IsValidPrgMul2AckFrame([0x3A, 0x22, 0x00, 0x01, 0x55, 0x78, 0x0D, 0x0A], 0x22));
+        Assert.True(SerialProgrammerProbe.IsValidPrgMul2AckFrame([0x3A, 0x52, 0x00, 0x01, 0x55, 0xA8, 0x0D, 0x0A], 0x52));
+        Assert.False(SerialProgrammerProbe.IsValidPrgMul2AckFrame([0x3A, 0x52, 0x00, 0x01, 0xAA, 0xFD, 0x0D, 0x0A], 0x52));
+
+        // Stage 1 Dx2 hint routes T4TP first (skipping Sosen & MultiProg)
+        var t4tpPrg = DeviceRouterService.BuildComResultFromHint(
+            new DevicePortInfo("COM5", "COM5", TransportKind.SerialCom, null, null, null),
+            ProgrammerHardwareKind.InventronicsPrgMul2T4tp);
+        Assert.True(t4tpPrg.IsConfirmedProgrammer);
+        Assert.Equal(["t4tp", "multiprog"], t4tpPrg.CandidateBrandIds);
     }
 
     [Fact]
@@ -480,6 +500,15 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
                 Assert.False(vm.ShowAutoModeBar);
                 Assert.Equal("Auto Mode", vm.AutoModeButtonText);
                 Assert.Equal("Auto Mode hazır", vm.AutoStatusHeadline);
+
+                // Verify Stop command remains executable while Auto Mode is running (AllowConcurrentExecutions)
+                vm.IsAutoModeRunning = true;
+                Assert.True(vm.CanToggleAutoMode);
+                Assert.True(vm.ToggleAutoModeCommand.CanExecute(null));
+                Assert.Equal("Durdur", vm.AutoModeButtonText);
+                vm.ToggleAutoModeCommand.Execute(null);
+                Assert.Equal("Auto Mode durduruluyor...", vm.AutoStatusHeadline);
+                vm.IsAutoModeRunning = false;
 
                 // Simulate completed auto session state and verify bar + localized refresh + reset
                 vm.IsAutoModeBarVisible = true;

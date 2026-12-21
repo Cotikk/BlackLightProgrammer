@@ -2,6 +2,16 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.4.1] - 2026-12-21
+
+**Canlı Donanım Test Düzeltmeleri (Auto Mode Durdurma, Sosen, T4TP 1-10V Geçiş ve Hızlı T4TP Keşfi):** İş yerinde yapılan gerçek donanım testlerindeki loglardan tespit edilen 4 temel sorun giderildi.
+
+### Düzeltmeler
+- **Auto Mode Durdurma (`MainViewModel`):** `ToggleAutoModeCommand` üzerinde `AllowConcurrentExecutions = true` etkinleştirildi; Auto Mode çalışırken **`Durdur`** (`F7`) butonu artık anında tepki verip *"Auto Mode durduruluyor..."* bildirimiyle döngüyü temizce durdurur.
+- **Sosen Auto Mode Zaman Aşımı ve Çakışma Düzeltmesi (`SosenAdapterServer`):** Gerçek donanımda `ReadLedDriver` yanıtının 5,1–5,5 sn sürdüğü logdan doğrulandı; yoklama zaman aşımı `4 sn` → `10 sn` seviyesine çıkarıldı ve ardışık yoklamaların üst üste binmesini engelleyen `_nativeOpGate` kilidi eklendi.
+- **Inventronics IT / T4TP 1-10V 2. Sürücü Geçişi (`T4tpHardwareBridge`):** 1-10V `PRG-MUL2` üzerinde tam okuma yapıp takılı kalan `ReadDriverInfo` yoklaması yerine doğrudan `OneToTenHWS` (`SelectBank(0)` + IEC 62386-102 Bank 0 `GTIN` ve 64-bit `SerialNumber`) ile ~100 ms'de dönen bloklamayan yoklama eklendi; 1. sürücü çıkarılıp 2. sürücü takıldığında geçiş kesintisiz çalışır.
+- **Hızlı T4TP / PRG-MUL2 ve Sosen V11 Otomatik Keşfi (`SerialProgrammerProbe`, `DeviceRouterService`):** COM yoklamasında `DtrEnable`/`RtsEnable` açıldı, yarım-dupleks TX yankısı (`echo`) nedeniyle erken kesilme giderildi, Sosen V11 (`0x60`) ping yanıtı eklendi ve `PRG-MUL2` üzerinde ~90 ms'lik `SelectBank(0)` kontrolü ile T4TP Dx2 sürücü takılıysa Sosen (10 sn) ve Multi-Prog (4 sn) hiç denenmeden doğrudan T4TP'ye yönlenip arka planda ön-ısıtma başlatılması sağlandı.
+
 ## [v0.4.0] - 2026-12-20
 
 **Faz D — Çoklu Marka Auto Mode (Seri Üretim Modu):** Sosen, T4TP ve Inventronics Multi-Prog için tek ortak motor üzerinde çalışan sürekli seri programlama modu eklendi.
