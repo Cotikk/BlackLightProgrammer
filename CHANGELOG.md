@@ -2,6 +2,18 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.5.1] - 2026-12-21
+
+**USB Tak/Çıkar Otomatik Bağlanma ve Birleşik `Inventronics` Etiket Düzeltmesi:** Sosen ↔ Inventronics programlayıcı geçişlerinde canlı USB algılama, otomatik bağlanma ve üst rozet güncellemesi düzeltildi.
+
+### Düzeltmeler
+- **Çalışma Sırasında USB Tak/Çıkar Otomatik Bağlanma (`UsbDeviceMonitorService`, `MainViewModel`):**
+  - Windows `RegisterDeviceNotification` (`GUID_DEVINTERFACE_COMPORT`) eklenerek USB-UART COM portu hazır olduğu anda `DBT_DEVICEARRIVAL` / `DBT_DEVICEREMOVECOMPLETE` bildirimi kesin olarak yakalanır hale getirildi.
+  - USB takıldıktan sonra MCU açılış süresi için bekleme `700 ms` yapıldı ve yeni takılan bir COM portu ilk yoklamada henüz uyanmamışsa (`Unknown`) önbelleğe takılmadan `850 ms` sonra otomatik 1 kez daha yoklanıp tek programlayıcıya otomatik bağlanması sağlandı.
+- **Birleşik `Inventronics` Etiketi ve Sıcak Geçiş Rozeti (`VendorFileExtensionRouter`, `DeviceRouterService`, `MainViewModel`):**
+  - Programlayıcı çıkarıldığında eski markaya ait üst rozet (`Sosen`) artık temizleniyor.
+  - Inventronics `PRG-MUL2` bağlandığında (sürücü okunmadan önce) üst rozette doğrudan **`Inventronics`**, port listesinde **`Inventronics Programmer`** yazar; sürücü okunduktan sonra ailesine göre **`Inventronics (T4TP)`** veya **`Inventronics (Multi-Prog)`** olarak güncellenir.
+
 ## [v0.5.0] - 2026-12-21
 
 **Faz C — Armatür Bazlı Profil Kütüphanesi (`Profiller` Sekmesi):** Tek PC atölye kullanımına özel, wattmetre kalibrasyonu destekli `.blp.json` profil kütüphanesi, akıllı sürücü eşleştirme/sıralama, marka içi varyant aktarımı ve yazma öncesi Model Uyumsuzluğu Kalkanı (Seçenek A) eklendi.

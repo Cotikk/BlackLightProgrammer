@@ -68,6 +68,32 @@ public static class VendorFileExtensionRouter
         };
     }
 
+    public static string FormatActiveProgrammerBadge(
+        string? brandId,
+        ProgrammerHardwareKind hardwareKind = ProgrammerHardwareKind.Unknown)
+    {
+        if (!string.IsNullOrWhiteSpace(brandId))
+        {
+            return brandId.Trim().ToLowerInvariant() switch
+            {
+                "sosen" => "Sosen",
+                "t4tp" => "Inventronics (T4TP)",
+                "multiprog" => "Inventronics (Multi-Prog)",
+                _ => FormatBrandDisplayName(brandId)
+            };
+        }
+
+        return hardwareKind switch
+        {
+            ProgrammerHardwareKind.SosenCom => "Sosen",
+            ProgrammerHardwareKind.InventronicsPrgMul2 => "Inventronics",
+            ProgrammerHardwareKind.InventronicsPrgMul2T4tp => "Inventronics (T4TP)",
+            ProgrammerHardwareKind.FeigNfc => "FEIG NFC",
+            ProgrammerHardwareKind.DaliUsb => "DALI USB",
+            _ => string.Empty
+        };
+    }
+
     /// <summary>
     /// Returns the single confirmed programmer port when exactly one real programmer is present.
     /// Ignores unconfirmed motherboard/Bluetooth COM ports; returns null when 0 or 2+ confirmed programmers exist.

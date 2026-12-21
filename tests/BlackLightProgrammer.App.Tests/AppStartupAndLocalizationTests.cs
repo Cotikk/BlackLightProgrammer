@@ -360,6 +360,18 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
             ProgrammerHardwareKind.InventronicsPrgMul2T4tp);
         Assert.True(t4tpPrg.IsConfirmedProgrammer);
         Assert.Equal(["t4tp", "multiprog"], t4tpPrg.CandidateBrandIds);
+        Assert.Equal("Inventronics Programmer (T4TP)", t4tpPrg.FriendlyProgrammerLabel);
+
+        var genericInv = DeviceRouterService.BuildComResultFromHint(
+            new DevicePortInfo("COM5", "COM5", TransportKind.SerialCom, null, null, null),
+            ProgrammerHardwareKind.InventronicsPrgMul2);
+        Assert.Equal("Inventronics Programmer", genericInv.FriendlyProgrammerLabel);
+
+        // Unified active programmer badge formatting
+        Assert.Equal("Sosen", VendorFileExtensionRouter.FormatActiveProgrammerBadge("sosen"));
+        Assert.Equal("Inventronics", VendorFileExtensionRouter.FormatActiveProgrammerBadge(null, ProgrammerHardwareKind.InventronicsPrgMul2));
+        Assert.Equal("Inventronics (T4TP)", VendorFileExtensionRouter.FormatActiveProgrammerBadge("t4tp"));
+        Assert.Equal("Inventronics (Multi-Prog)", VendorFileExtensionRouter.FormatActiveProgrammerBadge("multiprog"));
     }
 
     [Fact]

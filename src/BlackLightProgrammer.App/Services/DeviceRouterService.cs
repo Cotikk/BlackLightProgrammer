@@ -148,14 +148,14 @@ public sealed class DeviceRouterService
             ProgrammerHardwareKind.InventronicsPrgMul2T4tp => new ProbedPortInfo(
                 Port: port,
                 HardwareKind: ProgrammerHardwareKind.InventronicsPrgMul2T4tp,
-                FriendlyProgrammerLabel: "Inventronics PRG-MUL2 (T4TP)",
+                FriendlyProgrammerLabel: "Inventronics Programmer (T4TP)",
                 CandidateBrandIds: ["t4tp", "multiprog"],
                 IsConfirmedProgrammer: true),
 
             ProgrammerHardwareKind.InventronicsPrgMul2 => new ProbedPortInfo(
                 Port: port,
                 HardwareKind: ProgrammerHardwareKind.InventronicsPrgMul2,
-                FriendlyProgrammerLabel: "Inventronics PRG-MUL2",
+                FriendlyProgrammerLabel: "Inventronics Programmer",
                 CandidateBrandIds: ["multiprog", "t4tp"],
                 IsConfirmedProgrammer: true),
 

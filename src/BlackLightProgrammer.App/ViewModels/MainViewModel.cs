@@ -883,7 +883,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         // Fast passive scan first: completely ignores USB mice, keyboards, flash drives, etc.
         var passivePorts = await Task.Run(() => _portDiscoveryService.DiscoverPorts());
         var newSignature = BuildPassivePortSignature(passivePorts);
-        if (string.Equals(newSignature, _lastPassivePortSignature, StringComparison.Ordinal))
+        var hasUnconfirmedWhenDisconnected = !DeviceBar.IsConnected &&
+            DeviceBar.Ports.Any(p => !p.Probed.IsConfirmedProgrammer && p.Port.Kind == TransportKind.SerialCom);
+        if (string.Equals(newSignature, _lastPassivePortSignature, StringComparison.Ordinal) &&
+            !hasUnconfirmedWhenDisconnected)
         {
             return;
         }
@@ -894,7 +897,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var currentPortIds = new HashSet<string>(
             passivePorts.Select(p => p.PortId),
             StringComparer.OrdinalIgnoreCase);
-        var hasNewPortArrival = currentPortIds.Any(id => !hadPortIds.Contains(id));
+        var newlyArrivedPortIds = currentPortIds
+            .Where(id => !hadPortIds.Contains(id))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var hasNewPortArrival = newlyArrivedPortIds.Count > 0;
 
         await ExecuteSafeAsync(async () =>
         {
@@ -906,14 +912,40 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             {
                 var lostPort = DeviceBar.ConnectedPortId;
                 await DisconnectActiveInternalAsync(silent: true);
+                _deviceRouter.InvalidatePortCache(lostPort);
                 StatusText = AppStrings.Format("Str_StatusPortRemovedDisconnectedFormat", lostPort);
             }
 
+            // Force re-probe when new ports arrived or when disconnected with unconfirmed ports
+            // so a newly powered USB programmer is never stuck as cached Unknown.
+            var forceReprobe = hasNewPortArrival || hasUnconfirmedWhenDisconnected;
             var probed = await _deviceRouter.DiscoverAndProbePortsAsync(
                 passivePorts,
                 DeviceBar.IsConnected ? DeviceBar.ConnectedPortId : null,
-                forceReprobeUnconnected: false);
-            DeviceBar.SetProbedPorts(probed, DeviceBar.ConnectedPortId);
+                forceReprobeUnconnected: forceReprobe);
+
+            // USB-UART programmers (FTDI/CH340/MCU) often need ~800ms after COM port creation
+            // to finish power-on reset; if a newly arrived COM port came back Unknown, retry once.
+            var needsBootRetry = !DeviceBar.IsConnected &&
+                probed.Any(p =>
+                    p.Port.Kind == TransportKind.SerialCom &&
+                    !p.IsConfirmedProgrammer &&
+                    (newlyArrivedPortIds.Contains(p.Port.PortId) || hasUnconfirmedWhenDisconnected));
+            if (needsBootRetry)
+            {
+                await Task.Delay(850);
+                passivePorts = await Task.Run(() => _portDiscoveryService.DiscoverPorts());
+                _lastPassivePortSignature = BuildPassivePortSignature(passivePorts);
+                probed = await _deviceRouter.DiscoverAndProbePortsAsync(
+                    passivePorts,
+                    connectedPortId: null,
+                    forceReprobeUnconnected: true);
+            }
+
+            var preferredPortId = DeviceBar.IsConnected
+                ? DeviceBar.ConnectedPortId
+                : probed.FirstOrDefault(p => p.IsConfirmedProgrammer)?.Port.PortId;
+            DeviceBar.SetProbedPorts(probed, preferredPortId);
 
             if (hasNewPortArrival)
             {
@@ -3010,6 +3042,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         DeviceBar.IsAutoReadyMode = true;
         DeviceBar.ConnectedPortId = port.PortId;
         DeviceBar.ConnectedTransport = port.Kind;
+        DeviceBar.ActiveBrandBadgeText = VendorFileExtensionRouter.FormatActiveProgrammerBadge(
+            brandId: null,
+            hardwareKind: probed.HardwareKind);
         UpdateLeaseStatus();
 
         var hwName = !string.IsNullOrWhiteSpace(probed.FriendlyProgrammerLabel)
@@ -3195,7 +3230,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             DeviceBar.ActiveCapabilities = capabilities;
         }
 
-        DeviceBar.ActiveBrandBadgeText = VendorFileExtensionRouter.FormatBrandBadge(brandId);
+        DeviceBar.ActiveBrandBadgeText = VendorFileExtensionRouter.FormatActiveProgrammerBadge(brandId);
         OnPropertyChanged(nameof(WindowTitle));
     }
 
@@ -3271,6 +3306,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         DeviceBar.IsAutoReadyMode = false;
         DeviceBar.ConnectedPortId = null;
         DeviceBar.ConnectedTransport = null;
+        if (!AllowManualBrandSelection)
+        {
+            _suppressBrandChange = true;
+            DeviceBar.SelectedBrandId = null;
+            _suppressBrandChange = false;
+            DeviceBar.ActiveCapabilities = null;
+            DeviceBar.ActiveBrandBadgeText = string.Empty;
+            OnPropertyChanged(nameof(WindowTitle));
+        }
+
         UpdateLeaseStatus();
 
         if (!silent)
