@@ -321,6 +321,8 @@
     <sys:String x:Key="Str_SettingsAllowManualBrandHint">Shows the Brand selector in the top toolbar as a fallback override for unrecognized hardware.</sys:String>
     <sys:String x:Key="Str_UnsavedChangesTitle">Unsaved Changes</sys:String>
     <sys:String x:Key="Str_UnsavedChangesPromptFormat">You have {0} unwritten parameter change(s). Discard them and continue?</sys:String>
+    <sys:String x:Key="Str_UnsavedChangesConfirmBtn">Discard Changes</sys:String>
+    <sys:String x:Key="Str_DialogBtnCancel">Cancel</sys:String>
 
     <!-- Appearance & Theme -->
     <sys:String x:Key="Str_SettingsThemeLabel">Theme:</sys:String>
@@ -415,6 +417,7 @@
     <sys:String x:Key="Str_ProfileStatusExportedSingleFormat">Profile exported: {0}</sys:String>
     <sys:String x:Key="Str_ProfileConfirmDeleteTitle">Delete Profile</sys:String>
     <sys:String x:Key="Str_ProfileConfirmDeletePromptFormat">Permanently delete profile '{0}'?</sys:String>
+    <sys:String x:Key="Str_ProfileConfirmDeleteBtn">Delete Permanently</sys:String>
     <sys:String x:Key="Str_ProfileImportFilter">BlackLight Profile or Backup (*.blp.json;*.zip)|*.blp.json;*.zip|All Files (*.*)|*.*</sys:String>
     <sys:String x:Key="Str_ProfileExportSingleFilter">BlackLight Profile (*.blp.json)|*.blp.json</sys:String>
     <sys:String x:Key="Str_ProfileExportZipFilter">ZIP Backup (*.zip)|*.zip</sys:String>
@@ -422,10 +425,15 @@
     <sys:String x:Key="Str_ProfileDialogSubtitle">Store the current driver parameters with luminaire and wattmeter calibration metadata.</sys:String>
     <sys:String x:Key="Str_ProfileDialogFamilyLabel">Luminaire Family</sys:String>
     <sys:String x:Key="Str_ProfileDialogFamilyHint">e.g. BAHAM, VEGA, STELLA</sys:String>
+    <sys:String x:Key="Str_ProfileDialogFamilyNone">(Uncategorized)</sys:String>
+    <sys:String x:Key="Str_ProfileDialogFamilyOther">+ Other (New Category)...</sys:String>
+    <sys:String x:Key="Str_ProfileDialogNewFamilyPlaceholder">New family name (e.g. VEGA, STELLA)</sys:String>
     <sys:String x:Key="Str_ProfileDialogTargetPowerLabel">Target Power (W)</sys:String>
     <sys:String x:Key="Str_ProfileDialogMeasuredPowerLabel">Wattmeter Reading (W)</sys:String>
     <sys:String x:Key="Str_ProfileDialogLedBoardLabel">LED Board / PCB</sys:String>
     <sys:String x:Key="Str_ProfileDialogLedBoardHint">e.g. 192L, 96L 5050</sys:String>
+    <sys:String x:Key="Str_ProfileDialogKelvinLabel">Kelvin (K)</sys:String>
+    <sys:String x:Key="Str_ProfileDialogKelvinHint">e.g. 3000, 4000, 6500</sys:String>
     <sys:String x:Key="Str_ProfileDialogNameLabel">Profile Name</sys:String>
     <sys:String x:Key="Str_ProfileDialogNotesLabel">Workshop Notes (Optional)</sys:String>
     <sys:String x:Key="Str_ProfileDialogDriverBindingLabel">Driver Binding:</sys:String>
@@ -433,5 +441,13 @@
     <sys:String x:Key="Str_ProfileDialogCancelButton">Cancel</sys:String>
     <sys:String x:Key="Str_ProfileDialogValidationNameRequired">Please enter a profile name.</sys:String>
     <sys:String x:Key="Str_ProfileDialogValidationPowerInvalid">Power values must be blank or positive numbers.</sys:String>
+    <sys:String x:Key="Str_ProfileDialogValidationKelvinInvalid">Kelvin must be a whole number between 1000 and 20000 (e.g. 4000 or 6500).</sys:String>
+    <sys:String x:Key="Str_ProfileDialogVariantLabel">Size / Variant</sys:String>
+    <sys:String x:Key="Str_ProfileDialogVariantHint">Blank = Standard, or S, M, L, XL</sys:String>
+    <sys:String x:Key="Str_ProfileVariantStandard">Standard</sys:String>
+    <sys:String x:Key="Str_ProfileCategoriesTitle">Categories</sys:String>
+    <sys:String x:Key="Str_ProfileCategoryAll">All</sys:String>
+    <sys:String x:Key="Str_ProfileCategoryUncategorized">Uncategorized</sys:String>
+    <sys:String x:Key="Str_ProfileToggleSidebarTooltip">Show/hide category panel</sys:String>
 
 </ResourceDictionary>

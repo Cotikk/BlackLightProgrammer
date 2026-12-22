@@ -2,6 +2,23 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.6.1] - 2026-12-22
+
+**Temalı Onay Penceresi, Profil Kategori Ağacı, Kelvin (K) Desteği ve Vektör Pencere İkonları:** Profil kütüphanesi büyük ürün aileleri için yeniden düzenlendi, uygulama içi Windows `MessageBox` onay kutuları marka temalı özel pencereyle değiştirildi ve pencere üst kontrol ikonları yenilendi.
+
+### Yenilikler ve İyileştirmeler
+- **Temalı Özel Onay Penceresi (`ConfirmDialog`):** Normal kullanımdaki Windows `MessageBox` çağrıları (Yazılmamış Değişiklikler ve Profil Silme) Açık/Karanlık tema uyumlu, `BL | BLACKLIGHT` başlıklı, yuvarlatılmış köşeli ve gölgeli özel pencereyle değiştirildi. Tek tırnak içindeki profil adları mesajda otomatik vurgulanır; klavyede güvenli varsayılan olarak `İptal` odaklanır.
+- **2 Katmanlı Profil Kategori Ağacı (`ProfilesView`, `LuminaireProfileModels`):**
+  - Sol tarafta daraltılabilir **`Aile → Gövde/Boy`** ağacı eklendi (`XS < S < M < Standart < L < XL < XXL`).
+  - Eski `BAHAM-XL` biçimindeki profiller otomatik olarak `BAHAM → XL` altında ayrıştırılır; sürücü okutulduğunda uyumlu profil sayısı aile ve boyların yanında yeşil rozetle (`2 ✓`) gösterilir.
+- **Kelvin (K) Renk Sıcaklığı ve Gelişmiş Profil Kaydetme (`SaveProfileDialog`):**
+  - Geriye dönük uyumlu opsiyonel `ColorTemperatureK` ve `LuminaireVariant` alanları eklendi.
+  - **`Armatür Ailesi`** açılır listesine **`+ Diğer (Yeni Kategori)...`** seçeneği eklendi; seçildiğinde altında otomatik odaklanan boş yeni kategori giriş kutusu açılır ve harf büyüklüğü farkları otomatik tekilleştirilir.
+  - **`Gövde / Boy`** (`Standart`, `S`, `M`, `L`, `XL`) ve **`Kelvin (K)`** (`3000K`, `4000K`, `5000K`, `6500K`) hızlı seçim butonları eklendi.
+  - Otomatik isimlendirilmiş kayıtlı profiller tekrar açılıp düzenlendiğinde profil adı artık üstteki bilgilere göre canlı güncellenmeye devam eder (elle özel isim verilmiş profiller korunur).
+- **Kategoriye Göre Dinamik Kelvin Filtresi (`ProfilesView`, `MainViewModel`):** Sabit butonlar kaldırıldı; yalnızca seçili kategoride **en az 2 farklı Kelvin değeri** varsa gerçek değerler (`Tümü | 4000K | 4500K | 6500K`) listelenir, kategori değişiminde geçersiz filtre otomatik `Tümü`ne döner.
+- **Vektörel Pencere Kontrol İkonları (`Icons.Monochrome`, `Theme.Monochrome`):** Başlık çubuğundaki Küçült / Büyüt / Geri Yükle / Kapat karakterleri `12×12` keskin vektörel `Path` ikonlarıyla değiştirildi ve tıklama alanları `46×36` olarak büyütüldü.
+
 ## [v0.6.0] - 2026-12-22
 
 **Tridonic FEIG NFC Sürücü Desteği:** FEIG `ID CPR30-USB` NFC okuyucu üzerinden Tridonic LED sürücüleri için tam okuma/yazma, doğrulama, `.trgf` dosya içe/dışa aktarma, 606 modelli çevrimdışı katalog ve kategorili dinamik parametre paneli eklendi.

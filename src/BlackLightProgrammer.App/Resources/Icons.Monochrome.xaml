@@ -65,4 +65,10 @@
     <StreamGeometry x:Key="Icon_Download">M12,4 V15 M8,11 L12,15 L16,11 M5,19 H19</StreamGeometry>
     <StreamGeometry x:Key="Icon_ExternalLink">M14,4 H20 V10 M20,4 L11,13 M18,14 V19 H5 V6 H10</StreamGeometry>
 
+    <!-- Window Chrome Controls (12x12 coordinate box) -->
+    <StreamGeometry x:Key="Icon_WinMinimize">M 1,6 H 11</StreamGeometry>
+    <StreamGeometry x:Key="Icon_WinMaximize">M 1.5,1.5 H 10.5 V 10.5 H 1.5 Z</StreamGeometry>
+    <StreamGeometry x:Key="Icon_WinRestore">M 1.5,3.5 H 8.5 V 10.5 H 1.5 Z M 3.5,3.5 V 1.5 H 10.5 V 8.5 H 8.5</StreamGeometry>
+    <StreamGeometry x:Key="Icon_WinClose">M 1.5,1.5 L 10.5,10.5 M 10.5,1.5 L 1.5,10.5</StreamGeometry>
+
 </ResourceDictionary>

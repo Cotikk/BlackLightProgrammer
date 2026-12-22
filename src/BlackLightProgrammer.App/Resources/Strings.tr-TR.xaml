@@ -321,6 +321,8 @@
     <sys:String x:Key="Str_SettingsAllowManualBrandHint">Tanınmayan yeni donanımlar için kurtarma amaçlı üst araç çubuğundaki Marka seçicisini geri açar.</sys:String>
     <sys:String x:Key="Str_UnsavedChangesTitle">Yazılmamış Değişiklikler</sys:String>
     <sys:String x:Key="Str_UnsavedChangesPromptFormat">Henüz sürücüye yazılmamış {0} parametre değişikliği var. Bunları bırakıp devam etmek istiyor musunuz?</sys:String>
+    <sys:String x:Key="Str_UnsavedChangesConfirmBtn">Değişiklikleri Bırak</sys:String>
+    <sys:String x:Key="Str_DialogBtnCancel">İptal</sys:String>
 
     <!-- Appearance & Theme -->
     <sys:String x:Key="Str_SettingsThemeLabel">Tema:</sys:String>
@@ -415,6 +417,7 @@
     <sys:String x:Key="Str_ProfileStatusExportedSingleFormat">Profil dışa aktarıldı: {0}</sys:String>
     <sys:String x:Key="Str_ProfileConfirmDeleteTitle">Profili Sil</sys:String>
     <sys:String x:Key="Str_ProfileConfirmDeletePromptFormat">'{0}' profilini kalıcı olarak silmek istiyor musunuz?</sys:String>
+    <sys:String x:Key="Str_ProfileConfirmDeleteBtn">Kalıcı Olarak Sil</sys:String>
     <sys:String x:Key="Str_ProfileImportFilter">BlackLight Profil veya Yedek (*.blp.json;*.zip)|*.blp.json;*.zip|Tüm Dosyalar (*.*)|*.*</sys:String>
     <sys:String x:Key="Str_ProfileExportSingleFilter">BlackLight Profil (*.blp.json)|*.blp.json</sys:String>
     <sys:String x:Key="Str_ProfileExportZipFilter">ZIP Yedek (*.zip)|*.zip</sys:String>
@@ -422,10 +425,15 @@
     <sys:String x:Key="Str_ProfileDialogSubtitle">Mevcut sürücü ayarlarını armatür ve wattmetre kalibrasyonuyla kütüphaneye kaydedin.</sys:String>
     <sys:String x:Key="Str_ProfileDialogFamilyLabel">Armatür Ailesi</sys:String>
     <sys:String x:Key="Str_ProfileDialogFamilyHint">Örn: BAHAM, VEGA, STELLA</sys:String>
+    <sys:String x:Key="Str_ProfileDialogFamilyNone">(Kategorisiz)</sys:String>
+    <sys:String x:Key="Str_ProfileDialogFamilyOther">+ Diğer (Yeni Kategori)...</sys:String>
+    <sys:String x:Key="Str_ProfileDialogNewFamilyPlaceholder">Yeni aile adı (örn. VEGA, STELLA)</sys:String>
     <sys:String x:Key="Str_ProfileDialogTargetPowerLabel">Hedef Güç (W)</sys:String>
     <sys:String x:Key="Str_ProfileDialogMeasuredPowerLabel">Wattmetre Ölçümü (W)</sys:String>
     <sys:String x:Key="Str_ProfileDialogLedBoardLabel">LED Kartı / PCB</sys:String>
     <sys:String x:Key="Str_ProfileDialogLedBoardHint">Örn: 192L, 96L 5050</sys:String>
+    <sys:String x:Key="Str_ProfileDialogKelvinLabel">Kelvin (K)</sys:String>
+    <sys:String x:Key="Str_ProfileDialogKelvinHint">Örn: 3000, 4000, 6500</sys:String>
     <sys:String x:Key="Str_ProfileDialogNameLabel">Profil Adı</sys:String>
     <sys:String x:Key="Str_ProfileDialogNotesLabel">Atölye Notu (Opsiyonel)</sys:String>
     <sys:String x:Key="Str_ProfileDialogDriverBindingLabel">Bağlı Sürücü:</sys:String>
@@ -433,5 +441,13 @@
     <sys:String x:Key="Str_ProfileDialogCancelButton">İptal</sys:String>
     <sys:String x:Key="Str_ProfileDialogValidationNameRequired">Lütfen bir profil adı girin.</sys:String>
     <sys:String x:Key="Str_ProfileDialogValidationPowerInvalid">Güç değerleri boş bırakılmalı veya pozitif bir sayı olmalıdır.</sys:String>
+    <sys:String x:Key="Str_ProfileDialogValidationKelvinInvalid">Kelvin değeri 1000 ile 20000 arasında bir tam sayı olmalıdır (ör. 4000 veya 6500).</sys:String>
+    <sys:String x:Key="Str_ProfileDialogVariantLabel">Gövde / Boy</sys:String>
+    <sys:String x:Key="Str_ProfileDialogVariantHint">Boş = Standart, veya S, M, L, XL</sys:String>
+    <sys:String x:Key="Str_ProfileVariantStandard">Standart</sys:String>
+    <sys:String x:Key="Str_ProfileCategoriesTitle">Kategoriler</sys:String>
+    <sys:String x:Key="Str_ProfileCategoryAll">Tümü</sys:String>
+    <sys:String x:Key="Str_ProfileCategoryUncategorized">Kategorisiz</sys:String>
+    <sys:String x:Key="Str_ProfileToggleSidebarTooltip">Kategori panelini gizle/göster</sys:String>
 
 </ResourceDictionary>

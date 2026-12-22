@@ -124,6 +124,20 @@
                                        FontSize="10"
                                        Foreground="{DynamicResource Brush_TextMuted}" />
                         </Border>
+                        <Border Visibility="{Binding HasColorTemperature, Converter={StaticResource BoolToVis}}"
+                                Background="{DynamicResource Brush_SurfaceMuted}"
+                                BorderBrush="{DynamicResource Brush_BorderStrong}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="6,1"
+                                Margin="6,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ColorTemperatureText}"
+                                       FontFamily="Consolas"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush_TextPrimary}" />
+                        </Border>
                     </StackPanel>
 
                     <!-- 3-Column Calibration Metrics Strip -->
@@ -391,168 +405,438 @@
                 </StackPanel>
             </DockPanel>
 
-            <!-- Search + Brand Filter Bar -->
-            <Grid Grid.Row="1" Margin="0,0,0,10">
+            <!-- Main 2-Column Area: Collapsible Category Sidebar (Option A) + Right Content -->
+            <Grid Grid.Row="1" Grid.RowSpan="3">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MaxWidth="460" />
-                    <ColumnDefinition Width="12" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Grid Grid.Column="0">
-                    <TextBox x:Name="ProfilesSearchBox"
-                             Text="{Binding ProfileSearchText, UpdateSourceTrigger=PropertyChanged}"
-                             Padding="10,6"
-                             FontSize="13" />
-                    <TextBlock Text="{DynamicResource Str_ProfilesSearchPlaceholder}"
-                               Foreground="{DynamicResource Brush_TextMuted}"
-                               FontSize="12"
-                               Padding="11,7"
-                               IsHitTestVisible="False">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Text, ElementName=ProfilesSearchBox}" Value="">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </Grid>
+                <!-- Left Category Sidebar -->
+                <Border Grid.Column="0"
+                        Width="220"
+                        Margin="0,0,12,0"
+                        Padding="8"
+                        Background="{DynamicResource Brush_SurfaceSubtle}"
+                        BorderBrush="{DynamicResource Brush_Border}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Visibility="{Binding ShowProfileCategorySidebar, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ToggleButton Content="{DynamicResource Str_CatalogTransportAll}"
-                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                  IsChecked="{Binding IsProfileBrandFilterAll, Mode=OneWay}"
-                                  Command="{Binding SelectProfileBrandFilterCommand}"
-                                  CommandParameter="All" />
-                    <ToggleButton Content="Sosen"
-                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                  IsChecked="{Binding IsProfileBrandFilterSosen, Mode=OneWay}"
-                                  Command="{Binding SelectProfileBrandFilterCommand}"
-                                  CommandParameter="sosen" />
-                    <ToggleButton Content="T4TP"
-                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                  IsChecked="{Binding IsProfileBrandFilterT4tp, Mode=OneWay}"
-                                  Command="{Binding SelectProfileBrandFilterCommand}"
-                                  CommandParameter="t4tp" />
-                    <ToggleButton Content="Multi-Prog"
-                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                  IsChecked="{Binding IsProfileBrandFilterMultiProg, Mode=OneWay}"
-                                  Command="{Binding SelectProfileBrandFilterCommand}"
-                                  CommandParameter="multiprog" />
-                    <ToggleButton Content="Tridonic"
-                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                  IsChecked="{Binding IsProfileBrandFilterTridonic, Mode=OneWay}"
-                                  Command="{Binding SelectProfileBrandFilterCommand}"
-                                  CommandParameter="tridonic" />
-                </StackPanel>
-            </Grid>
+                        <DockPanel Grid.Row="0" Margin="4,0,0,6">
+                            <Button DockPanel.Dock="Right"
+                                    Content="◀"
+                                    FontSize="9.5"
+                                    Padding="6,2"
+                                    MinWidth="0"
+                                    ToolTip="{DynamicResource Str_ProfileToggleSidebarTooltip}"
+                                    Command="{Binding ToggleProfileCategorySidebarCommand}" />
+                            <TextBlock Text="{DynamicResource Str_ProfileCategoriesTitle}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush_TextSecondary}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
 
-            <!-- Connected / Read Driver Context Banner -->
-            <Border Grid.Row="2"
-                    Visibility="{Binding HasLiveDriverForProfiles, Converter={StaticResource BoolToVis}}"
-                    Background="{DynamicResource Brush_ConnectedSoft}"
-                    BorderBrush="{DynamicResource Brush_ConnectedBorder}"
-                    BorderThickness="1"
-                    CornerRadius="6"
-                    Padding="10,6"
-                    Margin="0,0,0,10">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <views:MonoIcon Data="{DynamicResource Icon_CheckCircle}"
-                                    IconSize="14"
-                                    Foreground="{DynamicResource Brush_Connected}" />
-                    <TextBlock Text="{Binding ProfilesLiveDriverBannerText}"
-                               FontSize="12"
-                               FontWeight="Medium"
-                               Foreground="{DynamicResource Brush_SuccessTitle}"
-                               VerticalAlignment="Center" />
-                </StackPanel>
-            </Border>
+                        <ScrollViewer Grid.Row="1"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl ItemsSource="{Binding ProfileCategoryTree}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,2">
+                                            <!-- Parent Category Row -->
+                                            <Border CornerRadius="5" Padding="4,5">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                        <Style.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource Brush_ListItemHover}" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource Brush_ListItemSelected}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Left"
+                                                            Width="18"
+                                                            Height="18"
+                                                            Padding="0"
+                                                            MinWidth="0"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Margin="0,0,2,0"
+                                                            Visibility="{Binding HasChildren, Converter={StaticResource BoolToVis}}"
+                                                            Command="{Binding DataContext.ToggleProfileCategoryExpandCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}">
+                                                        <TextBlock FontSize="9.5"
+                                                                   Foreground="{DynamicResource Brush_TextMuted}"
+                                                                   HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="▸" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                                            <Setter Property="Text" Value="▾" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Button>
 
-            <!-- Body -->
-            <Grid Grid.Row="3">
-                <!-- Empty Library State -->
-                <StackPanel HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Visibility="{Binding HasAnyProfiles, Converter={StaticResource InvBoolToVis}}">
-                    <TextBlock Text="{DynamicResource Str_ProfilesEmptyTitle}"
-                               FontSize="17"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource Brush_TextPrimary}"
-                               HorizontalAlignment="Center" />
-                    <TextBlock Text="{DynamicResource Str_ProfilesEmptyHint}"
-                               MaxWidth="520"
-                               FontSize="12.5"
-                               Foreground="{DynamicResource Brush_TextSecondary}"
-                               TextWrapping="Wrap"
-                               TextAlignment="Center"
-                               Margin="0,8,0,0" />
-                </StackPanel>
+                                                    <Button Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Padding="2,0"
+                                                            MinWidth="0"
+                                                            HorizontalContentAlignment="Stretch"
+                                                            Command="{Binding DataContext.SelectProfileCategoryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}">
+                                                        <DockPanel>
+                                                            <TextBlock DockPanel.Dock="Right"
+                                                                       Text="{Binding TotalCount}"
+                                                                       FontFamily="Consolas"
+                                                                       FontSize="10.5"
+                                                                       Foreground="{DynamicResource Brush_TextMuted}"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="4,0,2,0" />
+                                                            <Border DockPanel.Dock="Right"
+                                                                    Visibility="{Binding HasCompatible, Converter={StaticResource BoolToVis}}"
+                                                                    Background="{DynamicResource Brush_ConnectedSoft}"
+                                                                    BorderBrush="{DynamicResource Brush_ConnectedBorder}"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="4"
+                                                                    Padding="4,0"
+                                                                    Margin="4,0,0,0"
+                                                                    VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding CompatibleBadgeText}"
+                                                                           FontFamily="Consolas"
+                                                                           FontSize="9.5"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="{DynamicResource Brush_SuccessTitle}" />
+                                                            </Border>
+                                                            <TextBlock Text="{Binding DisplayName}"
+                                                                       FontSize="12"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       VerticalAlignment="Center">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="FontWeight" Value="Medium" />
+                                                                        <Setter Property="Foreground" Value="{DynamicResource Brush_TextPrimary}" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                                <Setter Property="FontWeight" Value="Bold" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </DockPanel>
+                                                    </Button>
+                                                </DockPanel>
+                                            </Border>
 
-                <!-- No Filter Match State -->
-                <TextBlock Text="{DynamicResource Str_ProfilesNoFilterMatches}"
-                           Visibility="{Binding ShowProfilesNoMatchMessage, Converter={StaticResource BoolToVis}}"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource Brush_TextMuted}"
-                           FontSize="13" />
+                                            <!-- Child Variant Rows -->
+                                            <ItemsControl ItemsSource="{Binding Children}"
+                                                          Margin="18,1,0,2"
+                                                          Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border CornerRadius="4" Padding="6,4" Margin="0,1,0,0">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Background" Value="Transparent" />
+                                                                    <Style.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter Property="Background" Value="{DynamicResource Brush_ListItemHover}" />
+                                                                        </Trigger>
+                                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                            <Setter Property="Background" Value="{DynamicResource Brush_ListItemSelected}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <Button Background="Transparent"
+                                                                    BorderThickness="0"
+                                                                    Padding="0"
+                                                                    MinWidth="0"
+                                                                    HorizontalContentAlignment="Stretch"
+                                                                    Command="{Binding DataContext.SelectProfileCategoryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                    CommandParameter="{Binding}">
+                                                                <DockPanel>
+                                                                    <TextBlock DockPanel.Dock="Right"
+                                                                               Text="{Binding TotalCount}"
+                                                                               FontFamily="Consolas"
+                                                                               FontSize="10"
+                                                                               Foreground="{DynamicResource Brush_TextMuted}"
+                                                                               VerticalAlignment="Center"
+                                                                               Margin="4,0,2,0" />
+                                                                    <Border DockPanel.Dock="Right"
+                                                                            Visibility="{Binding HasCompatible, Converter={StaticResource BoolToVis}}"
+                                                                            Background="{DynamicResource Brush_ConnectedSoft}"
+                                                                            BorderBrush="{DynamicResource Brush_ConnectedBorder}"
+                                                                            BorderThickness="1"
+                                                                            CornerRadius="4"
+                                                                            Padding="4,0"
+                                                                            Margin="4,0,0,0"
+                                                                            VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding CompatibleBadgeText}"
+                                                                                   FontFamily="Consolas"
+                                                                                   FontSize="9"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Foreground="{DynamicResource Brush_SuccessTitle}" />
+                                                                    </Border>
+                                                                    <TextBlock Text="{Binding DisplayName}"
+                                                                               FontSize="11.5"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               VerticalAlignment="Center">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Foreground" Value="{DynamicResource Brush_TextSecondary}" />
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                                                        <Setter Property="Foreground" Value="{DynamicResource Brush_TextPrimary}" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </DockPanel>
+                                                            </Button>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
 
-                <!-- Scrollable 2-Column Card Grid(s) -->
-                <ScrollViewer Visibility="{Binding HasFilteredProfiles, Converter={StaticResource BoolToVis}}"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="0,0,-10,0">
-                        <!-- Mode A: No live read driver -> flat 2-column grid -->
-                        <ItemsControl ItemsSource="{Binding FilteredProfiles}"
-                                      ItemTemplate="{StaticResource ProfileCardTemplate}"
-                                      Visibility="{Binding HasLiveDriverForProfiles, Converter={StaticResource InvBoolToVis}}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Columns="2" VerticalAlignment="Top" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
+                <!-- Right Content Pane -->
+                <Grid Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
 
-                        <!-- Mode B: Live driver read -> Compatible section on top, Other Drivers dimmed below -->
-                        <StackPanel Visibility="{Binding HasLiveDriverForProfiles, Converter={StaticResource BoolToVis}}">
-                            <StackPanel Visibility="{Binding HasCompatibleProfiles, Converter={StaticResource BoolToVis}}"
-                                        Margin="0,0,0,8">
-                                <TextBlock Text="{DynamicResource Str_ProfilesCompatibleSection}"
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Brush_SuccessTitle}"
-                                           Margin="2,0,0,8" />
-                                <ItemsControl ItemsSource="{Binding CompatibleProfiles}"
-                                              ItemTemplate="{StaticResource ProfileCardTemplate}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <UniformGrid Columns="2" VerticalAlignment="Top" />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                </ItemsControl>
-                            </StackPanel>
+                    <!-- Search + Brand + Kelvin Filter Bar -->
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" MaxWidth="420" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                            <StackPanel Visibility="{Binding HasOtherProfiles, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="{DynamicResource Str_ProfilesOtherSection}"
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
+                            <Button Grid.Column="0"
+                                    Content="▶"
+                                    FontSize="10"
+                                    Padding="8,5"
+                                    MinWidth="0"
+                                    Margin="0,0,8,0"
+                                    ToolTip="{DynamicResource Str_ProfileToggleSidebarTooltip}"
+                                    Visibility="{Binding ShowProfileSidebarReopenButton, Converter={StaticResource BoolToVis}}"
+                                    Command="{Binding ToggleProfileCategorySidebarCommand}" />
+
+                            <Grid Grid.Column="1">
+                                <TextBox x:Name="ProfilesSearchBox"
+                                         Text="{Binding ProfileSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         Padding="10,6"
+                                         FontSize="13" />
+                                <TextBlock Text="{DynamicResource Str_ProfilesSearchPlaceholder}"
                                            Foreground="{DynamicResource Brush_TextMuted}"
-                                           Margin="2,4,0,8" />
-                                <ItemsControl ItemsSource="{Binding OtherProfiles}"
-                                              ItemTemplate="{StaticResource ProfileCardTemplate}">
+                                           FontSize="12"
+                                           Padding="11,7"
+                                           IsHitTestVisible="False">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Text, ElementName=ProfilesSearchBox}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+
+                            <WrapPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ToggleButton Content="{DynamicResource Str_CatalogTransportAll}"
+                                              Style="{DynamicResource FilterPillButtonStyle}"
+                                              IsChecked="{Binding IsProfileBrandFilterAll, Mode=OneWay}"
+                                              Command="{Binding SelectProfileBrandFilterCommand}"
+                                              CommandParameter="All" />
+                                <ToggleButton Content="Sosen"
+                                              Style="{DynamicResource FilterPillButtonStyle}"
+                                              IsChecked="{Binding IsProfileBrandFilterSosen, Mode=OneWay}"
+                                              Command="{Binding SelectProfileBrandFilterCommand}"
+                                              CommandParameter="sosen" />
+                                <ToggleButton Content="T4TP"
+                                              Style="{DynamicResource FilterPillButtonStyle}"
+                                              IsChecked="{Binding IsProfileBrandFilterT4tp, Mode=OneWay}"
+                                              Command="{Binding SelectProfileBrandFilterCommand}"
+                                              CommandParameter="t4tp" />
+                                <ToggleButton Content="Multi-Prog"
+                                              Style="{DynamicResource FilterPillButtonStyle}"
+                                              IsChecked="{Binding IsProfileBrandFilterMultiProg, Mode=OneWay}"
+                                              Command="{Binding SelectProfileBrandFilterCommand}"
+                                              CommandParameter="multiprog" />
+                                <ToggleButton Content="Tridonic"
+                                              Style="{DynamicResource FilterPillButtonStyle}"
+                                              IsChecked="{Binding IsProfileBrandFilterTridonic, Mode=OneWay}"
+                                              Command="{Binding SelectProfileBrandFilterCommand}"
+                                              CommandParameter="tridonic" />
+                            </WrapPanel>
+                        </Grid>
+
+                        <!-- Dynamic Kelvin Quick Filter Row (visible only when >= 2 distinct Kelvins exist in current category) -->
+                        <DockPanel Visibility="{Binding ShowProfileKelvinFilter, Converter={StaticResource BoolToVis}}">
+                            <TextBlock DockPanel.Dock="Left"
+                                       Text="Kelvin:"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush_TextMuted}"
+                                       VerticalAlignment="Center"
+                                       Margin="2,0,8,0" />
+                            <ItemsControl ItemsSource="{Binding ProfileKelvinFilterOptions}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <ToggleButton Content="{Binding DisplayName}"
+                                                      Style="{DynamicResource FilterPillButtonStyle}"
+                                                      IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                                      Command="{Binding DataContext.SelectProfileKelvinFilterCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                      CommandParameter="{Binding}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </DockPanel>
+                    </StackPanel>
+
+                    <!-- Connected / Read Driver Context Banner -->
+                    <Border Grid.Row="1"
+                            Visibility="{Binding HasLiveDriverForProfiles, Converter={StaticResource BoolToVis}}"
+                            Background="{DynamicResource Brush_ConnectedSoft}"
+                            BorderBrush="{DynamicResource Brush_ConnectedBorder}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,6"
+                            Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <views:MonoIcon Data="{DynamicResource Icon_CheckCircle}"
+                                            IconSize="14"
+                                            Foreground="{DynamicResource Brush_Connected}" />
+                            <TextBlock Text="{Binding ProfilesLiveDriverBannerText}"
+                                       FontSize="12"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource Brush_SuccessTitle}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Body -->
+                    <Grid Grid.Row="2">
+                        <!-- Empty Library State -->
+                        <StackPanel HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding HasAnyProfiles, Converter={StaticResource InvBoolToVis}}">
+                            <TextBlock Text="{DynamicResource Str_ProfilesEmptyTitle}"
+                                       FontSize="17"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush_TextPrimary}"
+                                       HorizontalAlignment="Center" />
+                            <TextBlock Text="{DynamicResource Str_ProfilesEmptyHint}"
+                                       MaxWidth="520"
+                                       FontSize="12.5"
+                                       Foreground="{DynamicResource Brush_TextSecondary}"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       Margin="0,8,0,0" />
+                        </StackPanel>
+
+                        <!-- No Filter Match State -->
+                        <TextBlock Text="{DynamicResource Str_ProfilesNoFilterMatches}"
+                                   Visibility="{Binding ShowProfilesNoMatchMessage, Converter={StaticResource BoolToVis}}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush_TextMuted}"
+                                   FontSize="13" />
+
+                        <!-- Scrollable 2-Column Card Grid(s) -->
+                        <ScrollViewer Visibility="{Binding HasFilteredProfiles, Converter={StaticResource BoolToVis}}"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Margin="0,0,-10,0">
+                                <!-- Mode A: No live read driver -> flat 2-column grid -->
+                                <ItemsControl ItemsSource="{Binding FilteredProfiles}"
+                                              ItemTemplate="{StaticResource ProfileCardTemplate}"
+                                              Visibility="{Binding HasLiveDriverForProfiles, Converter={StaticResource InvBoolToVis}}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <UniformGrid Columns="2" VerticalAlignment="Top" />
                                         </ItemsPanelTemplate>
                                     </ItemsControl.ItemsPanel>
                                 </ItemsControl>
+
+                                <!-- Mode B: Live driver read -> Compatible section on top, Other Drivers dimmed below -->
+                                <StackPanel Visibility="{Binding HasLiveDriverForProfiles, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel Visibility="{Binding HasCompatibleProfiles, Converter={StaticResource BoolToVis}}"
+                                                Margin="0,0,0,8">
+                                        <TextBlock Text="{DynamicResource Str_ProfilesCompatibleSection}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Brush_SuccessTitle}"
+                                                   Margin="2,0,0,8" />
+                                        <ItemsControl ItemsSource="{Binding CompatibleProfiles}"
+                                                      ItemTemplate="{StaticResource ProfileCardTemplate}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Columns="2" VerticalAlignment="Top" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                        </ItemsControl>
+                                    </StackPanel>
+
+                                    <StackPanel Visibility="{Binding HasOtherProfiles, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{DynamicResource Str_ProfilesOtherSection}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Brush_TextMuted}"
+                                                   Margin="2,4,0,8" />
+                                        <ItemsControl ItemsSource="{Binding OtherProfiles}"
+                                                      ItemTemplate="{StaticResource ProfileCardTemplate}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Columns="2" VerticalAlignment="Top" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
                             </StackPanel>
-                        </StackPanel>
-                    </StackPanel>
-                </ScrollViewer>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
             </Grid>
         </Grid>
     </Border>

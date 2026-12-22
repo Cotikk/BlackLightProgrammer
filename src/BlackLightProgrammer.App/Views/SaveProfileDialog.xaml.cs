@@ -20,9 +20,33 @@ public partial class SaveProfileDialog : Window
         _viewModel.MarkProfileNameManuallyEdited();
     }
 
+    private void OnFamilySelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_viewModel.IsCustomFamilySelected)
+        {
+            Dispatcher.BeginInvoke(() => CustomFamilyTextBox.Focus());
+        }
+    }
+
+    private void OnVariantPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button { Tag: string variant })
+        {
+            _viewModel.SetVariantPreset(variant);
+        }
+    }
+
+    private void OnKelvinPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button { Tag: string raw } && int.TryParse(raw, out var kelvin))
+        {
+            _viewModel.SetColorTemperaturePreset(kelvin);
+        }
+    }
+
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        if (_viewModel.TryBuildMetadata(out _, out _, out _, out _, out _, out _))
+        if (_viewModel.TryBuildMetadata(out _, out _, out _, out _, out _, out _, out _, out _))
         {
             DialogResult = true;
             Close();

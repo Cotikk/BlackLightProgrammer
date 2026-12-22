@@ -95,19 +95,38 @@
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center"
                                 WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Button Content="─"
-                                ToolTip="{DynamicResource Str_WinMinimize}"
+                        <Button ToolTip="{DynamicResource Str_WinMinimize}"
                                 Style="{DynamicResource WindowChromeButtonStyle}"
-                                Click="OnMinimizeClick" />
+                                Click="OnMinimizeClick">
+                            <Path Data="{DynamicResource Icon_WinMinimize}"
+                                  Width="12" Height="12"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.35"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  SnapsToDevicePixels="True" />
+                        </Button>
                         <Button x:Name="MaximizeRestoreButton"
-                                Content="□"
                                 ToolTip="{DynamicResource Str_WinMaximize}"
                                 Style="{DynamicResource WindowChromeButtonStyle}"
-                                Click="OnMaximizeRestoreClick" />
-                        <Button Content="✕"
-                                ToolTip="{DynamicResource Str_WinClose}"
+                                Click="OnMaximizeRestoreClick">
+                            <Path x:Name="MaximizeRestoreIcon"
+                                  Data="{DynamicResource Icon_WinMaximize}"
+                                  Width="12" Height="12"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.35"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  SnapsToDevicePixels="True" />
+                        </Button>
+                        <Button ToolTip="{DynamicResource Str_WinClose}"
                                 Style="{DynamicResource WindowChromeCloseButtonStyle}"
-                                Click="OnCloseClick" />
+                                Click="OnCloseClick">
+                            <Path Data="{DynamicResource Icon_WinClose}"
+                                  Width="12" Height="12"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.35"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  SnapsToDevicePixels="True" />
+                        </Button>
                     </StackPanel>
                 </DockPanel>
             </Border>

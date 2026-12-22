@@ -112,17 +112,13 @@ public partial class MainWindow : Window
             return Dispatcher.InvokeAsync(Close).Task;
         };
 
-        _viewModel.ConfirmDiscardUnsavedChangesHandler = promptMessage =>
-        {
-            var result = MessageBox.Show(
-                this,
-                promptMessage,
-                AppStrings.Get("Str_UnsavedChangesTitle"),
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning,
-                MessageBoxResult.No);
-            return result == MessageBoxResult.Yes;
-        };
+        _viewModel.ConfirmDiscardUnsavedChangesHandler = promptMessage => ConfirmDialog.Show(
+            this,
+            AppStrings.Get("Str_UnsavedChangesTitle"),
+            promptMessage,
+            AppStrings.Get("Str_UnsavedChangesConfirmBtn"),
+            AppStrings.Get("Str_DialogBtnCancel"),
+            ConfirmDialogTone.Warning);
 
         _viewModel.ShowSaveProfileDialogHandler = dialogVm =>
         {
@@ -168,17 +164,13 @@ public partial class MainWindow : Window
             return dialog.ShowDialog(this) == true ? dialog.FileName : null;
         };
 
-        _viewModel.ConfirmDeleteProfileHandler = promptMessage =>
-        {
-            var result = MessageBox.Show(
-                this,
-                promptMessage,
-                AppStrings.Get("Str_ProfileConfirmDeleteTitle"),
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question,
-                MessageBoxResult.No);
-            return result == MessageBoxResult.Yes;
-        };
+        _viewModel.ConfirmDeleteProfileHandler = promptMessage => ConfirmDialog.Show(
+            this,
+            AppStrings.Get("Str_ProfileConfirmDeleteTitle"),
+            promptMessage,
+            AppStrings.Get("Str_ProfileConfirmDeleteBtn"),
+            AppStrings.Get("Str_DialogBtnCancel"),
+            ConfirmDialogTone.Danger);
     }
 
     internal static void SetClipboardTextReliably(string text, IntPtr ownerHwnd = default)
@@ -354,12 +346,12 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Maximized)
         {
             RootWindowBorder.Margin = new Thickness(7);
-            MaximizeRestoreButton.Content = "❐";
+            MaximizeRestoreIcon?.SetResourceReference(System.Windows.Shapes.Path.DataProperty, "Icon_WinRestore");
         }
         else
         {
             RootWindowBorder.Margin = new Thickness(0);
-            MaximizeRestoreButton.Content = "□";
+            MaximizeRestoreIcon?.SetResourceReference(System.Windows.Shapes.Path.DataProperty, "Icon_WinMaximize");
         }
     }
 

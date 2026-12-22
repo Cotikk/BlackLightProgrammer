@@ -79,6 +79,59 @@ public sealed class LuminaireProfileTests : IDisposable
     }
 
     [Fact]
+    public void LuminaireProfileStore_PersistsColorTemperatureK_AndKeepsLegacyJsonCompatible()
+    {
+        var store = new LuminaireProfileStore(Path.Combine(_tempRoot, "profiles-cct"));
+        var profile4000 = BuildSampleT4tpProfile("baham-150w-4000k", "BAHAM 150W • 4000K • 192L") with
+        {
+            ColorTemperatureK = 4000
+        };
+        store.Save(profile4000);
+
+        var profileLegacy = BuildSampleT4tpProfile("baham-150w-legacy", "BAHAM 150W • 192L");
+        store.Save(profileLegacy);
+        // Simulate legacy JSON written before ColorTemperatureK existed by removing the property
+        var legacyPath = store.GetProfilePath(profileLegacy.ProfileId);
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(legacyPath))!.AsObject();
+        node.Remove("colorTemperatureK");
+        File.WriteAllText(legacyPath, node.ToJsonString());
+
+        var loaded = store.LoadAll();
+        Assert.Equal(2, loaded.Count);
+        Assert.Equal(4000, loaded.Single(p => p.ProfileId == "baham-150w-4000k").ColorTemperatureK);
+        Assert.Null(loaded.Single(p => p.ProfileId == "baham-150w-legacy").ColorTemperatureK);
+    }
+
+    [Fact]
+    public void LuminaireProfile_ResolvesFamilyAndVariant_SortsCorrectly_AndPersistsVariant()
+    {
+        // Explicit family + variant
+        var explicitXl = BuildSampleT4tpProfile("p-xl", "BAHAM-XL 200W") with { LuminaireFamily = "BAHAM", LuminaireVariant = "XL" };
+        Assert.Equal(("BAHAM", "XL"), explicitXl.ResolveFamilyAndVariant());
+
+        // Legacy profile where technician typed "BAHAM-XL" into LuminaireFamily
+        var legacyXl = BuildSampleT4tpProfile("p-legacy-xl", "BAHAM-XL 200W") with { LuminaireFamily = "BAHAM-XL", LuminaireVariant = null };
+        Assert.Equal(("BAHAM", "XL"), legacyXl.ResolveFamilyAndVariant());
+
+        // Base/standard family without variant
+        var baseStd = BuildSampleT4tpProfile("p-std", "BAHAM 150W") with { LuminaireFamily = "BAHAM", LuminaireVariant = null };
+        Assert.Equal(("BAHAM", (string?)null), baseStd.ResolveFamilyAndVariant());
+
+        // Sort order: XS < S < M < Standard ("") < L < XL < XXL < Custom
+        string[] unsorted = ["XL", "Custom", "S", "", "XXL", "M", "L", "XS"];
+        var sorted = unsorted.OrderBy(LuminaireProfile.GetVariantSortOrder).ToArray();
+        Assert.Equal(["XS", "S", "M", "", "L", "XL", "XXL", "Custom"], sorted);
+
+        // JSON store round-trip preserves LuminaireVariant
+        var store = new LuminaireProfileStore(Path.Combine(_tempRoot, "profiles-variants"));
+        store.Save(explicitXl);
+        var loaded = store.LoadAll();
+        Assert.Single(loaded);
+        Assert.Equal("BAHAM", loaded[0].LuminaireFamily);
+        Assert.Equal("XL", loaded[0].LuminaireVariant);
+    }
+
+    [Fact]
     public void ParameterDefaultDiffBuilder_ComputesActiveDiffsAndMatchesLiveSnapshot()
     {
         var schema = BuildSampleT4tpSchema("AM52320", "IT 0-10 150/100-277/1A05 P67 E", maxCurrentMa: 1050);

@@ -385,6 +385,307 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
     }
 
     [Fact]
+    public void ConfirmDialog_RendersWarningAndDangerTones_InLightAndDarkThemes()
+    {
+        RunOnStaThread(() =>
+        {
+            EnsureWpfAppInitialized();
+            var originalTheme = ThemeService.CurrentThemeMode;
+            var originalLang = LocalizationService.CurrentLanguageCode;
+
+            try
+            {
+                string GetString(string key) => Application.Current.TryFindResource(key) as string ?? string.Empty;
+
+                foreach (var lang in new[] { LocalizationService.TurkishCode, LocalizationService.EnglishCode })
+                {
+                    LocalizationService.ApplyLanguage(lang);
+                    Assert.False(string.IsNullOrWhiteSpace(GetString("Str_DialogBtnCancel")));
+                    Assert.False(string.IsNullOrWhiteSpace(GetString("Str_UnsavedChangesConfirmBtn")));
+                    Assert.False(string.IsNullOrWhiteSpace(GetString("Str_ProfileConfirmDeleteBtn")));
+                }
+
+                LocalizationService.ApplyLanguage(LocalizationService.TurkishCode);
+
+                foreach (var theme in new[] { ThemeService.LightMode, ThemeService.DarkMode })
+                {
+                    ThemeService.ApplyTheme(theme);
+
+                    var warningDialog = new ConfirmDialog(
+                        GetString("Str_UnsavedChangesTitle"),
+                        string.Format(GetString("Str_UnsavedChangesPromptFormat"), 3),
+                        GetString("Str_UnsavedChangesConfirmBtn"),
+                        GetString("Str_DialogBtnCancel"),
+                        ConfirmDialogTone.Warning);
+                    var warningContent = Assert.IsAssignableFrom<UIElement>(warningDialog.Content);
+                    warningContent.Measure(new Size(440, 300));
+                    warningContent.Arrange(new Rect(0, 0, 440, warningContent.DesiredSize.Height));
+                    warningContent.UpdateLayout();
+                    Assert.True(warningContent.DesiredSize.Height > 0);
+                    warningDialog.Close();
+
+                    var dangerDialog = new ConfirmDialog(
+                        GetString("Str_ProfileConfirmDeleteTitle"),
+                        string.Format(GetString("Str_ProfileConfirmDeletePromptFormat"), "BAHAM 150W"),
+                        GetString("Str_ProfileConfirmDeleteBtn"),
+                        GetString("Str_DialogBtnCancel"),
+                        ConfirmDialogTone.Danger);
+                    var dangerContent = Assert.IsAssignableFrom<UIElement>(dangerDialog.Content);
+                    dangerContent.Measure(new Size(440, 300));
+                    dangerContent.Arrange(new Rect(0, 0, 440, dangerContent.DesiredSize.Height));
+                    dangerContent.UpdateLayout();
+                    Assert.True(dangerContent.DesiredSize.Height > 0);
+                    dangerDialog.Close();
+                }
+            }
+            finally
+            {
+                ThemeService.ApplyTheme(originalTheme);
+                LocalizationService.ApplyLanguage(originalLang);
+            }
+        });
+    }
+
+    [Fact]
+    public void SaveProfileDialogViewModel_ParsesValidatesAndNamesColorTemperatureK()
+    {
+        RunOnStaThread(() =>
+        {
+            EnsureWpfAppInitialized();
+
+            // Static parsing rules
+            Assert.True(SaveProfileDialogViewModel.TryParseOptionalColorTemperatureK("", out var emptyK));
+            Assert.Null(emptyK);
+            Assert.True(SaveProfileDialogViewModel.TryParseOptionalColorTemperatureK("4000", out var k4000));
+            Assert.Equal(4000, k4000);
+            Assert.True(SaveProfileDialogViewModel.TryParseOptionalColorTemperatureK("6500K", out var k6500));
+            Assert.Equal(6500, k6500);
+            Assert.False(SaveProfileDialogViewModel.TryParseOptionalColorTemperatureK("abc", out _));
+            Assert.False(SaveProfileDialogViewModel.TryParseOptionalColorTemperatureK("200", out _));
+
+            var schema = new DriverSchema(
+                BrandId: "t4tp",
+                ModelId: "AM52320",
+                ModelName: "IT 0-10 150/100-277/1A05 P67 E",
+                SupportedTransports: [TransportKind.SerialCom],
+                Parameters: []);
+
+            var dialogVm = new SaveProfileDialogViewModel(schema, "700 mA", defaultChangesCount: 1)
+            {
+                LuminaireFamily = "BAHAM",
+                TargetPowerText = "150",
+                LedBoardSpec = "192L"
+            };
+            Assert.Equal("BAHAM 150W • 192L", dialogVm.ProfileName);
+
+            dialogVm.SetColorTemperaturePreset(4000);
+            Assert.Equal("BAHAM 150W • 4000K • 192L", dialogVm.ProfileName);
+            dialogVm.SetVariantPreset("XL");
+            Assert.Equal("BAHAM-XL 150W • 4000K • 192L", dialogVm.ProfileName);
+            Assert.True(dialogVm.TryBuildMetadata(out _, out var outFamily, out var outVariant, out _, out _, out _, out var parsedK, out _));
+            Assert.Equal("BAHAM", outFamily);
+            Assert.Equal("XL", outVariant);
+            Assert.Equal(4000, parsedK);
+
+            dialogVm.SetVariantPreset(null);
+            Assert.Equal("BAHAM 150W • 4000K • 192L", dialogVm.ProfileName);
+
+            dialogVm.ColorTemperatureText = "150";
+            Assert.False(dialogVm.TryBuildMetadata(out _, out _, out _, out _, out _, out _, out _, out _));
+            Assert.True(dialogVm.HasValidationError);
+
+            // ProfileCardViewModel badge and search support
+            var seedProfile = new LuminaireProfile(
+                SchemaVersion: LuminaireProfile.CurrentSchemaVersion,
+                ProfileId: "baham-150w-4000k",
+                ProfileName: "BAHAM 150W • 4000K • 192L",
+                LuminaireFamily: "BAHAM",
+                TargetPowerW: 150,
+                MeasuredPowerW: 146,
+                LedBoardSpec: "192L",
+                Notes: null,
+                DriverBinding: new LuminaireDriverBinding("t4tp", "AM52320", "IT 0-10 150"),
+                Parameters: new Dictionary<string, ParameterValue>(),
+                SelectedProgrammingFeatures: null,
+                DefaultChangesSummary: [],
+                CreatedAtUtc: DateTimeOffset.UtcNow,
+                UpdatedAtUtc: DateTimeOffset.UtcNow)
+            {
+                ColorTemperatureK = 4000
+            };
+            var card = new ProfileCardViewModel(seedProfile);
+            Assert.True(card.HasColorTemperature);
+            Assert.Equal("4000K", card.ColorTemperatureText);
+            Assert.True(card.MatchesSearch("4000"));
+            Assert.True(card.MatchesSearch("4000k"));
+            Assert.False(card.MatchesSearch("6500K"));
+
+            // Re-opening an auto-named saved profile keeps auto-naming active
+            var reopenedAuto = new SaveProfileDialogViewModel(schema, "700 mA", defaultChangesCount: 1, seedProfile);
+            reopenedAuto.SetColorTemperaturePreset(6500);
+            Assert.Equal("BAHAM 150W • 6500K • 192L", reopenedAuto.ProfileName);
+
+            // Re-opening a custom manually-named profile preserves the custom name
+            var customSeed = seedProfile with { ProfileName = "Müşteri Özel" };
+            var reopenedCustom = new SaveProfileDialogViewModel(schema, "700 mA", defaultChangesCount: 1, customSeed);
+            reopenedCustom.SetColorTemperaturePreset(6500);
+            Assert.Equal("Müşteri Özel", reopenedCustom.ProfileName);
+
+            // Family selector with "+ Other (New Category)..." option and case-insensitive dedup
+            var familyDlg = new SaveProfileDialogViewModel(schema, "700 mA", defaultChangesCount: 1, seedProfile: null, existingFamilies: ["BAHAM"]);
+            Assert.Equal(3, familyDlg.FamilyOptions.Count);
+            Assert.Equal(ProfileFamilyOptionKind.None, familyDlg.FamilyOptions[0].Kind);
+            Assert.Equal("BAHAM", familyDlg.FamilyOptions[1].Value);
+            Assert.Equal(ProfileFamilyOptionKind.Custom, familyDlg.FamilyOptions[2].Kind);
+
+            // Selecting "+ Other..." leaves LuminaireFamily empty (never "Diğer") and updates auto-name as user types
+            familyDlg.SelectedFamilyOption = familyDlg.FamilyOptions[2];
+            Assert.True(familyDlg.IsCustomFamilySelected);
+            Assert.Equal(string.Empty, familyDlg.LuminaireFamily);
+
+            familyDlg.CustomLuminaireFamily = "VEGA";
+            Assert.Equal("VEGA", familyDlg.LuminaireFamily);
+            Assert.Equal("VEGA", familyDlg.ProfileName);
+
+            // Case-insensitive dedup merges "baham" -> "BAHAM"
+            familyDlg.CustomLuminaireFamily = "baham";
+            Assert.True(familyDlg.TryBuildMetadata(out _, out var dedupFamily, out _, out _, out _, out _, out _, out _));
+            Assert.Equal("BAHAM", dedupFamily);
+
+            // Selecting an existing family closes custom input
+            familyDlg.SelectedFamilyOption = familyDlg.FamilyOptions[1];
+            Assert.False(familyDlg.IsCustomFamilySelected);
+            Assert.Equal("BAHAM", familyDlg.LuminaireFamily);
+        });
+    }
+
+    [Fact]
+    public void MainViewModel_ProfilesCategoryTree_GroupsVariantsAndFiltersByKelvin()
+    {
+        RunOnStaThread(() =>
+        {
+            EnsureWpfAppInitialized();
+            var originalLang = LocalizationService.CurrentLanguageCode;
+            var tempRoot = Path.Combine(Path.GetTempPath(), $"blp-cat-tree-test-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempRoot);
+
+            var settingsService = new AppSettingsService(tempRoot);
+            var portBindingStore = new PortBindingStore(settingsService.PortBindingsFilePath);
+            var leaseManager = new TransportLeaseManager();
+            var portDiscoveryService = new WindowsPortDiscoveryService(portBindingStore);
+            var adapterRegistry = new AdapterRegistry(leaseManager);
+            var writeSafetyCoordinator = new WriteSafetyCoordinator();
+            var profileStore = new LuminaireProfileStore(settingsService.ProfilesDirectory);
+
+            LocalizationService.ApplyLanguage(LocalizationService.TurkishCode);
+
+            LuminaireProfile Make(string id, string family, string? variant, int? kelvin, string modelId = "AM52320") => new(
+                SchemaVersion: 1,
+                ProfileId: id,
+                ProfileName: id,
+                LuminaireFamily: family,
+                TargetPowerW: 150,
+                MeasuredPowerW: 146,
+                LedBoardSpec: "192L",
+                Notes: null,
+                DriverBinding: new LuminaireDriverBinding("t4tp", modelId, modelId),
+                Parameters: new Dictionary<string, ParameterValue>(),
+                SelectedProgrammingFeatures: null,
+                DefaultChangesSummary: [],
+                CreatedAtUtc: DateTimeOffset.UtcNow,
+                UpdatedAtUtc: DateTimeOffset.UtcNow)
+            {
+                LuminaireVariant = variant,
+                ColorTemperatureK = kelvin
+            };
+
+            profileStore.Save(Make("baham-xl-4000", "BAHAM-XL", null, 4000)); // Legacy hyphenated family
+            profileStore.Save(Make("baham-m-4500", "BAHAM", "M", 4500));
+            profileStore.Save(Make("baham-std-6500", "BAHAM", null, 6500));
+            profileStore.Save(Make("baham-s-4000", "BAHAM", "S", 4000, modelId: "AM52329"));
+            profileStore.Save(Make("vega-4000", "VEGA", null, 4000));
+
+            var vm = new MainViewModel(
+                settingsService,
+                portBindingStore,
+                leaseManager,
+                portDiscoveryService,
+                adapterRegistry,
+                writeSafetyCoordinator,
+                profileStore: profileStore);
+
+            try
+            {
+                vm.ReloadProfilesFromStore();
+
+                // Tree: All(5), BAHAM(4 -> S, M, Standart, XL), VEGA(1 -> no children)
+                Assert.Equal(3, vm.ProfileCategoryTree.Count);
+                Assert.Equal(5, vm.ProfileCategoryTree[0].TotalCount);
+
+                var bahamNode = vm.ProfileCategoryTree.Single(n => n.DisplayName == "BAHAM");
+                Assert.Equal(4, bahamNode.TotalCount);
+                Assert.Equal(["BAHAM-S", "BAHAM-M", "BAHAM (Standart)", "BAHAM-XL"], bahamNode.Children.Select(c => c.DisplayName).ToArray());
+
+                var vegaNode = vm.ProfileCategoryTree.Single(n => n.DisplayName == "VEGA");
+                Assert.False(vegaNode.HasChildren);
+
+                // Select VEGA (only 1 Kelvin: 4000K) -> Kelvin filter row MUST be hidden
+                vm.SelectProfileCategoryCommand.Execute(vegaNode);
+                Assert.False(vm.ShowProfileKelvinFilter);
+                Assert.Empty(vm.ProfileKelvinFilterOptions);
+
+                // Select whole BAHAM family (3 distinct Kelvins: 4000K, 4500K, 6500K) -> dynamic filter shows exact values
+                vm.SelectProfileCategoryCommand.Execute(bahamNode);
+                Assert.Equal(4, vm.FilteredProfiles.Count);
+                Assert.True(vm.ShowProfileKelvinFilter);
+                Assert.Equal(["Tümü", "4000K", "4500K", "6500K"], vm.ProfileKelvinFilterOptions.Select(o => o.DisplayName).ToArray());
+
+                // Filter by 4500K option object -> only baham-m-4500
+                vm.SelectProfileKelvinFilterCommand.Execute(vm.ProfileKelvinFilterOptions.Single(o => o.KelvinValue == 4500));
+                Assert.Single(vm.FilteredProfiles);
+                Assert.Equal("baham-m-4500", vm.FilteredProfiles[0].ProfileId);
+
+                // Switching to VEGA while 4500K is active automatically resets Kelvin filter to null and shows vega-4000
+                vm.SelectProfileCategoryCommand.Execute(vm.ProfileCategoryTree.Single(n => n.DisplayName == "VEGA"));
+                Assert.Null(vm.ProfileKelvinFilter);
+                Assert.False(vm.ShowProfileKelvinFilter);
+                Assert.Single(vm.FilteredProfiles);
+                Assert.Equal("vega-4000", vm.FilteredProfiles[0].ProfileId);
+
+                // Back to BAHAM + filter by 4000K -> S + XL (2 cards)
+                vm.SelectProfileCategoryCommand.Execute(vm.ProfileCategoryTree.Single(n => n.DisplayName == "BAHAM"));
+                vm.SelectProfileKelvinFilterCommand.Execute("4000");
+                Assert.Equal(2, vm.FilteredProfiles.Count);
+
+                // Select BAHAM-XL variant (only 1 Kelvin inside XL) -> Kelvin filter hides, 1 card shown
+                vm.SelectProfileCategoryCommand.Execute(
+                    vm.ProfileCategoryTree.Single(n => n.DisplayName == "BAHAM").Children.Single(c => c.DisplayName == "BAHAM-XL"));
+                Assert.False(vm.ShowProfileKelvinFilter);
+                Assert.Single(vm.FilteredProfiles);
+                Assert.Equal("baham-xl-4000", vm.FilteredProfiles[0].ProfileId);
+
+                // Reset filters and verify live driver compatible count badge on tree
+                vm.SelectProfileKelvinFilterCommand.Execute("All");
+                vm.SelectProfileCategoryCommand.Execute(vm.ProfileCategoryTree[0]);
+                vm.ParameterEditor.LoadSchema(new DriverSchema("t4tp", "AM52320", "IT 150", [TransportKind.SerialCom], []));
+                vm.ParameterEditor.ApplySnapshot(
+                    new DriverSnapshot("t4tp", "AM52320", "AM52320", new Dictionary<string, ParameterValue>(), IsFromLiveRead: true),
+                    setAsLiveBaseline: true,
+                    "Live");
+                Assert.Equal(3, vm.ProfileCategoryTree.Single(n => n.DisplayName == "BAHAM").CompatibleCount);
+                Assert.Equal(1, vm.ProfileCategoryTree.Single(n => n.DisplayName == "VEGA").CompatibleCount);
+                Assert.Equal(0, vm.ProfileCategoryTree.Single(n => n.DisplayName == "BAHAM").Children.Single(c => c.DisplayName == "BAHAM-S").CompatibleCount);
+            }
+            finally
+            {
+                vm.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                LocalizationService.ApplyLanguage(originalLang);
+                try { Directory.Delete(tempRoot, recursive: true); } catch { }
+            }
+        });
+    }
+
+    [Fact]
     public void ThemeService_SwitchesLiveBetweenLightDarkAndSystemAndPersists()
     {
         RunOnStaThread(() =>

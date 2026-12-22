@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Media;
 using System.Windows;
@@ -220,6 +221,24 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private string _profileBrandFilterKey = "All";
 
     [ObservableProperty]
+    private int? _profileKelvinFilter;
+
+    [ObservableProperty]
+    private bool _isProfileCategorySidebarOpen = true;
+
+    [ObservableProperty]
+    private ProfileCategoryNodeKind _selectedProfileCategoryKind = ProfileCategoryNodeKind.All;
+
+    [ObservableProperty]
+    private string? _selectedProfileFamily;
+
+    [ObservableProperty]
+    private string? _selectedProfileVariant;
+
+    private readonly HashSet<string> _collapsedProfileFamilies = new(StringComparer.OrdinalIgnoreCase);
+    private bool _suppressKelvinFilterChange;
+
+    [ObservableProperty]
     private LuminaireProfile? _activeProfile;
 
     [ObservableProperty]
@@ -336,6 +355,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public ObservableCollection<ProfileCardViewModel> OtherProfiles { get; } = new();
 
+    public ObservableCollection<ProfileCategoryNodeViewModel> ProfileCategoryTree { get; } = new();
+
+    public ObservableCollection<ProfileKelvinFilterOption> ProfileKelvinFilterOptions { get; } = new();
+
     public ObservableCollection<TransportFilterOption> TransportFilters { get; }
 
     public bool HasFilteredModels => FilteredModels.Count > 0;
@@ -352,6 +375,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public bool IsProfileBrandFilterT4tp => string.Equals(ProfileBrandFilterKey, "t4tp", StringComparison.OrdinalIgnoreCase);
     public bool IsProfileBrandFilterMultiProg => string.Equals(ProfileBrandFilterKey, "multiprog", StringComparison.OrdinalIgnoreCase);
     public bool IsProfileBrandFilterTridonic => string.Equals(ProfileBrandFilterKey, "tridonic", StringComparison.OrdinalIgnoreCase);
+
+    public bool ShowProfileKelvinFilter => ProfileKelvinFilterOptions.Count > 0;
+    public bool ShowProfileCategorySidebar => HasAnyProfiles && IsProfileCategorySidebarOpen;
+    public bool ShowProfileSidebarReopenButton => HasAnyProfiles && !IsProfileCategorySidebarOpen;
 
     public bool HasAnyProfiles => AllProfiles.Count > 0;
     public bool HasFilteredProfiles => FilteredProfiles.Count > 0;
@@ -556,6 +583,20 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(IsProfileBrandFilterMultiProg));
         OnPropertyChanged(nameof(IsProfileBrandFilterTridonic));
         ApplyProfileFilterAndSorting();
+    }
+
+    partial void OnProfileKelvinFilterChanged(int? value)
+    {
+        if (!_suppressKelvinFilterChange)
+        {
+            ApplyProfileFilterAndSorting();
+        }
+    }
+
+    partial void OnIsProfileCategorySidebarOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowProfileCategorySidebar));
+        OnPropertyChanged(nameof(ShowProfileSidebarReopenButton));
     }
 
     partial void OnActiveProfileChanged(LuminaireProfile? value)
@@ -2673,6 +2714,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             card.RefreshLocalization();
         }
 
+        ApplyProfileFilterAndSorting();
         OnPropertyChanged(nameof(ProfilesCountText));
         OnPropertyChanged(nameof(ProfilesLiveDriverBannerText));
     }
@@ -3555,6 +3597,70 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    [RelayCommand]
+    private void SelectProfileKelvinFilter(object? param)
+    {
+        switch (param)
+        {
+            case ProfileKelvinFilterOption opt:
+                ProfileKelvinFilter = opt.KelvinValue;
+                break;
+
+            case int k:
+                ProfileKelvinFilter = k;
+                break;
+
+            case string kelvinText when string.IsNullOrWhiteSpace(kelvinText) || string.Equals(kelvinText, "All", StringComparison.OrdinalIgnoreCase):
+                ProfileKelvinFilter = null;
+                break;
+
+            case string kelvinText when int.TryParse(kelvinText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed):
+                ProfileKelvinFilter = parsed;
+                break;
+
+            case null:
+                ProfileKelvinFilter = null;
+                break;
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleProfileCategorySidebar() =>
+        IsProfileCategorySidebarOpen = !IsProfileCategorySidebarOpen;
+
+    [RelayCommand]
+    private void SelectProfileCategory(ProfileCategoryNodeViewModel? node)
+    {
+        if (node is null)
+        {
+            return;
+        }
+
+        SelectedProfileCategoryKind = node.NodeKind;
+        SelectedProfileFamily = node.FamilyKey;
+        SelectedProfileVariant = node.VariantKey;
+        ApplyProfileFilterAndSorting();
+    }
+
+    [RelayCommand]
+    private void ToggleProfileCategoryExpand(ProfileCategoryNodeViewModel? node)
+    {
+        if (node is null || node.NodeKind != ProfileCategoryNodeKind.Family || string.IsNullOrWhiteSpace(node.FamilyKey))
+        {
+            return;
+        }
+
+        node.IsExpanded = !node.IsExpanded;
+        if (node.IsExpanded)
+        {
+            _collapsedProfileFamilies.Remove(node.FamilyKey);
+        }
+        else
+        {
+            _collapsedProfileFamilies.Add(node.FamilyKey);
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(CanSaveProfile))]
     private void OpenSaveProfileDialog()
     {
@@ -3827,7 +3933,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var diffs = ParameterDefaultDiffBuilder.BuildDefaultChanges(schema, proposed);
         var currentDisplay = ParameterDefaultDiffBuilder.ExtractOutputCurrentDisplay(schema, proposed.Values) ?? "—";
 
-        var dialogVm = new SaveProfileDialogViewModel(schema, currentDisplay, diffs.Count, seedProfile);
+        var existingFamilies = AllProfiles
+            .Select(c => c.ResolvedFamily)
+            .Where(f => !string.IsNullOrWhiteSpace(f));
+        var dialogVm = new SaveProfileDialogViewModel(schema, currentDisplay, diffs.Count, seedProfile, existingFamilies);
         if (ShowSaveProfileDialogHandler is not null && ShowSaveProfileDialogHandler(dialogVm) != true)
         {
             return;
@@ -3836,9 +3945,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (!dialogVm.TryBuildMetadata(
                 out var profileName,
                 out var family,
+                out var variant,
                 out var targetW,
                 out var measuredW,
                 out var ledBoard,
+                out var colorTempK,
                 out var notes))
         {
             return;
@@ -3865,7 +3976,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             CreatedAtUtc: !saveAsNew && seedProfile is not null ? seedProfile.CreatedAtUtc : now,
             UpdatedAtUtc: now)
         {
-            OutputCurrentDisplay = currentDisplay
+            OutputCurrentDisplay = currentDisplay,
+            ColorTemperatureK = colorTempK,
+            LuminaireVariant = variant
         };
 
         var saved = _profileStore.Save(profile);
@@ -3967,16 +4080,32 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var activeProfileId = ActiveProfile?.ProfileId;
         var query = ProfileSearchText.Trim();
 
+        foreach (var card in AllProfiles)
+        {
+            card.UpdateLiveContext(liveBrandId, liveModelId, activeProfileId);
+        }
+
+        RebuildProfileCategoryTree();
+        RebuildProfileKelvinFilterOptions();
+
         FilteredProfiles.Clear();
         CompatibleProfiles.Clear();
         OtherProfiles.Clear();
 
         foreach (var card in AllProfiles)
         {
-            card.UpdateLiveContext(liveBrandId, liveModelId, activeProfileId);
+            if (!MatchesSelectedProfileCategory(card))
+            {
+                continue;
+            }
 
             if (!IsProfileBrandFilterAll &&
                 !string.Equals(card.BrandId, ProfileBrandFilterKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (ProfileKelvinFilter.HasValue && card.ColorTemperatureK != ProfileKelvinFilter.Value)
             {
                 continue;
             }
@@ -4001,6 +4130,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         OnPropertyChanged(nameof(HasAnyProfiles));
+        OnPropertyChanged(nameof(ShowProfileCategorySidebar));
+        OnPropertyChanged(nameof(ShowProfileSidebarReopenButton));
         OnPropertyChanged(nameof(HasFilteredProfiles));
         OnPropertyChanged(nameof(ShowProfilesNoMatchMessage));
         OnPropertyChanged(nameof(HasCompatibleProfiles));
@@ -4009,6 +4140,205 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(HasLiveDriverForProfiles));
         OnPropertyChanged(nameof(ProfilesLiveDriverBannerText));
     }
+
+    private void RebuildProfileCategoryTree()
+    {
+        ProfileCategoryTree.Clear();
+        if (AllProfiles.Count == 0)
+        {
+            SelectedProfileCategoryKind = ProfileCategoryNodeKind.All;
+            SelectedProfileFamily = null;
+            SelectedProfileVariant = null;
+            return;
+        }
+
+        var totalCompat = AllProfiles.Count(c => c.IsCompatibleWithReadDriver);
+        var allNode = new ProfileCategoryNodeViewModel(
+            ProfileCategoryNodeKind.All,
+            AppStrings.Get("Str_ProfileCategoryAll"),
+            totalCount: AllProfiles.Count,
+            compatibleCount: totalCompat);
+        ProfileCategoryTree.Add(allNode);
+
+        var standardLabel = AppStrings.Get("Str_ProfileVariantStandard");
+        var uncategorizedCards = new List<ProfileCardViewModel>();
+        var familyGroups = new Dictionary<string, List<ProfileCardViewModel>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var card in AllProfiles)
+        {
+            var fam = card.ResolvedFamily;
+            if (string.IsNullOrWhiteSpace(fam))
+            {
+                uncategorizedCards.Add(card);
+                continue;
+            }
+
+            if (!familyGroups.TryGetValue(fam, out var list))
+            {
+                list = new List<ProfileCardViewModel>();
+                familyGroups[fam] = list;
+            }
+
+            list.Add(card);
+        }
+
+        ProfileCategoryNodeViewModel? matchedSelectedNode = null;
+
+        foreach (var kv in familyGroups.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var familyName = kv.Key;
+            var familyCards = kv.Value;
+            var familyNode = new ProfileCategoryNodeViewModel(
+                ProfileCategoryNodeKind.Family,
+                familyName,
+                familyKey: familyName,
+                variantKey: null,
+                totalCount: familyCards.Count,
+                compatibleCount: familyCards.Count(c => c.IsCompatibleWithReadDriver))
+            {
+                IsExpanded = !_collapsedProfileFamilies.Contains(familyName)
+            };
+
+            if (SelectedProfileCategoryKind == ProfileCategoryNodeKind.Family &&
+                string.Equals(SelectedProfileFamily, familyName, StringComparison.OrdinalIgnoreCase))
+            {
+                matchedSelectedNode = familyNode;
+            }
+
+            var variantGroups = familyCards
+                .GroupBy(c => c.ResolvedVariant ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => LuminaireProfile.GetVariantSortOrder(g.Key))
+                .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var showChildren = variantGroups.Count > 1 || variantGroups.Any(g => !string.IsNullOrEmpty(g.Key));
+            if (showChildren)
+            {
+                foreach (var vg in variantGroups)
+                {
+                    var varKey = vg.Key;
+                    var display = string.IsNullOrEmpty(varKey)
+                        ? $"{familyName} ({standardLabel})"
+                        : $"{familyName}-{varKey}";
+                    var childNode = new ProfileCategoryNodeViewModel(
+                        ProfileCategoryNodeKind.Variant,
+                        display,
+                        familyKey: familyName,
+                        variantKey: varKey,
+                        totalCount: vg.Count(),
+                        compatibleCount: vg.Count(c => c.IsCompatibleWithReadDriver));
+                    familyNode.Children.Add(childNode);
+
+                    if (SelectedProfileCategoryKind == ProfileCategoryNodeKind.Variant &&
+                        string.Equals(SelectedProfileFamily, familyName, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(SelectedProfileVariant ?? string.Empty, varKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchedSelectedNode = childNode;
+                    }
+                }
+            }
+
+            ProfileCategoryTree.Add(familyNode);
+        }
+
+        if (uncategorizedCards.Count > 0)
+        {
+            var uncatNode = new ProfileCategoryNodeViewModel(
+                ProfileCategoryNodeKind.Uncategorized,
+                AppStrings.Get("Str_ProfileCategoryUncategorized"),
+                totalCount: uncategorizedCards.Count,
+                compatibleCount: uncategorizedCards.Count(c => c.IsCompatibleWithReadDriver));
+            ProfileCategoryTree.Add(uncatNode);
+
+            if (SelectedProfileCategoryKind == ProfileCategoryNodeKind.Uncategorized)
+            {
+                matchedSelectedNode = uncatNode;
+            }
+        }
+
+        if (matchedSelectedNode is null)
+        {
+            SelectedProfileCategoryKind = ProfileCategoryNodeKind.All;
+            SelectedProfileFamily = null;
+            SelectedProfileVariant = null;
+            allNode.IsSelected = true;
+        }
+        else
+        {
+            matchedSelectedNode.IsSelected = true;
+        }
+    }
+
+    private void RebuildProfileKelvinFilterOptions()
+    {
+        var distinctKelvins = AllProfiles
+            .Where(MatchesSelectedProfileCategory)
+            .Where(c => c.ColorTemperatureK.HasValue)
+            .Select(c => c.ColorTemperatureK!.Value)
+            .Distinct()
+            .OrderBy(k => k)
+            .ToList();
+
+        ProfileKelvinFilterOptions.Clear();
+
+        if (distinctKelvins.Count < 2)
+        {
+            if (ProfileKelvinFilter.HasValue)
+            {
+                _suppressKelvinFilterChange = true;
+                try
+                {
+                    ProfileKelvinFilter = null;
+                }
+                finally
+                {
+                    _suppressKelvinFilterChange = false;
+                }
+            }
+        }
+        else
+        {
+            if (ProfileKelvinFilter.HasValue && !distinctKelvins.Contains(ProfileKelvinFilter.Value))
+            {
+                _suppressKelvinFilterChange = true;
+                try
+                {
+                    ProfileKelvinFilter = null;
+                }
+                finally
+                {
+                    _suppressKelvinFilterChange = false;
+                }
+            }
+
+            ProfileKelvinFilterOptions.Add(new ProfileKelvinFilterOption(
+                null,
+                AppStrings.Get("Str_CatalogTransportAll"),
+                isSelected: !ProfileKelvinFilter.HasValue));
+
+            foreach (var k in distinctKelvins)
+            {
+                ProfileKelvinFilterOptions.Add(new ProfileKelvinFilterOption(
+                    k,
+                    $"{k.ToString(CultureInfo.InvariantCulture)}K",
+                    isSelected: ProfileKelvinFilter == k));
+            }
+        }
+
+        OnPropertyChanged(nameof(ShowProfileKelvinFilter));
+    }
+
+    private bool MatchesSelectedProfileCategory(ProfileCardViewModel card) =>
+        SelectedProfileCategoryKind switch
+        {
+            ProfileCategoryNodeKind.All => true,
+            ProfileCategoryNodeKind.Uncategorized => string.IsNullOrWhiteSpace(card.ResolvedFamily),
+            ProfileCategoryNodeKind.Family => string.Equals(card.ResolvedFamily, SelectedProfileFamily, StringComparison.OrdinalIgnoreCase),
+            ProfileCategoryNodeKind.Variant =>
+                string.Equals(card.ResolvedFamily, SelectedProfileFamily, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(card.ResolvedVariant ?? string.Empty, SelectedProfileVariant ?? string.Empty, StringComparison.OrdinalIgnoreCase),
+            _ => true
+        };
 
     private void TryMatchReadDriverToSavedProfile(DriverSnapshot liveSnapshot)
     {

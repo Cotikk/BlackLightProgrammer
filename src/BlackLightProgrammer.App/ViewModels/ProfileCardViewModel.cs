@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using BlackLightProgrammer.App.Services;
 using BlackLightProgrammer.Core.Models;
@@ -5,6 +6,93 @@ using BlackLightProgrammer.Core.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace BlackLightProgrammer.App.ViewModels;
+
+public sealed partial class ProfileKelvinFilterOption : ObservableObject
+{
+    [ObservableProperty]
+    private bool _isSelected;
+
+    public ProfileKelvinFilterOption(int? kelvinValue, string displayName, bool isSelected = false)
+    {
+        KelvinValue = kelvinValue;
+        DisplayName = displayName;
+        _isSelected = isSelected;
+    }
+
+    public int? KelvinValue { get; }
+
+    public string DisplayName { get; }
+}
+
+public enum ProfileFamilyOptionKind
+{
+    None,
+    Existing,
+    Custom
+}
+
+public sealed record ProfileFamilyOption(
+    ProfileFamilyOptionKind Kind,
+    string Value,
+    string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
+public enum ProfileCategoryNodeKind
+{
+    All,
+    Family,
+    Variant,
+    Uncategorized
+}
+
+public sealed partial class ProfileCategoryNodeViewModel : ObservableObject
+{
+    [ObservableProperty]
+    private bool _isSelected;
+
+    [ObservableProperty]
+    private bool _isExpanded = true;
+
+    public ProfileCategoryNodeViewModel(
+        ProfileCategoryNodeKind nodeKind,
+        string displayName,
+        string? familyKey = null,
+        string? variantKey = null,
+        int totalCount = 0,
+        int compatibleCount = 0)
+    {
+        NodeKind = nodeKind;
+        DisplayName = displayName;
+        FamilyKey = familyKey;
+        VariantKey = variantKey;
+        TotalCount = totalCount;
+        CompatibleCount = compatibleCount;
+    }
+
+    public ProfileCategoryNodeKind NodeKind { get; }
+
+    public string DisplayName { get; }
+
+    public string? FamilyKey { get; }
+
+    public string? VariantKey { get; }
+
+    public int TotalCount { get; }
+
+    public int CompatibleCount { get; }
+
+    public bool HasCompatible => CompatibleCount > 0;
+
+    public string CompatibleBadgeText => $"{CompatibleCount} ✓";
+
+    public ObservableCollection<ProfileCategoryNodeViewModel> Children { get; } = new();
+
+    public bool HasChildren => Children.Count > 0;
+
+    public bool IsVariantNode => NodeKind == ProfileCategoryNodeKind.Variant;
+}
 
 public sealed record ProfileChangeDisplayRow(
     string Label,
@@ -41,6 +129,14 @@ public sealed partial class ProfileCardViewModel : ObservableObject
 
     public string LuminaireFamily => Profile.LuminaireFamily;
 
+    public string ResolvedFamily => Profile.ResolveFamilyAndVariant().Family;
+
+    public string? ResolvedVariant => Profile.ResolveFamilyAndVariant().Variant;
+
+    public string FamilyVariantLabel => LuminaireProfile.FormatFamilyVariantDisplay(ResolvedFamily, ResolvedVariant);
+
+    public bool HasFamilyVariant => !string.IsNullOrWhiteSpace(FamilyVariantLabel);
+
     public string BrandId => Profile.DriverBinding.BrandId;
 
     public string BrandBadge => VendorFileExtensionRouter.FormatBrandBadge(BrandId);
@@ -55,6 +151,14 @@ public sealed partial class ProfileCardViewModel : ObservableObject
         !string.Equals(ModelId, ModelName, StringComparison.OrdinalIgnoreCase);
 
     public string OutputCurrentText => Profile.ResolveOutputCurrentDisplay();
+
+    public int? ColorTemperatureK => Profile.ColorTemperatureK;
+
+    public bool HasColorTemperature => Profile.ColorTemperatureK.HasValue;
+
+    public string ColorTemperatureText => Profile.ColorTemperatureK.HasValue
+        ? $"{Profile.ColorTemperatureK.Value.ToString(CultureInfo.InvariantCulture)}K"
+        : string.Empty;
 
     public string MeasuredPowerText => Profile.MeasuredPowerW.HasValue
         ? $"{Profile.MeasuredPowerW.Value.ToString("G", CultureInfo.InvariantCulture)} W"
@@ -133,6 +237,9 @@ public sealed partial class ProfileCardViewModel : ObservableObject
         var q = query.Trim();
         if (ProfileName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
             LuminaireFamily.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+            ResolvedFamily.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(ResolvedVariant) && ResolvedVariant.Contains(q, StringComparison.OrdinalIgnoreCase)) ||
+            FamilyVariantLabel.Contains(q, StringComparison.OrdinalIgnoreCase) ||
             BrandId.Contains(q, StringComparison.OrdinalIgnoreCase) ||
             BrandBadge.Contains(q, StringComparison.OrdinalIgnoreCase) ||
             ModelId.Contains(q, StringComparison.OrdinalIgnoreCase) ||
@@ -140,6 +247,9 @@ public sealed partial class ProfileCardViewModel : ObservableObject
             OutputCurrentText.Contains(q, StringComparison.OrdinalIgnoreCase) ||
             MeasuredPowerText.Contains(q, StringComparison.OrdinalIgnoreCase) ||
             TargetAndBoardText.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+            (HasColorTemperature &&
+             (ColorTemperatureText.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+              ColorTemperatureK!.Value.ToString(CultureInfo.InvariantCulture).Contains(q, StringComparison.OrdinalIgnoreCase))) ||
             (!string.IsNullOrWhiteSpace(Notes) && Notes.Contains(q, StringComparison.OrdinalIgnoreCase)))
         {
             return true;
@@ -183,9 +293,19 @@ public sealed partial class ProfileCardViewModel : ObservableObject
 public sealed partial class SaveProfileDialogViewModel : ObservableObject
 {
     private bool _userEditedName;
+    private bool _syncingFamily;
 
     [ObservableProperty]
     private string _luminaireFamily = string.Empty;
+
+    [ObservableProperty]
+    private ProfileFamilyOption? _selectedFamilyOption;
+
+    [ObservableProperty]
+    private string _customLuminaireFamily = string.Empty;
+
+    [ObservableProperty]
+    private string _luminaireVariant = string.Empty;
 
     [ObservableProperty]
     private string _targetPowerText = string.Empty;
@@ -195,6 +315,9 @@ public sealed partial class SaveProfileDialogViewModel : ObservableObject
 
     [ObservableProperty]
     private string _ledBoardSpec = string.Empty;
+
+    [ObservableProperty]
+    private string _colorTemperatureText = string.Empty;
 
     [ObservableProperty]
     private string _profileName = string.Empty;
@@ -209,7 +332,8 @@ public sealed partial class SaveProfileDialogViewModel : ObservableObject
         DriverSchema schema,
         string outputCurrentDisplay,
         int defaultChangesCount,
-        LuminaireProfile? seedProfile = null)
+        LuminaireProfile? seedProfile = null,
+        IEnumerable<string>? existingFamilies = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
 
@@ -219,22 +343,86 @@ public sealed partial class SaveProfileDialogViewModel : ObservableObject
         ModelName = string.IsNullOrWhiteSpace(schema.ModelName) ? schema.ModelId : schema.ModelName;
         OutputCurrentDisplay = string.IsNullOrWhiteSpace(outputCurrentDisplay) ? "—" : outputCurrentDisplay;
         DefaultChangesCount = defaultChangesCount;
+        ExistingFamilies = (existingFamilies ?? Array.Empty<string>())
+            .Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => f.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
-        if (seedProfile is not null)
+        var noneOption = new ProfileFamilyOption(
+            ProfileFamilyOptionKind.None,
+            string.Empty,
+            AppStrings.Get("Str_ProfileDialogFamilyNone"));
+        var otherOption = new ProfileFamilyOption(
+            ProfileFamilyOptionKind.Custom,
+            string.Empty,
+            AppStrings.Get("Str_ProfileDialogFamilyOther"));
+
+        var options = new List<ProfileFamilyOption>(ExistingFamilies.Count + 2);
+        if (ExistingFamilies.Count > 0)
         {
-            _luminaireFamily = seedProfile.LuminaireFamily;
-            _targetPowerText = seedProfile.TargetPowerW?.ToString("G", CultureInfo.InvariantCulture) ?? string.Empty;
-            _measuredPowerText = seedProfile.MeasuredPowerW?.ToString("G", CultureInfo.InvariantCulture) ?? string.Empty;
-            _ledBoardSpec = seedProfile.LedBoardSpec ?? string.Empty;
-            _profileName = seedProfile.ProfileName;
-            _notes = seedProfile.Notes ?? string.Empty;
-            _userEditedName = !string.IsNullOrWhiteSpace(_profileName);
+            options.Add(noneOption);
+            foreach (var fam in ExistingFamilies)
+            {
+                options.Add(new ProfileFamilyOption(ProfileFamilyOptionKind.Existing, fam, fam));
+            }
+
+            options.Add(otherOption);
         }
         else
         {
+            options.Add(otherOption);
+            options.Add(noneOption);
+        }
+
+        FamilyOptions = options;
+
+        if (seedProfile is not null)
+        {
+            var (resolvedFamily, resolvedVariant) = seedProfile.ResolveFamilyAndVariant();
+            _luminaireFamily = resolvedFamily;
+            _luminaireVariant = resolvedVariant ?? string.Empty;
+            _targetPowerText = seedProfile.TargetPowerW?.ToString("G", CultureInfo.InvariantCulture) ?? string.Empty;
+            _measuredPowerText = seedProfile.MeasuredPowerW?.ToString("G", CultureInfo.InvariantCulture) ?? string.Empty;
+            _ledBoardSpec = seedProfile.LedBoardSpec ?? string.Empty;
+            _colorTemperatureText = seedProfile.ColorTemperatureK?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+            _profileName = seedProfile.ProfileName;
+            _notes = seedProfile.Notes ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(_luminaireFamily))
+            {
+                _selectedFamilyOption = noneOption;
+            }
+            else if (options.FirstOrDefault(o =>
+                         o.Kind == ProfileFamilyOptionKind.Existing &&
+                         string.Equals(o.Value, _luminaireFamily, StringComparison.OrdinalIgnoreCase)) is { } existingMatch)
+            {
+                _luminaireFamily = existingMatch.Value;
+                _selectedFamilyOption = existingMatch;
+            }
+            else
+            {
+                _selectedFamilyOption = otherOption;
+                _customLuminaireFamily = _luminaireFamily;
+            }
+
+            var expectedAutoName = BuildAutoSuggestedName();
+            _userEditedName = !string.IsNullOrWhiteSpace(_profileName) &&
+                              !string.Equals(_profileName.Trim(), expectedAutoName, StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            _selectedFamilyOption = ExistingFamilies.Count > 0 ? noneOption : otherOption;
             _profileName = ModelName;
         }
     }
+
+    public IReadOnlyList<string> ExistingFamilies { get; }
+
+    public IReadOnlyList<ProfileFamilyOption> FamilyOptions { get; }
+
+    public bool IsCustomFamilySelected => SelectedFamilyOption?.Kind == ProfileFamilyOptionKind.Custom;
 
     public string BrandId { get; }
 
@@ -254,28 +442,125 @@ public sealed partial class SaveProfileDialogViewModel : ObservableObject
 
     partial void OnValidationErrorChanged(string value) => OnPropertyChanged(nameof(HasValidationError));
 
-    partial void OnLuminaireFamilyChanged(string value) => UpdateAutoSuggestedName();
+    partial void OnSelectedFamilyOptionChanged(ProfileFamilyOption? value)
+    {
+        OnPropertyChanged(nameof(IsCustomFamilySelected));
+        if (_syncingFamily || value is null)
+        {
+            return;
+        }
+
+        _syncingFamily = true;
+        try
+        {
+            LuminaireFamily = value.Kind switch
+            {
+                ProfileFamilyOptionKind.Existing => value.Value,
+                ProfileFamilyOptionKind.Custom => CustomLuminaireFamily,
+                _ => string.Empty
+            };
+        }
+        finally
+        {
+            _syncingFamily = false;
+        }
+    }
+
+    partial void OnCustomLuminaireFamilyChanged(string value)
+    {
+        if (_syncingFamily || !IsCustomFamilySelected)
+        {
+            return;
+        }
+
+        _syncingFamily = true;
+        try
+        {
+            LuminaireFamily = value;
+        }
+        finally
+        {
+            _syncingFamily = false;
+        }
+    }
+
+    partial void OnLuminaireFamilyChanged(string value)
+    {
+        UpdateAutoSuggestedName();
+        if (_syncingFamily)
+        {
+            return;
+        }
+
+        _syncingFamily = true;
+        try
+        {
+            var trimmed = (value ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                SelectedFamilyOption = FamilyOptions.FirstOrDefault(o => o.Kind == ProfileFamilyOptionKind.None);
+            }
+            else if (FamilyOptions.FirstOrDefault(o =>
+                         o.Kind == ProfileFamilyOptionKind.Existing &&
+                         string.Equals(o.Value, trimmed, StringComparison.OrdinalIgnoreCase)) is { } match)
+            {
+                SelectedFamilyOption = match;
+            }
+            else
+            {
+                SelectedFamilyOption = FamilyOptions.FirstOrDefault(o => o.Kind == ProfileFamilyOptionKind.Custom);
+                CustomLuminaireFamily = value ?? string.Empty;
+            }
+        }
+        finally
+        {
+            _syncingFamily = false;
+        }
+    }
+
+    partial void OnLuminaireVariantChanged(string value) => UpdateAutoSuggestedName();
 
     partial void OnTargetPowerTextChanged(string value) => UpdateAutoSuggestedName();
 
     partial void OnLedBoardSpecChanged(string value) => UpdateAutoSuggestedName();
+
+    partial void OnColorTemperatureTextChanged(string value) => UpdateAutoSuggestedName();
+
+    public void SetVariantPreset(string? variant) =>
+        LuminaireVariant = variant ?? string.Empty;
+
+    public void SetColorTemperaturePreset(int kelvin) =>
+        ColorTemperatureText = kelvin.ToString(CultureInfo.InvariantCulture);
 
     public void MarkProfileNameManuallyEdited() => _userEditedName = true;
 
     public bool TryBuildMetadata(
         out string profileName,
         out string luminaireFamily,
+        out string? luminaireVariant,
         out double? targetPowerW,
         out double? measuredPowerW,
         out string? ledBoardSpec,
+        out int? colorTemperatureK,
         out string? notes)
     {
         profileName = ProfileName.Trim();
-        luminaireFamily = LuminaireFamily.Trim();
+        (luminaireFamily, luminaireVariant) = LuminaireProfile.SplitFamilyAndVariant(LuminaireFamily, LuminaireVariant);
+        if (!string.IsNullOrWhiteSpace(luminaireFamily))
+        {
+            var candidateFamily = luminaireFamily;
+            var canonicalMatch = ExistingFamilies.FirstOrDefault(f =>
+                string.Equals(f, candidateFamily, StringComparison.OrdinalIgnoreCase));
+            if (canonicalMatch is not null)
+            {
+                luminaireFamily = canonicalMatch;
+            }
+        }
         ledBoardSpec = string.IsNullOrWhiteSpace(LedBoardSpec) ? null : LedBoardSpec.Trim();
         notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim();
         targetPowerW = null;
         measuredPowerW = null;
+        colorTemperatureK = null;
 
         if (string.IsNullOrWhiteSpace(profileName))
         {
@@ -290,6 +575,12 @@ public sealed partial class SaveProfileDialogViewModel : ObservableObject
             return false;
         }
 
+        if (!TryParseOptionalColorTemperatureK(ColorTemperatureText, out colorTemperatureK))
+        {
+            ValidationError = AppStrings.Get("Str_ProfileDialogValidationKelvinInvalid");
+            return false;
+        }
+
         ValidationError = string.Empty;
         return true;
     }
@@ -301,10 +592,18 @@ public sealed partial class SaveProfileDialogViewModel : ObservableObject
             return;
         }
 
-        var parts = new List<string>(3);
-        if (!string.IsNullOrWhiteSpace(LuminaireFamily))
+        ProfileName = BuildAutoSuggestedName();
+    }
+
+    private string BuildAutoSuggestedName()
+    {
+        var (family, variant) = LuminaireProfile.SplitFamilyAndVariant(LuminaireFamily, LuminaireVariant);
+        var familyDisplay = LuminaireProfile.FormatFamilyVariantDisplay(family, variant);
+
+        var parts = new List<string>(2);
+        if (!string.IsNullOrWhiteSpace(familyDisplay))
         {
-            parts.Add(LuminaireFamily.Trim());
+            parts.Add(familyDisplay);
         }
 
         if (TryParseOptionalPositiveDouble(TargetPowerText, out var power) && power.HasValue)
@@ -313,23 +612,57 @@ public sealed partial class SaveProfileDialogViewModel : ObservableObject
         }
 
         var primary = string.Join(" ", parts);
+        var kelvin = TryParseOptionalColorTemperatureK(ColorTemperatureText, out var parsedKelvin) && parsedKelvin.HasValue
+            ? $"{parsedKelvin.Value.ToString(CultureInfo.InvariantCulture)}K"
+            : string.Empty;
         var board = LedBoardSpec.Trim();
-        if (!string.IsNullOrWhiteSpace(primary) && !string.IsNullOrWhiteSpace(board))
+
+        var segments = new List<string>(3);
+        if (!string.IsNullOrWhiteSpace(primary))
         {
-            ProfileName = $"{primary} • {board}";
+            segments.Add(primary);
         }
-        else if (!string.IsNullOrWhiteSpace(primary))
+        else if (!string.IsNullOrWhiteSpace(kelvin) || !string.IsNullOrWhiteSpace(board))
         {
-            ProfileName = primary;
+            segments.Add(ModelName);
         }
-        else if (!string.IsNullOrWhiteSpace(board))
+
+        if (!string.IsNullOrWhiteSpace(kelvin))
         {
-            ProfileName = $"{ModelName} • {board}";
+            segments.Add(kelvin);
         }
-        else
+
+        if (!string.IsNullOrWhiteSpace(board))
         {
-            ProfileName = ModelName;
+            segments.Add(board);
         }
+
+        return segments.Count > 0 ? string.Join(" • ", segments) : ModelName;
+    }
+
+    public static bool TryParseOptionalColorTemperatureK(string? raw, out int? parsed)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            parsed = null;
+            return true;
+        }
+
+        var normalized = raw.Trim();
+        if (normalized.EndsWith('K') || normalized.EndsWith('k'))
+        {
+            normalized = normalized[..^1].Trim();
+        }
+
+        if (int.TryParse(normalized, NumberStyles.Integer, CultureInfo.InvariantCulture, out var val) &&
+            val is >= 1000 and <= 20000)
+        {
+            parsed = val;
+            return true;
+        }
+
+        parsed = null;
+        return false;
     }
 
     private static bool TryParseOptionalPositiveDouble(string? raw, out double? parsed)
