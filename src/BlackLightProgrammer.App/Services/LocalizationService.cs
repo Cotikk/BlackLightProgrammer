@@ -63,6 +63,9 @@ public static partial class LocalizationService
             ["rated_power_w"] = "Nominal Güç",
             ["fade_time_s"] = "Yumuşak Geçiş Süresi",
             ["dimming_enable"] = "Dimlemeyi Etkinleştir",
+            ["digital_dimming_enable"] = "Dijital Dimlemeyi Etkinleştir",
+            ["const_current_output"] = "Sabit Akım Çıkışı",
+            ["voltage_resistance_mode"] = "Gerilim / Direnç Modu",
             ["dimming_mode"] = "Dimleme Modu",
             ["dimming_logic"] = "Dimleme Mantığı",
             ["dimming_start_voltage_v"] = "Dimleme Başlangıç Gerilimi",
@@ -110,6 +113,9 @@ public static partial class LocalizationService
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["Operating Mode"] = "Çalışma Modu",
+            ["Enable Digital Dimming"] = "Dijital Dimlemeyi Etkinleştir",
+            ["Constant Current Output"] = "Sabit Akım Çıkışı",
+            ["Voltage / Resistance Mode"] = "Gerilim / Direnç Modu",
             ["Power-On Level"] = "Açılış Seviyesi",
             ["System Failure Level"] = "Sistem Hatası Seviyesi",
             ["DALI Dimming Curve"] = "DALI Dimleme Eğrisi",

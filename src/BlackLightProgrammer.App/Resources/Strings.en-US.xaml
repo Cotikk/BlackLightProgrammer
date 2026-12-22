@@ -450,4 +450,41 @@
     <sys:String x:Key="Str_ProfileCategoryUncategorized">Uncategorized</sys:String>
     <sys:String x:Key="Str_ProfileToggleSidebarTooltip">Show/hide category panel</sys:String>
 
+    <!-- Wattmeter Calibration Assistant -->
+    <sys:String x:Key="Str_CalibToggleButton">Watt Calibration</sys:String>
+    <sys:String x:Key="Str_CalibToggleTooltip">Calculates target mA current from wattmeter reading</sys:String>
+    <sys:String x:Key="Str_CalibTitle">Wattmeter → mA Calibration Assistant</sys:String>
+    <sys:String x:Key="Str_CalibMethodOnePoint">1-Point Proportional</sys:String>
+    <sys:String x:Key="Str_CalibMethodTwoPoint">2-Point Linear</sys:String>
+    <sys:String x:Key="Str_CalibCurrentLabel">Current Output</sys:String>
+    <sys:String x:Key="Str_CalibMeasuredLabel">Measured Power (W)</sys:String>
+    <sys:String x:Key="Str_CalibTargetLabel">Target Power (W)</sys:String>
+    <sys:String x:Key="Str_CalibRecommendedLabel">Recommended mA</sys:String>
+    <sys:String x:Key="Str_CalibBtnApply">Apply to Editor</sys:String>
+    <sys:String x:Key="Str_CalibBtnApplyAndWrite">Apply &amp; Write</sys:String>
+    <sys:String x:Key="Str_CalibBtnTransferProfile">Send to Save Profile</sys:String>
+    <sys:String x:Key="Str_CalibBtnClearHistory">Clear History</sys:String>
+    <sys:String x:Key="Str_CalibClampMinFormat">Calculated value ({0} mA) is below driver minimum — clamped to {1} mA.</sys:String>
+    <sys:String x:Key="Str_CalibClampMaxFormat">Calculated value ({0} mA) exceeds driver maximum — clamped to {1} mA.</sys:String>
+    <sys:String x:Key="Str_CalibTargetReachedFormat">Target reached! ({0} W ≈ {1} W, delta {2} W)</sys:String>
+    <sys:String x:Key="Str_CalibFormulaHint">Enter measured and target power (W) to compute the recommended mA instantly.</sys:String>
+    <sys:String x:Key="Str_CalibFormulaOnePointFormat">Formula: {0} × ({1} / {2}) = {3} → {4} mA</sys:String>
+    <sys:String x:Key="Str_CalibFormulaTwoPointFormat">Slope m = {0} W/mA  •  {1} + ({2} − {3}) / {0} = {4} → {5} mA</sys:String>
+    <sys:String x:Key="Str_CalibHistoryHeader">Calibration Trials</sys:String>
+    <sys:String x:Key="Str_CalibHistoryColTrial">#</sys:String>
+    <sys:String x:Key="Str_CalibHistoryColCurrent">Current</sys:String>
+    <sys:String x:Key="Str_CalibHistoryColMeasured">Measured</sys:String>
+    <sys:String x:Key="Str_CalibHistoryColError">Delta</sys:String>
+    <sys:String x:Key="Str_CalibHistoryColMethod">Method</sys:String>
+
+    <!-- QA Polish Additions -->
+    <sys:String x:Key="Str_EmptyStateOpenProfiles">Browse Profiles...</sys:String>
+    <sys:String x:Key="Str_ProfileStatusLoadingFormat">Loading profile: {0}...</sys:String>
+    <sys:String x:Key="Str_ProfileAutoDisconnectedTooltip">Connect a programmer first to start Auto Mode.</sys:String>
+    <sys:String x:Key="Str_PortPlaceholderNone">No ports found</sys:String>
+    <sys:String x:Key="Str_OptionsNoPortHint">Select a port to enable brand binding and DALI/channel options.</sys:String>
+    <sys:String x:Key="Str_ConnPortsEmpty">No ports or programmers detected. Connect a device and click Refresh.</sys:String>
+    <sys:String x:Key="Str_CaptureEmptyState">No capture entries yet — driver read/write traffic appears here live.</sys:String>
+    <sys:String x:Key="Str_SettingsOpenFolder">Open Folder</sys:String>
+
 </ResourceDictionary>

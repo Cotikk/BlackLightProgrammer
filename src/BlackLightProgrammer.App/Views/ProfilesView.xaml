@@ -324,9 +324,11 @@
 
                             <Button Command="{Binding DataContext.StartAutoModeFromProfileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     CommandParameter="{Binding}"
+                                    ToolTip="{Binding DataContext.ProfileAutoStartTooltip, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    ToolTipService.ShowOnDisabled="True"
                                     Padding="9,5"
                                     Margin="0,0,6,0"
-                                    IsEnabled="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InvBool}}">
+                                    IsEnabled="{Binding DataContext.CanStartProfileAutoMode, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <views:MonoIcon Data="{DynamicResource Icon_AutoMode}" IconSize="12.5" />
                                     <TextBlock Text="{DynamicResource Str_ProfileBtnAutoStart}" FontSize="11.5" VerticalAlignment="Center" />
@@ -474,9 +476,19 @@
                                                             Background="Transparent"
                                                             BorderThickness="0"
                                                             Margin="0,0,2,0"
-                                                            Visibility="{Binding HasChildren, Converter={StaticResource BoolToVis}}"
                                                             Command="{Binding DataContext.ToggleProfileCategoryExpandCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                             CommandParameter="{Binding}">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasChildren}" Value="False">
+                                                                        <Setter Property="Visibility" Value="Hidden" />
+                                                                        <Setter Property="IsHitTestVisible" Value="False" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
                                                         <TextBlock FontSize="9.5"
                                                                    Foreground="{DynamicResource Brush_TextMuted}"
                                                                    HorizontalAlignment="Center"
@@ -496,9 +508,10 @@
 
                                                     <Button Background="Transparent"
                                                             BorderThickness="0"
-                                                            Padding="2,0"
+                                                            Padding="4,0"
                                                             MinWidth="0"
                                                             HorizontalContentAlignment="Stretch"
+                                                            VerticalContentAlignment="Center"
                                                             Command="{Binding DataContext.SelectProfileCategoryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                             CommandParameter="{Binding}">
                                                         <DockPanel>
@@ -547,7 +560,7 @@
 
                                             <!-- Child Variant Rows -->
                                             <ItemsControl ItemsSource="{Binding Children}"
-                                                          Margin="18,1,0,2"
+                                                          Margin="24,1,0,2"
                                                           Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>

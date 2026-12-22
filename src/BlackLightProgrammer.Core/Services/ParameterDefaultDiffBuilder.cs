@@ -51,6 +51,46 @@ public static class ParameterDefaultDiffBuilder
         return changes;
     }
 
+    private static readonly string[] PreferredOutputCurrentKeys =
+    [
+        "output_current_ma",
+        "cur.0",
+        "cur.i0",
+        "output_current",
+        "operating_current"
+    ];
+
+    public static ParameterDescriptor? FindOutputCurrentDescriptor(DriverSchema schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+
+        foreach (var key in PreferredOutputCurrentKeys)
+        {
+            var descriptor = schema.Parameters.FirstOrDefault(p =>
+                p.Kind == ParameterKind.Numeric &&
+                !p.ReadOnly &&
+                string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (descriptor is not null)
+            {
+                return descriptor;
+            }
+        }
+
+        foreach (var descriptor in schema.Parameters)
+        {
+            if (descriptor.Kind == ParameterKind.Numeric &&
+                !descriptor.ReadOnly &&
+                string.Equals(descriptor.Unit?.Trim(), "mA", StringComparison.OrdinalIgnoreCase) &&
+                !descriptor.Key.Contains("min", StringComparison.OrdinalIgnoreCase) &&
+                !descriptor.Key.Contains("max", StringComparison.OrdinalIgnoreCase))
+            {
+                return descriptor;
+            }
+        }
+
+        return null;
+    }
+
     public static string? ExtractOutputCurrentDisplay(
         DriverSchema schema,
         IReadOnlyDictionary<string, ParameterValue> values)
@@ -58,8 +98,18 @@ public static class ParameterDefaultDiffBuilder
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(values);
 
-        string[] preferredKeys = ["output_current_ma", "cur.0", "cur.i0", "output_current", "operating_current"];
-        foreach (var key in preferredKeys)
+        var editableMatch = FindOutputCurrentDescriptor(schema);
+        if (editableMatch is not null &&
+            values.TryGetValue(editableMatch.Key, out var editableVal) &&
+            editableVal.Kind == ParameterKind.Numeric &&
+            editableVal.NumberValue is double editableNum &&
+            double.IsFinite(editableNum))
+        {
+            var unit = string.IsNullOrWhiteSpace(editableMatch.Unit) ? "mA" : editableMatch.Unit.Trim();
+            return $"{editableNum.ToString("G", CultureInfo.InvariantCulture)} {unit}";
+        }
+
+        foreach (var key in PreferredOutputCurrentKeys)
         {
             var descriptor = schema.Parameters.FirstOrDefault(p =>
                 string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase));
@@ -71,21 +121,6 @@ public static class ParameterDefaultDiffBuilder
             {
                 var unit = string.IsNullOrWhiteSpace(descriptor.Unit) ? "mA" : descriptor.Unit.Trim();
                 return $"{num.ToString("G", CultureInfo.InvariantCulture)} {unit}";
-            }
-        }
-
-        foreach (var descriptor in schema.Parameters)
-        {
-            if (descriptor.Kind == ParameterKind.Numeric &&
-                !descriptor.ReadOnly &&
-                string.Equals(descriptor.Unit?.Trim(), "mA", StringComparison.OrdinalIgnoreCase) &&
-                !descriptor.Key.Contains("min", StringComparison.OrdinalIgnoreCase) &&
-                !descriptor.Key.Contains("max", StringComparison.OrdinalIgnoreCase) &&
-                values.TryGetValue(descriptor.Key, out var val) &&
-                val.NumberValue is double num &&
-                double.IsFinite(num))
-            {
-                return $"{num.ToString("G", CultureInfo.InvariantCulture)} mA";
             }
         }
 

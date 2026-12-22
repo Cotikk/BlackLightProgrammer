@@ -2,6 +2,34 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.7.0] - 2026-12-22
+
+**Wattmetre → mA Kalibrasyon Yardımcısı ve Kapsamlı Arayüz/UX İyileştirmeleri (Faz 1–4):** Programlama sekmesine 2 aşamalı canlı wattmetre kalibrasyon asistanı eklendi; tüm uygulama canlı incelemeden geçirilerek grafik, navigasyon, diyalog, çeviri ve boş durum hataları giderildi.
+
+### Yenilikler
+- **Wattmetre → mA Kalibrasyon Yardımcısı (`WattmeterCalibrator`, `WattmeterCalibratorViewModel`, `DynamicParameterPanel`):**
+  - Tüm 4 marka (Sosen, T4TP, Multi-Prog, Tridonic) için marka bağımsız çıkış akımı algılama (`ParameterDefaultDiffBuilder.FindOutputCurrentDescriptor`) ile çalışan açılır/kapanır satır içi kalibrasyon paneli eklendi.
+  - İlk ölçümde **1-Nokta Orantılı**, ikinci ölçümden itibaren **2-Nokta Doğrusal (Sekant)** hesaplamaya otomatik geçer; sürücü adımına (`Step`) yuvarlar, `Min/Max` sınırlarına taşarsa sarı uyarı ile sabitler ve `±0.5 W` toleransı içinde yeşil **Hedefe ulaşıldı!** bandı gösterir.
+  - **Editöre Uygula**, **Uygula & Yaz** ve **Profil Kaydet'e Aktar** (Hedef W + Wattmetre W değerlerini `SaveProfileDialog` alanlarına otomatik doldurur) aksiyonları, kaydırılabilir deneme geçmişi ve Açık/Karanlık + TR/EN desteği eklendi.
+
+### Düzeltmeler ve İyileştirmeler (Faz 1–4)
+- **Grafikler ve Düzen:**
+  - `CurvePreviewControl` ve `OutputOperatingWindowControl` sekme/tema değişiminde `DataContext` bağlantısını yeniden kurarak *"Tanımlı eğri noktası yok"* sorununu giderdi.
+  - Sağ grafik sütununa dikey `ScrollViewer`, minimum yükseklik ve `ClipToBounds` eklenerek Watt Kalibrasyonu açıkken `Çalışma Aralığı (V–I)` legend çakışması giderildi; `Dimleme` eğrisi `(0,0)` eksen boşluğu açıldı.
+  - `Bağlantı ve Cihaz` sekmesinde tüm başlığa yayılan `Yenile` butonu sağa yaslanıp kompaktlaştırıldı.
+- **Navigasyon, Çeviri ve Tutarlılık:**
+  - Üst sekme çubuğu `ToggleButton` yerine tekli seçimi garanti eden `RadioButton` (`GroupName="TopNavTabs"`) yapısına geçirildi.
+  - `Model Kataloğu` yüklenirken yanlış *"model bulunamadı"* mesajı gizlendi (`ShowCatalogEmptyMessage`).
+  - Sosen `Dimleme` sekmesindeki `Dijital Dimlemeyi Etkinleştir`, `Sabit Akım Çıkışı` ve `Gerilim / Direnç Modu` etiketleri Türkçeleştirildi.
+  - Profil yüklüyken üst satırdaki tekrarlı `Profil: ...` rozeti kaldırıldı; başlangıç ekranına **Profillere Göz At...** kısayolu eklendi.
+- **Diyaloglar ve Profil Deneyimi:**
+  - `SaveProfileDialog` ve `ModelDetailsDialog`, Açık/Karanlık tema uyumlu özel markalı `BL` başlık çubuğu ve keskin kapatma butonuna geçirildi.
+  - `SaveProfileDialog` hızlı Kelvin çiplerine `4500K` eklendi (`3000K / 4000K / 4500K / 5000K / 6500K`, tek satır).
+  - `Profiller → Kategoriler` kenar çubuğundaki üst ve alt düğümler sola hizalandı; profil yüklenirken durum çubuğu `Profil yükleniyor: ...` gösteriyor; programlayıcı bağlı değilken `Auto Başlat` devre dışı ve açıklayıcı tooltip ile geliyor.
+- **Boş Durumlar ve Ayarlar:**
+  - `Port bulunamadı` placeholder'ı, `Seçenekler` boş-port açıklaması, `Bağlantı ve Cihaz` ve `Kayıtlar` boş tablo mesajları ile `Kayıtlar` arama kutusu placeholder'ı eklendi.
+  - `Ayarlar` sekmesine **Klasörü Aç** butonu (`OpenAppDataFolderCommand`) ve daha dengeli `MaxWidth="900"` yerleşimi eklendi.
+
 ## [v0.6.1] - 2026-12-22
 
 **Temalı Onay Penceresi, Profil Kategori Ağacı, Kelvin (K) Desteği ve Vektör Pencere İkonları:** Profil kütüphanesi büyük ürün aileleri için yeniden düzenlendi, uygulama içi Windows `MessageBox` onay kutuları marka temalı özel pencereyle değiştirildi ve pencere üst kontrol ikonları yenilendi.

@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using BlackLightProgrammer.App.Services;
 using BlackLightProgrammer.Core.Models;
+using BlackLightProgrammer.Core.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -1059,6 +1060,9 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
     private ParameterItemViewModel? _modeControllerParameter;
 
     [ObservableProperty]
+    private ParameterItemViewModel? _outputCurrentParameter;
+
+    [ObservableProperty]
     private bool _isModeControllerProgrammed = true;
 
     [ObservableProperty]
@@ -1076,6 +1080,8 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
     public bool HasSchema => Schema is not null;
 
     public bool HasPinnedModeController => ModeControllerParameter is not null;
+
+    public bool HasOutputCurrentParameter => OutputCurrentParameter is not null;
 
     public bool ModeControllerSupportsPartialProgramming =>
         HasPinnedModeController && (Schema?.ModeControllerSupportsPartialProgramming ?? false);
@@ -1190,6 +1196,11 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         NotifyPartialProgrammingStateChanged();
     }
 
+    partial void OnOutputCurrentParameterChanged(ParameterItemViewModel? value)
+    {
+        OnPropertyChanged(nameof(HasOutputCurrentParameter));
+    }
+
     partial void OnIsModeControllerProgrammedChanged(bool value)
     {
         OnPropertyChanged(nameof(IsModeControllerExcluded));
@@ -1273,6 +1284,12 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         }
 
         RefreshVisibleGroups(previousGroupName);
+
+        var outputCurrentDescriptor = ParameterDefaultDiffBuilder.FindOutputCurrentDescriptor(schema);
+        OutputCurrentParameter = outputCurrentDescriptor is not null
+            ? EnumerateAllItems().FirstOrDefault(i =>
+                string.Equals(i.Key, outputCurrentDescriptor.Key, StringComparison.OrdinalIgnoreCase))
+            : null;
 
         OnPropertyChanged(nameof(ModelSummaryText));
         OnPropertyChanged(nameof(HasModelSummary));
@@ -1468,6 +1485,7 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         LiveReadBaseline = null;
         SelectedGroup = null;
         ModeControllerParameter = null;
+        OutputCurrentParameter = null;
         Groups.Clear();
         _allGroups.Clear();
         _baselineResourceKey = null;

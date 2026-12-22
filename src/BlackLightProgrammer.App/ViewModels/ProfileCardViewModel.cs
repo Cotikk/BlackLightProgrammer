@@ -333,7 +333,9 @@ public sealed partial class SaveProfileDialogViewModel : ObservableObject
         string outputCurrentDisplay,
         int defaultChangesCount,
         LuminaireProfile? seedProfile = null,
-        IEnumerable<string>? existingFamilies = null)
+        IEnumerable<string>? existingFamilies = null,
+        double? prefillTargetPowerW = null,
+        double? prefillMeasuredPowerW = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
 
@@ -410,11 +412,33 @@ public sealed partial class SaveProfileDialogViewModel : ObservableObject
             var expectedAutoName = BuildAutoSuggestedName();
             _userEditedName = !string.IsNullOrWhiteSpace(_profileName) &&
                               !string.Equals(_profileName.Trim(), expectedAutoName, StringComparison.OrdinalIgnoreCase);
+
+            if (prefillTargetPowerW is double twSeed && double.IsFinite(twSeed) && twSeed > 0)
+            {
+                _targetPowerText = twSeed.ToString("G", CultureInfo.InvariantCulture);
+            }
+
+            if (prefillMeasuredPowerW is double mwSeed && double.IsFinite(mwSeed) && mwSeed > 0)
+            {
+                _measuredPowerText = mwSeed.ToString("G", CultureInfo.InvariantCulture);
+            }
         }
         else
         {
             _selectedFamilyOption = ExistingFamilies.Count > 0 ? noneOption : otherOption;
-            _profileName = ModelName;
+            if (prefillTargetPowerW is double twNew && double.IsFinite(twNew) && twNew > 0)
+            {
+                _targetPowerText = twNew.ToString("G", CultureInfo.InvariantCulture);
+            }
+
+            if (prefillMeasuredPowerW is double mwNew && double.IsFinite(mwNew) && mwNew > 0)
+            {
+                _measuredPowerText = mwNew.ToString("G", CultureInfo.InvariantCulture);
+            }
+
+            _profileName = !string.IsNullOrWhiteSpace(_targetPowerText)
+                ? BuildAutoSuggestedName()
+                : ModelName;
         }
     }
 

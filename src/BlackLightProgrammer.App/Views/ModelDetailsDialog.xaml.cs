@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Input;
 using BlackLightProgrammer.App.ViewModels;
 
 namespace BlackLightProgrammer.App.Views;
@@ -19,6 +20,14 @@ public partial class ModelDetailsDialog : Window
             .Select(d => new ModelDetailRow(d.Key, d.Value))
             .ToArray();
         DetailsGrid.ItemsSource = rows;
+    }
+
+    private void OnHeaderMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == MouseButtonState.Pressed)
+        {
+            DragMove();
+        }
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e)

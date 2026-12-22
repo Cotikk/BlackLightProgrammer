@@ -13,7 +13,7 @@ namespace BlackLightProgrammer.App.Views;
 
 public partial class CurvePreviewControl : UserControl
 {
-    private const double PadLeft = 42;
+    private const double PadLeft = 48;
     private const double PadRight = 16;
     private const double PadTop = 14;
     private const double PadBottom = 24;
@@ -93,6 +93,11 @@ public partial class CurvePreviewControl : UserControl
         {
             ThemeService.ThemeChanged += OnThemeChanged;
             _themeHooked = true;
+        }
+
+        if (_boundItem is null && DataContext is ParameterItemViewModel item)
+        {
+            AttachItem(item);
         }
 
         RedrawCurve();
@@ -348,7 +353,7 @@ public partial class CurvePreviewControl : UserControl
                 yVal.ToString("0.##", CultureInfo.InvariantCulture),
                 x: 0,
                 y: y - 7,
-                width: PadLeft - 8,
+                width: PadLeft - 12,
                 TextAlignment.Right);
 
             var x = Snap(PadLeft + plotWidth * frac);

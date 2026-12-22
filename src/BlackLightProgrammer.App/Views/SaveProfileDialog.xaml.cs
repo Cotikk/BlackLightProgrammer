@@ -53,6 +53,14 @@ public partial class SaveProfileDialog : Window
         }
     }
 
+    private void OnHeaderMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == MouseButtonState.Pressed)
+        {
+            DragMove();
+        }
+    }
+
     private void OnCancelClick(object sender, RoutedEventArgs e)
     {
         DialogResult = false;

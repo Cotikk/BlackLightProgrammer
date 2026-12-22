@@ -52,9 +52,10 @@
                     Background="{DynamicResource Brush_ChartCanvas}"
                     BorderBrush="{DynamicResource Brush_Border}"
                     BorderThickness="1"
-                    CornerRadius="5">
+                    CornerRadius="5"
+                    ClipToBounds="True">
                 <Canvas x:Name="PlotCanvas"
-                        MinHeight="140"
+                        MinHeight="135"
                         ClipToBounds="True"
                         Background="Transparent"
                         SizeChanged="OnPlotCanvasSizeChanged"
@@ -90,6 +91,7 @@
                 </StackPanel>
 
                 <DataGrid Grid.Row="1"
+                          MinHeight="80"
                           MaxHeight="130"
                           ItemsSource="{Binding CurvePoints}"
                           SelectedItem="{Binding SelectedCurvePoint}"

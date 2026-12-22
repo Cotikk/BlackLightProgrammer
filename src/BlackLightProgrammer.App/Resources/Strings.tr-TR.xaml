@@ -450,4 +450,41 @@
     <sys:String x:Key="Str_ProfileCategoryUncategorized">Kategorisiz</sys:String>
     <sys:String x:Key="Str_ProfileToggleSidebarTooltip">Kategori panelini gizle/göster</sys:String>
 
+    <!-- Wattmeter Calibration Assistant -->
+    <sys:String x:Key="Str_CalibToggleButton">Watt Kalibrasyonu</sys:String>
+    <sys:String x:Key="Str_CalibToggleTooltip">Wattmetre ölçümüne göre hedef güç için gereken mA değerini hesaplar</sys:String>
+    <sys:String x:Key="Str_CalibTitle">Wattmetre → mA Kalibrasyon Yardımcısı</sys:String>
+    <sys:String x:Key="Str_CalibMethodOnePoint">1-Nokta Orantılı</sys:String>
+    <sys:String x:Key="Str_CalibMethodTwoPoint">2-Nokta Doğrusal</sys:String>
+    <sys:String x:Key="Str_CalibCurrentLabel">Mevcut Akım</sys:String>
+    <sys:String x:Key="Str_CalibMeasuredLabel">Wattmetrede Görülen (W)</sys:String>
+    <sys:String x:Key="Str_CalibTargetLabel">Hedef Güç (W)</sys:String>
+    <sys:String x:Key="Str_CalibRecommendedLabel">Önerilen Akım</sys:String>
+    <sys:String x:Key="Str_CalibBtnApply">Editöre Uygula</sys:String>
+    <sys:String x:Key="Str_CalibBtnApplyAndWrite">Uygula &amp; Yaz</sys:String>
+    <sys:String x:Key="Str_CalibBtnTransferProfile">Profil Kaydet'e Aktar</sys:String>
+    <sys:String x:Key="Str_CalibBtnClearHistory">Geçmişi Temizle</sys:String>
+    <sys:String x:Key="Str_CalibClampMinFormat">Hesaplanan değer ({0} mA) sürücü alt sınırının altında — {1} mA değerine sabitlendi.</sys:String>
+    <sys:String x:Key="Str_CalibClampMaxFormat">Hesaplanan değer ({0} mA) sürücü üst sınırının üzerinde — {1} mA değerine sabitlendi.</sys:String>
+    <sys:String x:Key="Str_CalibTargetReachedFormat">Hedefe ulaşıldı! ({0} W ≈ {1} W, sapma {2} W)</sys:String>
+    <sys:String x:Key="Str_CalibFormulaHint">Wattmetrede gördüğünüz ve hedeflediğiniz gücü (W) girin; önerilen mA anında hesaplanır.</sys:String>
+    <sys:String x:Key="Str_CalibFormulaOnePointFormat">Formül: {0} × ({1} / {2}) = {3} → {4} mA</sys:String>
+    <sys:String x:Key="Str_CalibFormulaTwoPointFormat">Eğim m = {0} W/mA  •  {1} + ({2} − {3}) / {0} = {4} → {5} mA</sys:String>
+    <sys:String x:Key="Str_CalibHistoryHeader">Kalibrasyon Denemeleri</sys:String>
+    <sys:String x:Key="Str_CalibHistoryColTrial">#</sys:String>
+    <sys:String x:Key="Str_CalibHistoryColCurrent">Akım</sys:String>
+    <sys:String x:Key="Str_CalibHistoryColMeasured">Ölçülen</sys:String>
+    <sys:String x:Key="Str_CalibHistoryColError">Fark</sys:String>
+    <sys:String x:Key="Str_CalibHistoryColMethod">Yöntem</sys:String>
+
+    <!-- QA Polish Additions -->
+    <sys:String x:Key="Str_EmptyStateOpenProfiles">Profillere Göz At...</sys:String>
+    <sys:String x:Key="Str_ProfileStatusLoadingFormat">Profil yükleniyor: {0}...</sys:String>
+    <sys:String x:Key="Str_ProfileAutoDisconnectedTooltip">Auto Başlat için önce bir programlayıcıya bağlanın.</sys:String>
+    <sys:String x:Key="Str_PortPlaceholderNone">Port bulunamadı</sys:String>
+    <sys:String x:Key="Str_OptionsNoPortHint">Port seçildiğinde marka eşleştirme ve DALI/kanal seçenekleri etkinleşir.</sys:String>
+    <sys:String x:Key="Str_ConnPortsEmpty">Algılanan port veya programlayıcı yok. Cihazı bağlayıp Yenile'ye tıklayın.</sys:String>
+    <sys:String x:Key="Str_CaptureEmptyState">Henüz kayıt yok — sürücü okuma/yazma trafiği burada canlı görünür.</sys:String>
+    <sys:String x:Key="Str_SettingsOpenFolder">Klasörü Aç</sys:String>
+
 </ResourceDictionary>

@@ -95,6 +95,12 @@ public partial class OutputOperatingWindowControl : UserControl
             _eventsHooked = true;
         }
 
+        if (_boundVm is null && DataContext is OutputOperatingWindowViewModel vm)
+        {
+            _boundVm = vm;
+            _boundVm.WindowChanged += OnWindowChanged;
+        }
+
         Redraw();
     }
 

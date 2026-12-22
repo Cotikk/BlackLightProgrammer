@@ -299,6 +299,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         DeviceBar = new DeviceBarViewModel();
         ParameterEditor = new ParameterEditorViewModel();
+        WattCalibrator = new WattmeterCalibratorViewModel(
+            ParameterEditor,
+            canWriteDriver: () => CanWriteDriver,
+            writeDriverAsync: () => WriteDriverAsync(),
+            openSaveProfileWithCalibration: (targetW, measuredW) =>
+                SaveProfileWithDialogCore(
+                    seedProfile: ActiveProfile,
+                    saveAsNew: ActiveProfile is null,
+                    overrideTargetPowerW: targetW,
+                    overrideMeasuredPowerW: measuredW));
         CaptureConsole = new CaptureConsoleViewModel();
 
         _statusText = AppStrings.Get("Str_StatusReady");
@@ -341,6 +351,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public ParameterEditorViewModel ParameterEditor { get; }
 
+    public WattmeterCalibratorViewModel WattCalibrator { get; }
+
     public CaptureConsoleViewModel CaptureConsole { get; }
 
     public ObservableCollection<CatalogModelItemViewModel> AllModels { get; } = new();
@@ -363,12 +375,43 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public bool HasFilteredModels => FilteredModels.Count > 0;
 
-    public bool IsProgrammingTabActive => SelectedTabIndex == (int)WorkspaceTab.Programming;
-    public bool IsProfilesTabActive => SelectedTabIndex == (int)WorkspaceTab.Profiles;
-    public bool IsModelCatalogTabActive => SelectedTabIndex == (int)WorkspaceTab.ModelCatalog;
-    public bool IsConnectionTabActive => SelectedTabIndex == (int)WorkspaceTab.ConnectionAndDevice;
-    public bool IsLogsTabActive => SelectedTabIndex == (int)WorkspaceTab.Logs;
-    public bool IsSettingsTabActive => SelectedTabIndex == (int)WorkspaceTab.Settings;
+    public bool ShowCatalogEmptyMessage => IsCatalogLoaded && !IsCatalogLoading && !HasFilteredModels;
+
+    public bool IsProgrammingTabActive
+    {
+        get => SelectedTabIndex == (int)WorkspaceTab.Programming;
+        set { if (value) SelectedTabIndex = (int)WorkspaceTab.Programming; }
+    }
+
+    public bool IsProfilesTabActive
+    {
+        get => SelectedTabIndex == (int)WorkspaceTab.Profiles;
+        set { if (value) SelectedTabIndex = (int)WorkspaceTab.Profiles; }
+    }
+
+    public bool IsModelCatalogTabActive
+    {
+        get => SelectedTabIndex == (int)WorkspaceTab.ModelCatalog;
+        set { if (value) SelectedTabIndex = (int)WorkspaceTab.ModelCatalog; }
+    }
+
+    public bool IsConnectionTabActive
+    {
+        get => SelectedTabIndex == (int)WorkspaceTab.ConnectionAndDevice;
+        set { if (value) SelectedTabIndex = (int)WorkspaceTab.ConnectionAndDevice; }
+    }
+
+    public bool IsLogsTabActive
+    {
+        get => SelectedTabIndex == (int)WorkspaceTab.Logs;
+        set { if (value) SelectedTabIndex = (int)WorkspaceTab.Logs; }
+    }
+
+    public bool IsSettingsTabActive
+    {
+        get => SelectedTabIndex == (int)WorkspaceTab.Settings;
+        set { if (value) SelectedTabIndex = (int)WorkspaceTab.Settings; }
+    }
 
     public bool IsProfileBrandFilterAll => string.Equals(ProfileBrandFilterKey, "All", StringComparison.OrdinalIgnoreCase);
     public bool IsProfileBrandFilterSosen => string.Equals(ProfileBrandFilterKey, "sosen", StringComparison.OrdinalIgnoreCase);
@@ -638,7 +681,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     partial void OnSelectedTransportFilterChanged(TransportFilterOption? value) => ApplyModelFilter();
 
-    partial void OnIsCatalogLoadedChanged(bool value) => OnPropertyChanged(nameof(CatalogCountText));
+    partial void OnIsCatalogLoadedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CatalogCountText));
+        OnPropertyChanged(nameof(ShowCatalogEmptyMessage));
+    }
+
+    partial void OnIsCatalogLoadingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowCatalogEmptyMessage));
+    }
 
     partial void OnIsBusyChanged(bool value)
     {
@@ -1805,6 +1857,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private void NotifyAutoModeProperties()
     {
         OnPropertyChanged(nameof(CanToggleAutoMode));
+        OnPropertyChanged(nameof(CanStartProfileAutoMode));
+        OnPropertyChanged(nameof(ProfileAutoStartTooltip));
         OnPropertyChanged(nameof(CanEditAutoBatchTarget));
         OnPropertyChanged(nameof(CanResetAutoCounters));
         OnPropertyChanged(nameof(CanDismissAutoModeBar));
@@ -2708,6 +2762,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         DeviceBar.RefreshLocalization();
         CaptureConsole.RefreshLocalization();
         ParameterEditor.RefreshLocalization();
+        WattCalibrator.RefreshLocalization();
 
         foreach (var card in AllProfiles)
         {
@@ -2717,6 +2772,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ApplyProfileFilterAndSorting();
         OnPropertyChanged(nameof(ProfilesCountText));
         OnPropertyChanged(nameof(ProfilesLiveDriverBannerText));
+        OnPropertyChanged(nameof(ProfileAutoStartTooltip));
     }
 
     private void OnDeviceBarPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -3466,6 +3522,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         OnPropertyChanged(nameof(HasFilteredModels));
+        OnPropertyChanged(nameof(ShowCatalogEmptyMessage));
         OnPropertyChanged(nameof(CatalogCountText));
 
         if (!string.IsNullOrWhiteSpace(previousSelectedId))
@@ -3532,6 +3589,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ImportProfilesCommand.NotifyCanExecuteChanged();
         ExportProfilesZipCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanToggleAutoMode));
+        OnPropertyChanged(nameof(CanStartProfileAutoMode));
+        OnPropertyChanged(nameof(ProfileAutoStartTooltip));
         OnPropertyChanged(nameof(CanEditAutoBatchTarget));
         OnPropertyChanged(nameof(CanResetAutoCounters));
         OnPropertyChanged(nameof(CanDismissAutoModeBar));
@@ -3539,6 +3598,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         WriteProgrammerCommand.NotifyCanExecuteChanged();
         ResetDefaultsCommand.NotifyCanExecuteChanged();
         LoadCatalogModelCommand.NotifyCanExecuteChanged();
+        WattCalibrator.NotifyCanWriteChanged();
     }
 
     private async Task ExecuteSafeAsync(Func<Task> action)
@@ -3921,7 +3981,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
-    private void SaveProfileWithDialogCore(LuminaireProfile? seedProfile, bool saveAsNew)
+    private void SaveProfileWithDialogCore(
+        LuminaireProfile? seedProfile,
+        bool saveAsNew,
+        double? overrideTargetPowerW = null,
+        double? overrideMeasuredPowerW = null)
     {
         if (!CanSaveProfile || ParameterEditor.Schema is null)
         {
@@ -3936,7 +4000,17 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var existingFamilies = AllProfiles
             .Select(c => c.ResolvedFamily)
             .Where(f => !string.IsNullOrWhiteSpace(f));
-        var dialogVm = new SaveProfileDialogViewModel(schema, currentDisplay, diffs.Count, seedProfile, existingFamilies);
+        var useCalibFallback = seedProfile is null && (WattCalibrator.IsOpen || WattCalibrator.HasTrials);
+        var prefillTargetW = overrideTargetPowerW ?? (useCalibFallback ? WattCalibrator.ParsedTargetPowerW : null);
+        var prefillMeasuredW = overrideMeasuredPowerW ?? (useCalibFallback ? WattCalibrator.ParsedMeasuredPowerW : null);
+        var dialogVm = new SaveProfileDialogViewModel(
+            schema,
+            currentDisplay,
+            diffs.Count,
+            seedProfile,
+            existingFamilies,
+            prefillTargetW,
+            prefillMeasuredW);
         if (ShowSaveProfileDialogHandler is not null && ShowSaveProfileDialogHandler(dialogVm) != true)
         {
             return;
@@ -3988,11 +4062,36 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         StatusText = AppStrings.Format("Str_ProfileStatusSavedFormat", saved.ProfileName);
     }
 
+    public bool CanStartProfileAutoMode => !IsBusy && DeviceBar.IsConnected;
+
+    public string ProfileAutoStartTooltip => DeviceBar.IsConnected
+        ? AppStrings.Get("Str_ProfileBtnAutoStart")
+        : AppStrings.Get("Str_ProfileAutoDisconnectedTooltip");
+
+    [RelayCommand]
+    private void OpenAppDataFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppDataDirectory);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = AppDataDirectory,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusText = AppStrings.Format("Str_StatusErrorFormat", ex.Message);
+        }
+    }
+
     private async Task LoadProfileToEditorInternalAsync(LuminaireProfile profile, bool startAutoModeAfterLoad)
     {
         var loadedSuccessfully = false;
         await ExecuteSafeAsync(async () =>
         {
+            StatusText = AppStrings.Format("Str_ProfileStatusLoadingFormat", profile.ProfileName);
             var binding = profile.DriverBinding;
             var sameSchemaAlreadyLoaded =
                 ParameterEditor.Schema is { } existingSchema &&

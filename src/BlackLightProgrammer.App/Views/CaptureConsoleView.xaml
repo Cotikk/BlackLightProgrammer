@@ -47,12 +47,30 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <TextBox Width="250"
-                             Text="{Binding CaptureConsole.SearchText, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="{DynamicResource Str_CaptureSearchPlaceholder}"
-                             FontSize="12"
-                             Padding="8,4"
-                             Margin="0,0,10,0" />
+                    <Grid Width="250" Margin="0,0,10,0">
+                        <TextBox x:Name="CaptureSearchBox"
+                                 Text="{Binding CaptureConsole.SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="{DynamicResource Str_CaptureSearchPlaceholder}"
+                                 FontSize="12"
+                                 Padding="8,4" />
+                        <TextBlock Text="{DynamicResource Str_CaptureSearchPlaceholder}"
+                                   Foreground="{DynamicResource Brush_TextMuted}"
+                                   FontSize="11.5"
+                                   Padding="10,0,8,0"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=CaptureSearchBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
                     <CheckBox Content="{DynamicResource Str_CaptureAutoScroll}"
                               IsChecked="{Binding CaptureConsole.AutoScroll}"
                               VerticalAlignment="Center"
@@ -85,9 +103,9 @@
                 </StackPanel>
             </DockPanel>
 
-            <DataGrid x:Name="CaptureGrid"
-                      Grid.Row="2"
-                      ItemsSource="{Binding CaptureConsole.FilteredEntries}"
+            <Grid Grid.Row="2">
+                <DataGrid x:Name="CaptureGrid"
+                          ItemsSource="{Binding CaptureConsole.FilteredEntries}"
                       AutoGenerateColumns="False"
                       IsReadOnly="True"
                       CanUserAddRows="False"
@@ -175,6 +193,24 @@
                         </DataGridTextColumn>
                     </DataGrid.Columns>
                 </DataGrid>
+                <TextBlock Text="{DynamicResource Str_CaptureEmptyState}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush_TextMuted}"
+                           FontSize="12.5"
+                           IsHitTestVisible="False">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CaptureConsole.HasEntries}" Value="False">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
         </Grid>
     </Border>
 </UserControl>
