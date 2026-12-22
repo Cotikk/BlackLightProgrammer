@@ -351,6 +351,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public bool IsProfileBrandFilterSosen => string.Equals(ProfileBrandFilterKey, "sosen", StringComparison.OrdinalIgnoreCase);
     public bool IsProfileBrandFilterT4tp => string.Equals(ProfileBrandFilterKey, "t4tp", StringComparison.OrdinalIgnoreCase);
     public bool IsProfileBrandFilterMultiProg => string.Equals(ProfileBrandFilterKey, "multiprog", StringComparison.OrdinalIgnoreCase);
+    public bool IsProfileBrandFilterTridonic => string.Equals(ProfileBrandFilterKey, "tridonic", StringComparison.OrdinalIgnoreCase);
 
     public bool HasAnyProfiles => AllProfiles.Count > 0;
     public bool HasFilteredProfiles => FilteredProfiles.Count > 0;
@@ -384,6 +385,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public bool IsBrandFilterSosen => string.Equals(CatalogBrandFilterKey, "sosen", StringComparison.OrdinalIgnoreCase);
     public bool IsBrandFilterT4tp => string.Equals(CatalogBrandFilterKey, "t4tp", StringComparison.OrdinalIgnoreCase);
     public bool IsBrandFilterMultiProg => string.Equals(CatalogBrandFilterKey, "multiprog", StringComparison.OrdinalIgnoreCase);
+    public bool IsBrandFilterTridonic => string.Equals(CatalogBrandFilterKey, "tridonic", StringComparison.OrdinalIgnoreCase);
     public bool ShowCatalogBrandFilters => !AllowManualBrandSelection;
 
     public string CatalogCountText => IsCatalogLoaded
@@ -552,6 +554,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(IsProfileBrandFilterSosen));
         OnPropertyChanged(nameof(IsProfileBrandFilterT4tp));
         OnPropertyChanged(nameof(IsProfileBrandFilterMultiProg));
+        OnPropertyChanged(nameof(IsProfileBrandFilterTridonic));
         ApplyProfileFilterAndSorting();
     }
 
@@ -588,6 +591,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(IsBrandFilterSosen));
         OnPropertyChanged(nameof(IsBrandFilterT4tp));
         OnPropertyChanged(nameof(IsBrandFilterMultiProg));
+        OnPropertyChanged(nameof(IsBrandFilterTridonic));
         ApplyModelFilter();
     }
 

@@ -11,7 +11,8 @@ public static class VendorFileExtensionRouter
         ".mdl",
         ".osrtup",
         ".osrtux",
-        ".ini"
+        ".ini",
+        ".trgf"
     ];
 
     public static string? ResolveBrandForFilePath(string? filePath)
@@ -32,6 +33,7 @@ public static class VendorFileExtensionRouter
             ".ssl" or ".mdl" => "sosen",
             ".osrtup" or ".osrtux" => "t4tp",
             ".ini" => "multiprog",
+            ".trgf" => "tridonic",
             _ => null
         };
     }
@@ -48,6 +50,7 @@ public static class VendorFileExtensionRouter
             "sosen" => "Sosen",
             "t4tp" => "T4TP",
             "multiprog" => "Multi-Prog",
+            "tridonic" => "Tridonic",
             _ => brandId.Trim()
         };
     }
@@ -64,6 +67,7 @@ public static class VendorFileExtensionRouter
             "sosen" => "SOSEN",
             "t4tp" => "T4TP",
             "multiprog" => "MULTI-PROG",
+            "tridonic" => "TRIDONIC",
             _ => brandId.Trim().ToUpperInvariant()
         };
     }
@@ -79,6 +83,7 @@ public static class VendorFileExtensionRouter
                 "sosen" => "Sosen",
                 "t4tp" => "Inventronics (T4TP)",
                 "multiprog" => "Inventronics (Multi-Prog)",
+                "tridonic" => "Tridonic",
                 _ => FormatBrandDisplayName(brandId)
             };
         }

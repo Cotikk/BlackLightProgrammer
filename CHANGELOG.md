@@ -2,6 +2,25 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.6.0] - 2026-12-22
+
+**Tridonic FEIG NFC Sürücü Desteği:** FEIG `ID CPR30-USB` NFC okuyucu üzerinden Tridonic LED sürücüleri için tam okuma/yazma, doğrulama, `.trgf` dosya içe/dışa aktarma, 606 modelli çevrimdışı katalog ve kategorili dinamik parametre paneli eklendi.
+
+### Yenilikler
+- **Tridonic x86 İzole Adaptör (`BlackLightProgrammer.Adapter.Tridonic`):**
+  - `companionSUITE` v3.15.2 kurulumundan ayıklanan hafif çalışma zamanı DLL'leri (`scripts/stage-tridonic-vendor.ps1`) izole `AssemblyLoadContext` ile `.NET 8 win-x86` altında çalıştırılır.
+  - **FEIG NFC (`ID CPR30-USB`):** `TridonicNfcServices` üzerinden okuyucu keşfi, `Setup_CPR30` RF yapılandırması, `Driver` / `DriverTag` etiket envanteri, 8 baytlık yazma blokları, zorunlu bayt-bayt geri okuma doğrulaması ve okuyucu sesli/LED geri bildirimi desteklenir.
+- **606 Modelli Çevrimdışı Katalog ve Şema Çözümleme (`TridonicCatalogStore`):**
+  - `DeviceServiceData.FileRepository.TridonicDevices.trif` üzerinden 606 Tridonic modeli GTIN-13 / sipariş numarası ile eşlenir.
+  - Şemalar sırasıyla yerel `.trgf` önbelleğinden, `ProgramData\Tridonic\deviceCONFIGURATOR\DeviceData` dizininden veya gömülü 7 `.trdpf` şablonundan çözülür.
+- **`.trgf` İçe/Dışa Aktarma (`TridonicTrgfCodec`, `VendorFileExtensionRouter`):**
+  - `.trgf` dosyaları ZipCrypto ve `DataContractSerializer` ile kayıpsız okunur ve yazılır; sürükle-bırak ve dosya seçicide `.trgf` otomatik olarak **Tridonic** markasına yönlendirilir.
+- **Kategorili Dinamik Parametre Paneli (`TridonicSchemaMapper`):**
+  - Tüm desteklenen sürücü fonksiyonları kategori sekmeleri ve kategori bazlı kısmi programlama kutucuklarıyla gösterilir; LED akımı `output_current_ma` / `cur` kanonik anahtarıyla eşlenir ve salt okunur `Device Info` sekmesi eklenir.
+- **Otomatik Keşif, Armatür Profilleri ve Auto Mode Entegrasyonu:**
+  - `tridonic.com` NDEF imzası + GTIN ile Aşama 1/2 otomatik tanıma (`DeviceRouterService`), 8 baytlık ST25DV UID tekilleştirmeli Auto Mode (Faz D) ve **Tridonic** filtre rozetleri (`MainWindow`, `ProfilesView`) eklendi.
+  - `HeaderBlockReader` ofseti (`1`) ve TransferBuffer TLV (`blockId=0x01`, little-endian) çözücüsü gerçek Wireshark yakalamasıyla bit düzeyinde doğrulandı (`01 01 4C 4D 03 15 04 04 01 F4 01 04 16 9A 13 00`).
+
 ## [v0.5.1] - 2026-12-21
 
 **USB Tak/Çıkar Otomatik Bağlanma ve Birleşik `Inventronics` Etiket Düzeltmesi:** Sosen ↔ Inventronics programlayıcı geçişlerinde canlı USB algılama, otomatik bağlanma ve üst rozet güncellemesi düzeltildi.

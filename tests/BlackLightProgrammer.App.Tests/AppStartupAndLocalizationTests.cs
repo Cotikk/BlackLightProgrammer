@@ -310,6 +310,7 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
         Assert.Equal(ProgrammerHardwareKind.InventronicsPrgMul2, probed.Single(p => p.Port.PortId == "COM4").HardwareKind);
         Assert.Equal(ProgrammerHardwareKind.SosenCom, probed.Single(p => p.Port.PortId == "COM7").HardwareKind);
         Assert.Equal(ProgrammerHardwareKind.FeigNfc, probed.Single(p => p.Port.PortId == "FEIG-USB-0").HardwareKind);
+        Assert.Contains("tridonic", probed.Single(p => p.Port.PortId == "FEIG-USB-0").CandidateBrandIds);
 
         // Connected COM4 is not re-probed when hot-plug refresh runs.
         var beforeCalls = fakeProbe.ProbeCount;
@@ -372,6 +373,15 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
         Assert.Equal("Inventronics", VendorFileExtensionRouter.FormatActiveProgrammerBadge(null, ProgrammerHardwareKind.InventronicsPrgMul2));
         Assert.Equal("Inventronics (T4TP)", VendorFileExtensionRouter.FormatActiveProgrammerBadge("t4tp"));
         Assert.Equal("Inventronics (Multi-Prog)", VendorFileExtensionRouter.FormatActiveProgrammerBadge("multiprog"));
+        Assert.Equal("Tridonic", VendorFileExtensionRouter.FormatActiveProgrammerBadge("tridonic"));
+    }
+
+    [Fact]
+    public void AdapterRegistry_RegistersTridonicAdapter()
+    {
+        var leaseManager = new TransportLeaseManager();
+        var registry = new AdapterRegistry(leaseManager);
+        Assert.Contains("tridonic", registry.RegisteredBrands);
     }
 
     [Fact]

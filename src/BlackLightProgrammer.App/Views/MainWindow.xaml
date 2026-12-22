@@ -647,6 +647,11 @@
                                                   IsChecked="{Binding IsBrandFilterMultiProg, Mode=OneWay}"
                                                   Command="{Binding SelectCatalogBrandFilterCommand}"
                                                   CommandParameter="multiprog" />
+                                    <ToggleButton Content="Tridonic"
+                                                  Style="{DynamicResource FilterPillButtonStyle}"
+                                                  IsChecked="{Binding IsBrandFilterTridonic, Mode=OneWay}"
+                                                  Command="{Binding SelectCatalogBrandFilterCommand}"
+                                                  CommandParameter="tridonic" />
                                 </StackPanel>
                             </StackPanel>
 

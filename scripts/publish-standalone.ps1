@@ -97,6 +97,7 @@ $protectedDirs = @(
     (Join-Path $normalizedRepoRoot 'SosenProgrammerV2_V02.261104'),
     (Join-Path $normalizedRepoRoot 'T4TP'),
     (Join-Path $normalizedRepoRoot 'Inventronics-Multi-Programmer-Setup-1-1'),
+    (Join-Path $normalizedRepoRoot 'Tridonic'),
     (Join-Path $normalizedRepoRoot 'src'),
     (Join-Path $normalizedRepoRoot 'tests'),
     (Join-Path $normalizedRepoRoot 'scripts'),
@@ -135,11 +136,13 @@ $appProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.App\BlackL
 $sosenProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.Sosen\BlackLightProgrammer.Adapter.Sosen.csproj'
 $t4tpProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.T4TP\BlackLightProgrammer.Adapter.T4TP.csproj'
 $multiProgProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.MultiProg\BlackLightProgrammer.Adapter.MultiProg.csproj'
+$tridonicProject = Join-Path $normalizedRepoRoot 'src\BlackLightProgrammer.Adapter.Tridonic\BlackLightProgrammer.Adapter.Tridonic.csproj'
 
 $adaptersOutput = Join-Path $resolvedOutput 'adapters'
 $sosenVendorOutput = Join-Path $resolvedOutput 'vendors\sosen'
 $t4tpVendorOutput = Join-Path $resolvedOutput 'vendors\t4tp'
 $multiProgVendorOutput = Join-Path $resolvedOutput 'vendors\multiprog'
+$tridonicVendorOutput = Join-Path $resolvedOutput 'vendors\tridonic'
 
 $commonPublishProps = @(
     '-p:DebugType=None',
@@ -186,6 +189,13 @@ Write-Output "Publishing BlackLightProgrammer.Adapter.MultiProg ($Configuration,
 dotnet publish $multiProgProject -c $Configuration -r win-x86 --self-contained true @commonPublishProps -o $adaptersOutput
 if ($LASTEXITCODE -ne 0) {
     [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.MultiProg (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
+Write-Output "Publishing BlackLightProgrammer.Adapter.Tridonic ($Configuration, win-x86, shared runtime)..."
+dotnet publish $tridonicProject -c $Configuration -r win-x86 --self-contained true @commonPublishProps -o $adaptersOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: dotnet publish failed for BlackLightProgrammer.Adapter.Tridonic (exit code $LASTEXITCODE).")
     exit $LASTEXITCODE
 }
 
@@ -248,12 +258,27 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+$tridonicStageScript = Join-Path $normalizedRepoRoot 'scripts\stage-tridonic-vendor.ps1'
+if (-not (Test-Path -LiteralPath $tridonicStageScript -PathType Leaf)) {
+    [Console]::Error.WriteLine("ERROR: Tridonic vendor staging script not found: '$tridonicStageScript'")
+    exit 1
+}
+
+Write-Output "Staging Tridonic vendor runtime into '$tridonicVendorOutput'..."
+$global:LASTEXITCODE = 0
+& $tridonicStageScript -TargetDir $tridonicVendorOutput
+if ($LASTEXITCODE -ne 0) {
+    [Console]::Error.WriteLine("ERROR: stage-tridonic-vendor.ps1 failed (exit code $LASTEXITCODE).")
+    exit $LASTEXITCODE
+}
+
 $requiredOutputs = @(
     'BlackLightProgrammer.App.exe',
     'coreclr.dll',
     'adapters\BlackLightProgrammer.Adapter.Sosen.exe',
     'adapters\BlackLightProgrammer.Adapter.T4TP.exe',
     'adapters\BlackLightProgrammer.Adapter.MultiProg.exe',
+    'adapters\BlackLightProgrammer.Adapter.Tridonic.exe',
     'adapters\coreclr.dll',
     'vendors\sosen\Programmer3.dll',
     'vendors\sosen\Config\CfgFeig.ini',
@@ -264,7 +289,12 @@ $requiredOutputs = @(
     'vendors\t4tp\onprem\ddstoreapi\DDStoreApi.dll',
     'vendors\t4tp\onprem\ddf2ffconverter\python.exe',
     'vendors\multiprog\multiprog-catalog.json',
-    'vendors\multiprog\ProductName\Intelligent Driver\Communication.dll'
+    'vendors\multiprog\ProductName\Intelligent Driver\Communication.dll',
+    'vendors\tridonic\DeviceServiceData.dll',
+    'vendors\tridonic\Common.CompanionSuite.dll',
+    'vendors\tridonic\TridonicNfcServices.dll',
+    'vendors\tridonic\fedm.dll',
+    'vendors\tridonic\feusb.dll'
 )
 
 foreach ($relPath in $requiredOutputs) {

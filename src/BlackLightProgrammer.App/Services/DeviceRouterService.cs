@@ -86,7 +86,7 @@ public sealed class DeviceRouterService
                     Port: port,
                     HardwareKind: ProgrammerHardwareKind.FeigNfc,
                     FriendlyProgrammerLabel: "FEIG NFC",
-                    CandidateBrandIds: ["t4tp", "multiprog", "sosen"],
+                    CandidateBrandIds: ["tridonic", "t4tp", "multiprog", "sosen"],
                     IsConfirmedProgrammer: true);
                 _probeCache[port.PortId] = nfcInfo;
                 results.Add(nfcInfo);
@@ -165,7 +165,7 @@ public sealed class DeviceRouterService
                 FriendlyProgrammerLabel: null,
                 CandidateBrandIds: !string.IsNullOrWhiteSpace(port.SuggestedBrandId)
                     ? [port.SuggestedBrandId]
-                    : ["sosen", "multiprog", "t4tp"],
+                    : ["sosen", "multiprog", "t4tp", "tridonic"],
                 IsConfirmedProgrammer: !string.IsNullOrWhiteSpace(port.SuggestedBrandId))
         };
     }

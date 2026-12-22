@@ -9,6 +9,7 @@ public sealed class AdapterRegistry : IAsyncDisposable
     private static readonly TimeSpan SosenRpcTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan T4tpRpcTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan MultiProgRpcTimeout = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan TridonicRpcTimeout = TimeSpan.FromSeconds(90);
 
     private readonly TransportLeaseManager _leaseManager;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
@@ -26,6 +27,7 @@ public sealed class AdapterRegistry : IAsyncDisposable
             Register(CreateSosenAdapterSpec());
             Register(CreateT4tpAdapterSpec());
             Register(CreateMultiProgAdapterSpec());
+            Register(CreateTridonicAdapterSpec());
         }
     }
 
@@ -424,6 +426,84 @@ public sealed class AdapterRegistry : IAsyncDisposable
         return CreateLaunchSpecForTarget("multiprog", fallbackExe, environment);
     }
 
+    public static AdapterLaunchSpec CreateTridonicAdapterSpec()
+    {
+        var baseDir = AppContext.BaseDirectory;
+        var vendorRoot = ResolveTridonicVendorRoot(baseDir);
+
+        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["TRIDONIC_VENDOR_ROOT"] = vendorRoot
+        };
+
+        var x86Root = ResolveX86DotnetRoot();
+        if (!string.IsNullOrWhiteSpace(x86Root))
+        {
+            environment["DOTNET_ROOT_X86"] = x86Root;
+            environment["DOTNET_ROOT(x86)"] = x86Root;
+        }
+
+        var standaloneCandidates = new[]
+        {
+            Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.Tridonic.exe"),
+            Path.Combine(baseDir, "adapters", "tridonic", "BlackLightProgrammer.Adapter.Tridonic.exe"),
+            Path.Combine(baseDir, "BlackLightProgrammer.Adapter.Tridonic.exe"),
+            Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.Tridonic.dll"),
+            Path.Combine(baseDir, "adapters", "tridonic", "BlackLightProgrammer.Adapter.Tridonic.dll"),
+            Path.Combine(baseDir, "BlackLightProgrammer.Adapter.Tridonic.dll")
+        };
+
+        foreach (var candidate in standaloneCandidates)
+        {
+            if (File.Exists(candidate))
+            {
+                return CreateLaunchSpecForTarget("tridonic", candidate, environment);
+            }
+        }
+
+        var isReleaseBuild = baseDir.Contains(
+            $"{Path.DirectorySeparatorChar}Release{Path.DirectorySeparatorChar}",
+            StringComparison.OrdinalIgnoreCase);
+        var configs = isReleaseBuild ? new[] { "Release", "Debug" } : new[] { "Debug", "Release" };
+
+        var devRelativeCandidates = new List<string>(8);
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.Tridonic", "bin", config, "net8.0", "win-x86", "BlackLightProgrammer.Adapter.Tridonic.exe"));
+        }
+
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.Tridonic", "bin", config, "net8.0", "BlackLightProgrammer.Adapter.Tridonic.exe"));
+        }
+
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.Tridonic", "bin", config, "net8.0", "win-x86", "BlackLightProgrammer.Adapter.Tridonic.dll"));
+        }
+
+        foreach (var config in configs)
+        {
+            devRelativeCandidates.Add(Path.Combine("src", "BlackLightProgrammer.Adapter.Tridonic", "bin", config, "net8.0", "BlackLightProgrammer.Adapter.Tridonic.dll"));
+        }
+
+        var current = new DirectoryInfo(baseDir);
+        for (var depth = 0; depth < 8 && current is not null; depth++, current = current.Parent)
+        {
+            foreach (var relative in devRelativeCandidates)
+            {
+                var fullPath = Path.Combine(current.FullName, relative);
+                if (File.Exists(fullPath))
+                {
+                    return CreateLaunchSpecForTarget("tridonic", fullPath, environment);
+                }
+            }
+        }
+
+        var fallbackExe = Path.Combine(baseDir, "adapters", "BlackLightProgrammer.Adapter.Tridonic.exe");
+        return CreateLaunchSpecForTarget("tridonic", fallbackExe, environment);
+    }
+
     internal static TimeSpan ResolveRpcTimeout(string brandId)
     {
         if (string.Equals(brandId, "sosen", StringComparison.OrdinalIgnoreCase))
@@ -439,6 +519,11 @@ public sealed class AdapterRegistry : IAsyncDisposable
         if (string.Equals(brandId, "multiprog", StringComparison.OrdinalIgnoreCase))
         {
             return MultiProgRpcTimeout;
+        }
+
+        if (string.Equals(brandId, "tridonic", StringComparison.OrdinalIgnoreCase))
+        {
+            return TridonicRpcTimeout;
         }
 
         return DefaultRpcTimeout;
@@ -470,6 +555,34 @@ public sealed class AdapterRegistry : IAsyncDisposable
         }
 
         return Path.Combine(baseDir, "vendors", "multiprog");
+    }
+
+    private static string ResolveTridonicVendorRoot(string baseDir)
+    {
+        var probeRoots = new List<string>(8);
+        var current = new DirectoryInfo(baseDir);
+        for (var depth = 0; depth < 8 && current is not null; depth++, current = current.Parent)
+        {
+            probeRoots.Add(Path.Combine(current.FullName, "vendors", "tridonic"));
+        }
+
+        foreach (var candidate in probeRoots)
+        {
+            if (File.Exists(Path.Combine(candidate, "DeviceServiceData.dll")))
+            {
+                return candidate;
+            }
+        }
+
+        foreach (var candidate in probeRoots)
+        {
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return Path.Combine(baseDir, "vendors", "tridonic");
     }
 
     private static string ResolveT4tpVendorRoot(string baseDir)
@@ -538,7 +651,8 @@ public sealed class AdapterRegistry : IAsyncDisposable
         {
             var isX86Brand = string.Equals(brandId, "sosen", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(brandId, "t4tp", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(brandId, "multiprog", StringComparison.OrdinalIgnoreCase);
+                             string.Equals(brandId, "multiprog", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(brandId, "tridonic", StringComparison.OrdinalIgnoreCase);
             var dotnetExe = isX86Brand
                 ? ResolveX86DotnetExecutable()
                 : ResolveDotnetExecutable();

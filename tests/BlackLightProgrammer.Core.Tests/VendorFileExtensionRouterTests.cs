@@ -12,11 +12,21 @@ public sealed class VendorFileExtensionRouterTests
     [InlineData("production.osrtup", "t4tp")]
     [InlineData("export.OSRTUX", "t4tp")]
     [InlineData("eum150.ini", "multiprog")]
+    [InlineData("96W-okbles.trgf", "tridonic")]
+    [InlineData("C:\\files\\driver.TRGF", "tridonic")]
     [InlineData("notes.txt", null)]
     [InlineData("", null)]
     public void ResolveBrandForFilePath_MapsSupportedVendorExtensions(string path, string? expectedBrand)
     {
         Assert.Equal(expectedBrand, VendorFileExtensionRouter.ResolveBrandForFilePath(path));
+    }
+
+    [Fact]
+    public void FormatActiveProgrammerBadge_SupportsTridonic()
+    {
+        Assert.Equal("Tridonic", VendorFileExtensionRouter.FormatActiveProgrammerBadge("tridonic"));
+        Assert.Equal("TRIDONIC", VendorFileExtensionRouter.FormatBrandBadge("tridonic"));
+        Assert.Equal("Tridonic", VendorFileExtensionRouter.FormatBrandDisplayName("tridonic"));
     }
 
     [Fact]

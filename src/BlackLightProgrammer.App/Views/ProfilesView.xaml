@@ -443,6 +443,11 @@
                                   IsChecked="{Binding IsProfileBrandFilterMultiProg, Mode=OneWay}"
                                   Command="{Binding SelectProfileBrandFilterCommand}"
                                   CommandParameter="multiprog" />
+                    <ToggleButton Content="Tridonic"
+                                  Style="{DynamicResource FilterPillButtonStyle}"
+                                  IsChecked="{Binding IsProfileBrandFilterTridonic, Mode=OneWay}"
+                                  Command="{Binding SelectProfileBrandFilterCommand}"
+                                  CommandParameter="tridonic" />
                 </StackPanel>
             </Grid>
 
