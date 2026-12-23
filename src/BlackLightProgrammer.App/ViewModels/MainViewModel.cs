@@ -103,6 +103,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly SemaphoreSlim _operationGate = new(1, 1);
 
     private AdapterProcessHost? _activeHost;
+    private readonly DriverReadWaitCoordinator _readWaitCoordinator = new();
+    private CancellationTokenSource? _waitReadCts;
+    private DateTimeOffset _waitReadStartedUtc;
+    private DriverReadWaitPhase _waitReadPhase = DriverReadWaitPhase.Idle;
+    private string? _waitReadLastModelId;
+    private bool _waitReadContactLost;
+    private DispatcherTimer? _waitReadElapsedTimer;
     private CancellationTokenSource? _autoModeCts;
     private Task? _autoModeTask;
     private string? _autoLastRawUniqueId;
@@ -213,6 +220,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     [ObservableProperty]
     private bool _isAutoAnonymousDriver;
+
+    [ObservableProperty]
+    private bool _isWaitingForDriverRead;
+
+    [ObservableProperty]
+    private bool _isReadingDetectedDriver;
+
+    [ObservableProperty]
+    private string _waitReadStatusText = string.Empty;
 
     [ObservableProperty]
     private string _profileSearchText = string.Empty;
@@ -486,10 +502,21 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ? AppStrings.Format("Str_WindowTitleFormat", VendorFileExtensionRouter.FormatBrandDisplayName(DeviceBar.SelectedBrandId))
         : AppStrings.Get("Str_AppTitle");
 
+    public bool IsReadDriverActive => IsWaitingForDriverRead || IsReadingDetectedDriver;
+
+    public string ReadDriverButtonText => IsWaitingForDriverRead
+        ? AppStrings.Get("Str_CancelWaitRead")
+        : IsReadingDetectedDriver
+            ? AppStrings.Get("Str_ReadingDriver")
+            : AppStrings.Get("Str_ReadDriver");
+
+    public bool ShowDaliMagicIdleHint => DeviceBar.IsDaliMagicConnected && !IsReadDriverActive;
+
     public bool CanReadDriver =>
-        !IsBusy &&
-        ((DeviceBar.IsConnected && (DeviceBar.IsAutoReadyMode || (DeviceBar.ActiveCapabilities?.SupportsDriverReadWrite ?? false))) ||
-         (!DeviceBar.IsConnected && DeviceBar.SelectedPort is not null));
+        IsWaitingForDriverRead ||
+        (!IsBusy &&
+         ((DeviceBar.IsConnected && (DeviceBar.IsAutoReadyMode || (DeviceBar.ActiveCapabilities?.SupportsDriverReadWrite ?? false))) ||
+          (!DeviceBar.IsConnected && DeviceBar.SelectedPort is not null)));
 
     public bool CanWriteDriver =>
         !IsBusy &&
@@ -960,6 +987,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         if (IsBusy)
         {
+            if (IsWaitingForDriverRead &&
+                DeviceBar.IsConnected &&
+                !string.IsNullOrWhiteSpace(DeviceBar.ConnectedPortId))
+            {
+                var passiveDuringWait = await Task.Run(() => _portDiscoveryService.DiscoverPorts());
+                var waitPortStillPresent = passiveDuringWait.Any(p =>
+                    string.Equals(p.PortId, DeviceBar.ConnectedPortId, StringComparison.OrdinalIgnoreCase));
+                if (!waitPortStillPresent)
+                {
+                    RequestCancelWaitRead();
+                }
+            }
+
             if (IsAutoModeRunning &&
                 DeviceBar.IsConnected &&
                 !string.IsNullOrWhiteSpace(DeviceBar.ConnectedPortId))
@@ -1233,9 +1273,98 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ShowModelDetailsHandler?.Invoke(ParameterEditor);
     }
 
-    [RelayCommand(CanExecute = nameof(CanReadDriver))]
+    public void RequestCancelWaitRead()
+    {
+        try
+        {
+            _waitReadCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignore already-disposed CTS.
+        }
+    }
+
+    private void StartWaitReadElapsedTimer()
+    {
+        _waitReadStartedUtc = DateTimeOffset.UtcNow;
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null)
+        {
+            return;
+        }
+
+        StopWaitReadElapsedTimer();
+        var timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        timer.Tick += OnWaitReadElapsedTick;
+        timer.Start();
+        _waitReadElapsedTimer = timer;
+    }
+
+    private void StopWaitReadElapsedTimer()
+    {
+        if (_waitReadElapsedTimer is not null)
+        {
+            _waitReadElapsedTimer.Stop();
+            _waitReadElapsedTimer.Tick -= OnWaitReadElapsedTick;
+            _waitReadElapsedTimer = null;
+        }
+    }
+
+    private void OnWaitReadElapsedTick(object? sender, EventArgs e)
+    {
+        if (!IsWaitingForDriverRead)
+        {
+            return;
+        }
+
+        UpdateWaitReadStatusTexts(_waitReadContactLost);
+    }
+
+    private void UpdateWaitReadStatusTexts(bool contactLost = false)
+    {
+        _waitReadContactLost = contactLost;
+        string text;
+        if (_waitReadPhase == DriverReadWaitPhase.DriverDetectedReading)
+        {
+            text = !string.IsNullOrWhiteSpace(_waitReadLastModelId)
+                ? AppStrings.Format("Str_WaitReadDetectedFormat", _waitReadLastModelId)
+                : AppStrings.Get("Str_WaitReadDetectedGeneric");
+        }
+        else
+        {
+            var elapsedSec = Math.Max(0, (int)(DateTimeOffset.UtcNow - _waitReadStartedUtc).TotalSeconds);
+            var transport = DeviceBar.ConnectedTransport ?? DeviceBar.SelectedPort?.Port.Kind ?? TransportKind.SerialCom;
+            text = transport switch
+            {
+                TransportKind.DaliBus => AppStrings.Format(
+                    contactLost ? "Str_WaitReadDaliRetryFormat" : "Str_WaitReadDaliFormat",
+                    elapsedSec),
+                TransportKind.FeigNfc => AppStrings.Format(
+                    contactLost ? "Str_WaitReadNfcRetryFormat" : "Str_WaitReadNfcFormat",
+                    elapsedSec),
+                _ => AppStrings.Format(
+                    contactLost ? "Str_WaitReadGenericRetryFormat" : "Str_WaitReadGenericFormat",
+                    elapsedSec)
+            };
+        }
+
+        WaitReadStatusText = text;
+        StatusText = text;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanReadDriver), AllowConcurrentExecutions = true)]
     private async Task ReadDriverAsync()
     {
+        if (IsWaitingForDriverRead)
+        {
+            RequestCancelWaitRead();
+            return;
+        }
+
         if (!CanReadDriver)
         {
             if (!DeviceBar.IsConnected && DeviceBar.SelectedPort is null)
@@ -1274,26 +1403,251 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 await ConnectToPortInternalAsync(selectedItem.Probed);
             }
 
-            DriverSnapshot snapshot;
-            AdapterProcessHost resolvedHost;
+            using var cts = new CancellationTokenSource();
+            _waitReadCts = cts;
+            _waitReadPhase = DriverReadWaitPhase.WaitingForDriver;
+            _waitReadLastModelId = null;
+            _waitReadContactLost = false;
+            IsWaitingForDriverRead = true;
+            IsReadingDetectedDriver = false;
+            StartWaitReadElapsedTimer();
+            UpdateWaitReadStatusTexts();
+            NotifyActionCommands();
 
-            if (AllowManualBrandSelection && _activeHost is not null && !DeviceBar.IsAutoReadyMode)
+            var isMultiBrandAutoReady = false;
+            ProbedPortInfo? probedPort = null;
+            AdapterProcessHost? resolvedHost = null;
+            DriverSnapshot? snapshot = null;
+
+            try
             {
-                resolvedHost = _activeHost;
-                snapshot = await resolvedHost.ReadDriverAsync(modelId: null, target);
-            }
-            else
-            {
-                var probedPort = selectedItem?.Probed ?? BuildFallbackProbedPortFromConnection();
-                if (probedPort is null)
+                var progress = new Progress<DriverReadWaitProgress>(p =>
                 {
-                    StatusText = AppStrings.Get("Str_StatusPortRequired");
-                    return;
+                    DispatchToUi(() =>
+                    {
+                        _waitReadPhase = p.Phase;
+                        switch (p.Phase)
+                        {
+                            case DriverReadWaitPhase.WaitingForDriver:
+                                IsWaitingForDriverRead = true;
+                                IsReadingDetectedDriver = false;
+                                UpdateWaitReadStatusTexts(contactLost: false);
+                                NotifyActionCommands();
+                                break;
+                            case DriverReadWaitPhase.DriverDetectedReading:
+                                IsWaitingForDriverRead = false;
+                                IsReadingDetectedDriver = true;
+                                _waitReadLastModelId = p.DetectedModelId;
+                                PlayAudioCue(isSuccess: true);
+                                UpdateWaitReadStatusTexts();
+                                NotifyActionCommands();
+                                break;
+                            case DriverReadWaitPhase.ContactLostRetrying:
+                                IsWaitingForDriverRead = true;
+                                IsReadingDetectedDriver = false;
+                                PlayAudioCue(isSuccess: false);
+                                UpdateWaitReadStatusTexts(contactLost: true);
+                                NotifyActionCommands();
+                                break;
+                        }
+                    });
+                });
+
+                if (AllowManualBrandSelection && _activeHost is not null && !DeviceBar.IsAutoReadyMode)
+                {
+                    var fixedHost = _activeHost;
+                    var (_, readSnap) = await _readWaitCoordinator.WaitAndReadAsync(
+                        probeOnceAsync: async _ =>
+                        {
+                            var probe = await fixedHost.ProbeDriverPresenceAsync(hintModelId: null, target, CancellationToken.None);
+                            if (probe.IsPresent)
+                            {
+                                return (new DriverReadProbeHit(fixedHost.BrandId, probe.ModelId, probe.RecommendedPollDelayMs), probe.RecommendedPollDelayMs);
+                            }
+
+                            if (DriverReadWaitCoordinator.IsFatalProgrammerDiagnostic(probe.DiagnosticDetail))
+                            {
+                                throw new InvalidOperationException(probe.DiagnosticDetail!);
+                            }
+
+                            return (null, probe.RecommendedPollDelayMs);
+                        },
+                        readDriverAsync: (_, readCt) => fixedHost.ReadDriverAsync(modelId: null, target, readCt),
+                        progress: progress,
+                        ct: cts.Token);
+
+                    resolvedHost = fixedHost;
+                    snapshot = readSnap;
+                }
+                else
+                {
+                    probedPort = selectedItem?.Probed ?? BuildFallbackProbedPortFromConnection();
+                    if (probedPort is null)
+                    {
+                        StatusText = AppStrings.Get("Str_StatusPortRequired");
+                        return;
+                    }
+
+                    var port = probedPort.Port;
+                    var candidates = _deviceRouter.GetOrderedCandidates(probedPort, _adapterRegistry.RegisteredBrands);
+                    if (candidates.Count == 0)
+                    {
+                        throw new InvalidOperationException(AppStrings.Get("Str_StatusNoAdapterCandidates"));
+                    }
+
+                    if (candidates.Count == 1)
+                    {
+                        var singleBrand = candidates[0];
+                        var singleHost = await EnsureBrandConnectedOnActivePortAsync(singleBrand, cts.Token);
+                        var (_, readSnap) = await _readWaitCoordinator.WaitAndReadAsync(
+                            probeOnceAsync: async _ =>
+                            {
+                                var probe = await singleHost.ProbeDriverPresenceAsync(hintModelId: null, target, CancellationToken.None);
+                                if (probe.IsPresent)
+                                {
+                                    return (new DriverReadProbeHit(singleHost.BrandId, probe.ModelId, probe.RecommendedPollDelayMs), probe.RecommendedPollDelayMs);
+                                }
+
+                                if (DriverReadWaitCoordinator.IsFatalProgrammerDiagnostic(probe.DiagnosticDetail))
+                                {
+                                    throw new InvalidOperationException(probe.DiagnosticDetail!);
+                                }
+
+                                return (null, probe.RecommendedPollDelayMs);
+                            },
+                            readDriverAsync: (_, readCt) => singleHost.ReadDriverAsync(modelId: null, target, readCt),
+                            progress: progress,
+                            ct: cts.Token);
+
+                        _deviceRouter.RememberMatchedBrand(port.PortId, singleBrand);
+                        resolvedHost = singleHost;
+                        snapshot = readSnap;
+                    }
+                    else
+                    {
+                        isMultiBrandAutoReady = true;
+                        AdapterProcessHost? matchedHost = null;
+                        var (_, readSnap) = await _readWaitCoordinator.WaitAndReadAsync(
+                            probeOnceAsync: async _ =>
+                            {
+                                var ordered = candidates;
+                                if (probedPort.HardwareKind == ProgrammerHardwareKind.InventronicsPrgMul2 &&
+                                    ordered.Any(b => string.Equals(b, "t4tp", StringComparison.OrdinalIgnoreCase)) &&
+                                    !string.Equals(ordered[0], "t4tp", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    var dx2Attached = await SerialProgrammerProbe.ProbePrgMul2Dx2AttachedAsync(port.PortId);
+                                    if (dx2Attached)
+                                    {
+                                        ordered = ordered
+                                            .OrderByDescending(b => string.Equals(b, "t4tp", StringComparison.OrdinalIgnoreCase))
+                                            .ToArray();
+                                    }
+                                }
+
+                                var minDelay = 250;
+                                foreach (var candidateBrand in ordered)
+                                {
+                                    if (cts.IsCancellationRequested)
+                                    {
+                                        return (null, minDelay);
+                                    }
+
+                                    var alreadyConnected =
+                                        !DeviceBar.IsAutoReadyMode &&
+                                        DeviceBar.IsConnected &&
+                                        _activeHost is not null &&
+                                        string.Equals(_activeHost.BrandId, candidateBrand, StringComparison.OrdinalIgnoreCase) &&
+                                        string.Equals(DeviceBar.ConnectedPortId, port.PortId, StringComparison.OrdinalIgnoreCase);
+
+                                    AdapterProcessHost? candidateHost = null;
+                                    try
+                                    {
+                                        if (alreadyConnected)
+                                        {
+                                            candidateHost = _activeHost!;
+                                        }
+                                        else
+                                        {
+                                            if (_leaseManager.ActiveLease is not null)
+                                            {
+                                                await DisconnectActiveInternalAsync(silent: true);
+                                            }
+
+                                            candidateHost = await ConnectBrandToPortInternalAsync(candidateBrand, port, CancellationToken.None);
+                                        }
+
+                                        var probe = await candidateHost.ProbeDriverPresenceAsync(hintModelId: null, target, CancellationToken.None);
+                                        minDelay = Math.Min(minDelay, Math.Clamp(probe.RecommendedPollDelayMs, 100, 1000));
+                                        if (probe.IsPresent)
+                                        {
+                                            matchedHost = candidateHost;
+                                            _deviceRouter.RememberMatchedBrand(port.PortId, candidateBrand);
+                                            return (new DriverReadProbeHit(candidateBrand, probe.ModelId, probe.RecommendedPollDelayMs), probe.RecommendedPollDelayMs);
+                                        }
+
+                                        if (DriverReadWaitCoordinator.IsFatalProgrammerDiagnostic(probe.DiagnosticDetail))
+                                        {
+                                            throw new InvalidOperationException(probe.DiagnosticDetail!);
+                                        }
+                                    }
+                                    catch (Exception ex) when (DriverReadWaitCoordinator.IsFatalProgrammerError(ex))
+                                    {
+                                        throw;
+                                    }
+                                    catch
+                                    {
+                                        if (!alreadyConnected && candidateHost is not null)
+                                        {
+                                            await DisconnectActiveInternalAsync(silent: true);
+                                        }
+                                    }
+                                }
+
+                                return (null, minDelay);
+                            },
+                            readDriverAsync: (_, readCt) =>
+                            {
+                                var hostToRead = matchedHost ?? _activeHost
+                                    ?? throw new InvalidOperationException(AppStrings.Get("Str_StatusConnectRequired"));
+                                return hostToRead.ReadDriverAsync(modelId: null, target, readCt);
+                            },
+                            progress: progress,
+                            ct: cts.Token);
+
+                        resolvedHost = matchedHost ?? _activeHost!;
+                        snapshot = readSnap;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                if (isMultiBrandAutoReady && probedPort is not null)
+                {
+                    DeviceBar.IsConnected = true;
+                    DeviceBar.IsAutoReadyMode = true;
+                    DeviceBar.ConnectedPortId = probedPort.Port.PortId;
+                    DeviceBar.ConnectedTransport = probedPort.Port.Kind;
                 }
 
-                var (routedHost, routedSnapshot) = await ReadDriverWithAutoRoutingAsync(probedPort, target);
-                resolvedHost = routedHost;
-                snapshot = routedSnapshot;
+                StatusText = AppStrings.Get("Str_StatusReadCancelled");
+                return;
+            }
+            finally
+            {
+                StopWaitReadElapsedTimer();
+                _waitReadCts = null;
+                _waitReadPhase = DriverReadWaitPhase.Idle;
+                _waitReadLastModelId = null;
+                _waitReadContactLost = false;
+                IsWaitingForDriverRead = false;
+                IsReadingDetectedDriver = false;
+                WaitReadStatusText = string.Empty;
+                NotifyActionCommands();
+            }
+
+            if (resolvedHost is null || snapshot is null)
+            {
+                return;
             }
 
             var resolvedModelId = string.IsNullOrWhiteSpace(snapshot.ModelId)
@@ -1321,6 +1675,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             NotifyActionCommands();
             TryMatchReadDriverToSavedProfile(snapshot);
             ApplyProfileFilterAndSorting();
+            PlayAudioCue(isSuccess: true);
             StatusText = AppStrings.Format("Str_StatusReadDriverOkFormat", resolvedModelId ?? hwModel);
         });
     }
@@ -2642,6 +2997,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        RequestCancelWaitRead();
+        StopWaitReadElapsedTimer();
         RequestStopAutoMode();
         if (_autoModeTask is { } runningAuto)
         {
@@ -2773,6 +3130,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(ProfilesCountText));
         OnPropertyChanged(nameof(ProfilesLiveDriverBannerText));
         OnPropertyChanged(nameof(ProfileAutoStartTooltip));
+        OnPropertyChanged(nameof(ReadDriverButtonText));
+        if (IsReadDriverActive)
+        {
+            UpdateWaitReadStatusTexts(_waitReadContactLost);
+        }
     }
 
     private void OnDeviceBarPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -3565,6 +3927,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private void NotifyActionCommands()
     {
         OnPropertyChanged(nameof(CanReadDriver));
+        OnPropertyChanged(nameof(IsReadDriverActive));
+        OnPropertyChanged(nameof(ReadDriverButtonText));
+        OnPropertyChanged(nameof(ShowDaliMagicIdleHint));
         OnPropertyChanged(nameof(CanVerifyDriver));
         OnPropertyChanged(nameof(CanWriteDriver));
         OnPropertyChanged(nameof(CanReadProgrammer));

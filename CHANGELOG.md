@@ -2,6 +2,21 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.7.3] - 2026-12-23
+
+**Beklemeli "Sürücüyü Oku" (Wait-for-Driver Read):** Orijinal T4TP'deki gibi **Sürücüyü Oku**'ya basıldığında sürücü bağlanana (ör. klemenssiz DALI pinlerine kablo değdirilene) kadar bekleyen, temas sağlandığında sesli uyarıyla otomatik okuyan ve temas koparsa yeniden beklemeye dönen akış eklendi.
+
+### Yenilikler
+- **`DriverReadWaitCoordinator` (`BlackLightProgrammer.Core`):**
+  - Tüm markalarla (T4TP/DALI magic, PRG-MUL2, FEIG NFC, Sosen) uyumlu bekleme/algılama/iptal koordinatörü eklendi.
+  - Sürücü zaten bağlıysa ilk yoklamada anında okur; bağlı değilse sürücü algılanana kadar bekler.
+  - Okuma sırasında geçici temas kaybında (`300`, `308`, `500`, zaman aşımı vb.) otomatik olarak bekleme moduna döner (*"Temas koptu — tekrar bekleniyor..."*).
+  - Programlayıcı kopması veya kritik arayüz hatalarında (`200`, `205`, `206`, `700`, `MagicDisconnected` vb.) döngüyü güvenli şekilde sonlandırır.
+- **Arayüz ve Kontroller (`MainViewModel`, `MainWindow`, `DynamicParameterPanel`):**
+  - **Sürücüyü Oku** butonu bekleme sırasında **`Aramayı İptal Et`** (kırmızı/durdur ikonlu) butonuna dönüşür; **`Esc`** tuşu veya programlayıcının USB'den çekilmesi de beklemeyi temiz şekilde iptal eder.
+  - Canlı geçen süre sayacı ve programlayıcıya özel yönlendirme metinleri (DALI `DA+/DA-` + `220V`, NFC, COM) hem başlangıç ekranında hem editör alt çubuğunda (TR/EN) gösterilir.
+  - Sürücü algılandığında kısa sesli uyarı çalıp *"uçları sabit tutun, okunuyor..."* mesajına geçer; okuma tamamlandığında başarı sesi çalar.
+
 ## [v0.7.2] - 2026-12-23
 
 **OSRAM DALI magic Arayüz Keşfi Hotfix'i:** Gerçek donanım testinde ortaya çıkan *"No OSRAM DALI magic interface found (200)"* hatası giderildi.

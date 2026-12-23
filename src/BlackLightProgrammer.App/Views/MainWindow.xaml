@@ -523,12 +523,34 @@
 
                                     <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                         <Button Command="{Binding ReadDriverCommand}"
-                                                Style="{DynamicResource PrimaryActionButtonStyle}"
                                                 Padding="15,8"
                                                 Margin="4">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource PrimaryActionButtonStyle}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsWaitingForDriverRead}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource Brush_ErrorSoft}" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_Error}" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush_ErrorTitle}" />
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <views:MonoIcon Data="{DynamicResource Icon_ReadDriver}" IconSize="14" />
-                                                <TextBlock Text="{DynamicResource Str_ReadDriver}" VerticalAlignment="Center" />
+                                                <views:MonoIcon IconSize="14">
+                                                    <views:MonoIcon.Style>
+                                                        <Style TargetType="{x:Type views:MonoIcon}">
+                                                            <Setter Property="Data" Value="{DynamicResource Icon_ReadDriver}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsWaitingForDriverRead}" Value="True">
+                                                                    <Setter Property="Data" Value="{DynamicResource Icon_Stop}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </views:MonoIcon.Style>
+                                                </views:MonoIcon>
+                                                <TextBlock Text="{Binding ReadDriverButtonText}" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </Button>
                                         <Button Command="{Binding ReadProgrammerCommand}"
@@ -566,6 +588,17 @@
                                             </StackPanel>
                                         </Button>
                                     </WrapPanel>
+
+                                    <TextBlock Text="{Binding WaitReadStatusText}"
+                                               MaxWidth="580"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush_Accent}"
+                                               TextWrapping="Wrap"
+                                               TextAlignment="Center"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,12,0,0"
+                                               Visibility="{Binding IsReadDriverActive, Converter={StaticResource BoolToVis}}" />
 
                                     <TextBlock Text="{DynamicResource Str_ActionHintDisconnected}"
                                                FontSize="12"

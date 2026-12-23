@@ -1489,7 +1489,15 @@
                                    VerticalAlignment="Center"
                                    FontSize="11.5"
                                    Foreground="{DynamicResource Brush_TextMuted}"
-                                   Visibility="{Binding DeviceBar.IsDaliMagicConnected, Converter={StaticResource BoolToVis}}" />
+                                   Visibility="{Binding ShowDaliMagicIdleHint, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding WaitReadStatusText}"
+                                   Margin="12,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush_Accent}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Visibility="{Binding IsReadDriverActive, Converter={StaticResource BoolToVis}}" />
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Right"
@@ -1516,9 +1524,32 @@
                         <Button Command="{Binding ReadDriverCommand}"
                                 Padding="9,5"
                                 Margin="0,0,6,0">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsWaitingForDriverRead}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Brush_ErrorSoft}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_Error}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush_ErrorTitle}" />
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <views:MonoIcon Data="{DynamicResource Icon_ReadDriver}" IconSize="13.5" />
-                                <TextBlock Text="{DynamicResource Str_ReadDriver}" VerticalAlignment="Center" />
+                                <views:MonoIcon IconSize="13.5">
+                                    <views:MonoIcon.Style>
+                                        <Style TargetType="{x:Type views:MonoIcon}">
+                                            <Setter Property="Data" Value="{DynamicResource Icon_ReadDriver}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsWaitingForDriverRead}" Value="True">
+                                                    <Setter Property="Data" Value="{DynamicResource Icon_Stop}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </views:MonoIcon.Style>
+                                </views:MonoIcon>
+                                <TextBlock Text="{Binding ReadDriverButtonText}" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button Command="{Binding WriteDriverCommand}"

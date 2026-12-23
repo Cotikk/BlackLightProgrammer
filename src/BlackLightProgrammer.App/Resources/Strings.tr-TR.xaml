@@ -306,6 +306,17 @@
     <sys:String x:Key="Str_StatusConnectedAutoReadyFormat">{0} bağlandı ({1}) — sürücü ailesi 'Sürücüyü Oku' ile otomatik belirlenecek.</sys:String>
     <sys:String x:Key="Str_StatusDaliMagicConnectedHint">OSRAM DALI magic bağlı — Sürücüye 220V enerji verin ve DA+/DA- (dim+/dim-) uçlarını bağlayın.</sys:String>
     <sys:String x:Key="Str_DaliMagicActionHint">DALI magic: Sürücüde 220V enerji ve DA+/DA- bağlantısı gerekli.</sys:String>
+    <sys:String x:Key="Str_CancelWaitRead">Aramayı İptal Et</sys:String>
+    <sys:String x:Key="Str_ReadingDriver">Okunuyor...</sys:String>
+    <sys:String x:Key="Str_StatusReadCancelled">Sürücü bekleme iptal edildi.</sys:String>
+    <sys:String x:Key="Str_WaitReadDaliFormat">Sürücü bekleniyor ({0} sn) — DA+/DA- uçlarını değdirin (220V açık olmalı)...</sys:String>
+    <sys:String x:Key="Str_WaitReadDaliRetryFormat">Temas koptu — tekrar bekleniyor ({0} sn), DA+/DA- uçlarını yeniden değdirin...</sys:String>
+    <sys:String x:Key="Str_WaitReadNfcFormat">Sürücü bekleniyor ({0} sn) — sürücüyü NFC okuyucunun üzerine koyun...</sys:String>
+    <sys:String x:Key="Str_WaitReadNfcRetryFormat">Temas koptu — tekrar bekleniyor ({0} sn), sürücüyü NFC okuyucuda sabit tutun...</sys:String>
+    <sys:String x:Key="Str_WaitReadGenericFormat">Sürücü bekleniyor ({0} sn) — sürücüyü programlayıcıya bağlayın...</sys:String>
+    <sys:String x:Key="Str_WaitReadGenericRetryFormat">Temas koptu — tekrar bekleniyor ({0} sn), bağlantıyı yenileyip sabit tutun...</sys:String>
+    <sys:String x:Key="Str_WaitReadDetectedFormat">Sürücü algılandı ({0}) — uçları sabit tutun, okunuyor...</sys:String>
+    <sys:String x:Key="Str_WaitReadDetectedGeneric">Sürücü algılandı — uçları sabit tutun, okunuyor...</sys:String>
     <sys:String x:Key="Str_StatusAutoDiscoveryFoundFormat">Hazır — {1} port içinde {0} programlayıcı algılandı.</sys:String>
     <sys:String x:Key="Str_StatusAutoDiscoveryReadyFormat">Hazır ({0} port bulundu). Bir programlayıcı bağlayın veya Model Kataloğu'na göz atın.</sys:String>
     <sys:String x:Key="Str_StatusPortRemovedDisconnectedFormat">{0} üzerindeki programlayıcı çıkarıldı — bağlantı güvenli şekilde kapatıldı.</sys:String>

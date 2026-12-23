@@ -29,6 +29,7 @@ public partial class MainWindow : Window
         Loaded += OnWindowLoaded;
         Closing += OnWindowClosing;
         StateChanged += OnWindowStateChanged;
+        PreviewKeyDown += OnWindowPreviewKeyDown;
         UpdateWindowChromeState();
     }
 
@@ -326,9 +327,19 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
+        _viewModel.RequestCancelWaitRead();
         _usbDeviceMonitor?.Dispose();
         _usbDeviceMonitor = null;
         _viewModel.SaveCurrentSettings();
+    }
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && _viewModel.IsWaitingForDriverRead)
+        {
+            _viewModel.RequestCancelWaitRead();
+            e.Handled = true;
+        }
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)

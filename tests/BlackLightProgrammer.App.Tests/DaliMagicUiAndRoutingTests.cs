@@ -1,3 +1,4 @@
+using System.IO;
 using BlackLightProgrammer.App.Services;
 using BlackLightProgrammer.App.ViewModels;
 using BlackLightProgrammer.Core.Models;
@@ -55,5 +56,48 @@ public class DaliMagicUiAndRoutingTests
         vm.ConnectedTransport = TransportKind.SerialCom;
         Assert.True(vm.SupportsProgrammerMemory);
         Assert.False(vm.IsDaliMagicConnected);
+    }
+
+    [Fact]
+    public void LocalizationDictionaries_ContainAllWaitForDriverReadKeys()
+    {
+        var repoRoot = FindRepoRoot();
+        var tr = File.ReadAllText(Path.Combine(repoRoot, "src", "BlackLightProgrammer.App", "Resources", "Strings.tr-TR.xaml"));
+        var en = File.ReadAllText(Path.Combine(repoRoot, "src", "BlackLightProgrammer.App", "Resources", "Strings.en-US.xaml"));
+
+        string[] requiredKeys =
+        [
+            "Str_CancelWaitRead",
+            "Str_ReadingDriver",
+            "Str_StatusReadCancelled",
+            "Str_WaitReadDaliFormat",
+            "Str_WaitReadDaliRetryFormat",
+            "Str_WaitReadNfcFormat",
+            "Str_WaitReadNfcRetryFormat",
+            "Str_WaitReadGenericFormat",
+            "Str_WaitReadGenericRetryFormat",
+            "Str_WaitReadDetectedFormat",
+            "Str_WaitReadDetectedGeneric"
+        ];
+
+        foreach (var key in requiredKeys)
+        {
+            Assert.Contains($"x:Key=\"{key}\"", tr, StringComparison.Ordinal);
+            Assert.Contains($"x:Key=\"{key}\"", en, StringComparison.Ordinal);
+        }
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var i = 0; i <= 8 && dir is not null; i++, dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "BlackLightProgrammer.sln")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new DirectoryNotFoundException("Repository root not found.");
     }
 }
