@@ -541,6 +541,11 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
 
         if (daliPorts.Count == 0)
         {
+            QueueCaptureFrame(
+                CaptureDirection.Info,
+                "DaliBus",
+                $"DiscoverInterfaces returned {discovered.Count} total interface(s), 0 DALI.");
+            await FlushCapturesAsync(ct).ConfigureAwait(false);
             throw new InvalidOperationException(
                 T4tpErrorCodes.FormatReturnCodeForInterface(200, T4tpInterfaceResolver.InterfaceTypeDali));
         }

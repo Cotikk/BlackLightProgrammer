@@ -2,6 +2,18 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.7.2] - 2026-12-23
+
+**OSRAM DALI magic Arayüz Keşfi Hotfix'i:** Gerçek donanım testinde ortaya çıkan *"No OSRAM DALI magic interface found (200)"* hatası giderildi.
+
+### Düzeltmeler
+- **`T4tpHardwareBridge.DiscoverInterfaces()` (`CommonHw.dll` → `InterfacesScan.scanEverything`):**
+  - `ProgrammingAPI.GetInterfaceList()` metodu gerçekte `List<string>` döndürdüğü için önceki yansıma (`Type` özelliği) her zaman boş liste (`[]`) üretiyordu.
+  - Doğrudan `CommonHw.dll` içindeki `InterfacesScan.scanEverything(InterfaceScanType.Dali)` çağrısına geçildi; gerçek `ProgrammingInterfaceBase` nesnelerinden `Type`, `ID`, `FormattedID`, `Name`, `Version`, `TypeString` alanları okunarak sentetik `DALI-USB-0` portu gerçek DALI magic `ID`'si ile eşleştiriliyor.
+  - `daliPorts.Count == 0` durumunda keşfedilen toplam arayüz sayısı `Kayıtlar` sekmesine bilgi satırı olarak yazılıyor.
+- **Türkçe Windows Ondalık Ayracı Koruması (`Adapter.T4TP/Program.cs`):**
+  - `Adapter.T4TP` sürecinde `CurrentCulture` ve `DefaultThreadCurrentCulture` değerleri `CultureInfo.InvariantCulture` olarak sabitlendi; `ProgrammingAPI` içindeki `Single.Parse("2.5")` gibi sürücü DLL ayrıştırmalarının Türkçe yerel ayar nedeniyle hata vermesi engellendi.
+
 ## [v0.7.1] - 2026-12-23
 
 **OSRAM DALI magic (USB HID) Desteği ve T4TP Ortak `<EnumValues Ref="..."/>` Çözümleme:** OSRAM DALI magic programlayıcısı için uçtan uca algılama, canlı tak-çıkar ve T4TP DALI okuma/yazma desteği eklendi; gerçek `.osrtup` doğrulaması sırasında yakalanan ve tüm DALI sürücülerini etkileyen ortak enum tablosu şema hatası giderildi.

@@ -94,79 +94,114 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var ports = new List<DevicePortInfo>();
         _hwLock.Wait();
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             using var _ = PushBaseDirectory(_paths.ProgDir);
 
-            var rawList = InvokeStatic("GetInterfaceList") as IEnumerable;
-            if (rawList is null)
+            // ProgrammingAPI.GetInterfaceList() returns List<string> (calling ToString() on each item).
+            // Call the underlying CommonHw.InterfacesScan.scanEverything(InterfaceScanType.Dali) directly
+            // so we read the real ProgrammingInterfaceBase objects (Type, ID, Name, Version).
+            var commonHwAsm = _loadContext.LoadFromAssemblyName(new AssemblyName("CommonHw"));
+            var scannerType = commonHwAsm.GetType("T4Tproduction.CommonHw.InterfacesScan", throwOnError: true)!;
+            var commonAsm = _loadContext.LoadFromAssemblyName(new AssemblyName("Common"));
+            var scanTypeEnum = commonAsm.GetType("T4Tproduction.Common.InterfaceScanType", throwOnError: true)!;
+            var scanMethod = scannerType.GetMethod(
+                "scanEverything",
+                BindingFlags.Public | BindingFlags.Static,
+                binder: null,
+                types: [scanTypeEnum],
+                modifiers: null)
+                ?? throw new MissingMethodException(scannerType.FullName, "scanEverything");
+
+            var scanDaliValue = Enum.ToObject(scanTypeEnum, 1); // InterfaceScanType.Dali
+            IEnumerable? rawList;
+            try
             {
-                return ports;
+                rawList = scanMethod.Invoke(null, [scanDaliValue]) as IEnumerable;
+            }
+            catch (TargetInvocationException tie) when (tie.InnerException is not null)
+            {
+                throw tie.InnerException;
             }
 
-            foreach (var item in rawList)
-            {
-                if (item is null)
-                {
-                    continue;
-                }
-
-                var t = item.GetType();
-                var rawType = t.GetProperty("Type")?.GetValue(item);
-                var typeCode = rawType is not null ? Convert.ToInt32(rawType) : 0;
-
-                TransportKind? transport = typeCode switch
-                {
-                    1 => TransportKind.DaliBus,  // ProgrammingInterfaceType.ProgrammingInteface_DALI
-                    2 => TransportKind.FeigNfc,  // ProgrammingInterfaceType.ProgrammingInteface_NFC
-                    _ => null
-                };
-
-                if (!transport.HasValue)
-                {
-                    continue;
-                }
-
-                var id = t.GetProperty("ID")?.GetValue(item) as string;
-                var formattedId = t.GetProperty("FormattedID")?.GetValue(item) as string;
-                var name = t.GetProperty("Name")?.GetValue(item) as string;
-                var version = t.GetProperty("Version")?.GetValue(item) as string;
-                var typeString = t.GetProperty("TypeString")?.GetValue(item) as string;
-
-                var portId = FirstNonEmpty(id, formattedId, name);
-                if (string.IsNullOrWhiteSpace(portId))
-                {
-                    continue;
-                }
-
-                var displayName = !string.IsNullOrWhiteSpace(name) && !string.Equals(name, portId, StringComparison.OrdinalIgnoreCase)
-                    ? $"{name} ({portId})"
-                    : portId;
-
-                var hwDesc = string.Join(" ", new[] { typeString, version }.Where(s => !string.IsNullOrWhiteSpace(s)));
-                string? vidPid = transport == TransportKind.DaliBus
-                    ? PortClassificationHelper.OsramDaliMagicVidPid
-                    : null;
-
-                ports.Add(new DevicePortInfo(
-                    PortId: portId,
-                    DisplayName: displayName,
-                    Kind: transport.Value,
-                    VidPid: vidPid,
-                    HardwareDescription: string.IsNullOrWhiteSpace(hwDesc) ? null : hwDesc,
-                    SuggestedBrandId: "t4tp"));
-            }
+            return MapDiscoveredInterfaces(rawList);
         }
         catch (Exception ex)
         {
-            _diagnosticLog?.Invoke($"ProgrammingAPI.GetInterfaceList failed: {ex.Message}");
+            _diagnosticLog?.Invoke($"CommonHw.InterfacesScan.scanEverything(Dali) failed: {ex.Message}");
+            return [];
         }
         finally
         {
             _hwLock.Release();
+        }
+    }
+
+    internal static IReadOnlyList<DevicePortInfo> MapDiscoveredInterfaces(IEnumerable? rawList)
+    {
+        var ports = new List<DevicePortInfo>();
+        if (rawList is null)
+        {
+            return ports;
+        }
+
+        foreach (var item in rawList)
+        {
+            if (item is null || item is string)
+            {
+                continue;
+            }
+
+            var t = item.GetType();
+            var rawType = t.GetProperty("Type")?.GetValue(item);
+            if (rawType is null)
+            {
+                continue;
+            }
+
+            var typeCode = Convert.ToInt32(rawType);
+            TransportKind? transport = typeCode switch
+            {
+                1 => TransportKind.DaliBus,  // ProgrammingInterfaceType.ProgrammingInteface_DALI
+                2 => TransportKind.FeigNfc,  // ProgrammingInterfaceType.ProgrammingInteface_NFC
+                _ => null
+            };
+
+            if (!transport.HasValue)
+            {
+                continue;
+            }
+
+            var id = t.GetProperty("ID")?.GetValue(item) as string;
+            var formattedId = t.GetProperty("FormattedID")?.GetValue(item) as string;
+            var name = t.GetProperty("Name")?.GetValue(item) as string;
+            var version = t.GetProperty("Version")?.GetValue(item) as string;
+            var typeString = t.GetProperty("TypeString")?.GetValue(item) as string;
+
+            var portId = FirstNonEmpty(id, formattedId, name);
+            if (string.IsNullOrWhiteSpace(portId))
+            {
+                continue;
+            }
+
+            var displayName = !string.IsNullOrWhiteSpace(name) && !string.Equals(name, portId, StringComparison.OrdinalIgnoreCase)
+                ? $"{name} ({portId})"
+                : portId;
+
+            var hwDesc = string.Join(" ", new[] { typeString, version }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            string? vidPid = transport == TransportKind.DaliBus
+                ? PortClassificationHelper.OsramDaliMagicVidPid
+                : null;
+
+            ports.Add(new DevicePortInfo(
+                PortId: portId,
+                DisplayName: displayName,
+                Kind: transport.Value,
+                VidPid: vidPid,
+                HardwareDescription: string.IsNullOrWhiteSpace(hwDesc) ? null : hwDesc,
+                SuggestedBrandId: "t4tp"));
         }
 
         return ports;

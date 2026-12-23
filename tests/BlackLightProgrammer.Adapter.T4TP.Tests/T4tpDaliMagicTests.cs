@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using BlackLightProgrammer.Adapter.T4TP.Mapping;
 using BlackLightProgrammer.Adapter.T4TP.Native;
@@ -249,5 +250,75 @@ public class T4tpDaliMagicTests
         Assert.Contains("Unassign", daliAddr.EnumOptions!);
         Assert.Contains("0", daliAddr.EnumOptions!);
         Assert.Contains("63", daliAddr.EnumOptions!);
+    }
+
+    private sealed class FakeProgrammingInterfaceItem
+    {
+        public int Type { get; init; }
+        public string? ID { get; init; }
+        public string? FormattedID { get; init; }
+        public string? Name { get; init; }
+        public string? Version { get; init; }
+        public string? TypeString { get; init; }
+    }
+
+    [Fact]
+    public void MapDiscoveredInterfaces_MapsRealProgrammingInterfaceBaseShape_AndIgnoresStrings()
+    {
+        var items = new object[]
+        {
+            new FakeProgrammingInterfaceItem
+            {
+                Type = 1,
+                ID = "0049170419121B34",
+                FormattedID = "0049170419121B34",
+                Name = "DALI magic",
+                Version = "2.6",
+                TypeString = "DALI"
+            },
+            new FakeProgrammingInterfaceItem
+            {
+                Type = 2,
+                ID = "1FE27FEC",
+                Name = "FEIG Reader",
+                Version = "1.0",
+                TypeString = "NFC"
+            }
+        };
+
+        var mapped = T4tpHardwareBridge.MapDiscoveredInterfaces(items);
+        Assert.Equal(2, mapped.Count);
+
+        var dali = Assert.Single(mapped, p => p.Kind == TransportKind.DaliBus);
+        Assert.Equal("0049170419121B34", dali.PortId);
+        Assert.Equal(PortClassificationHelper.OsramDaliMagicVidPid, dali.VidPid);
+        Assert.Equal("t4tp", dali.SuggestedBrandId);
+
+        var nfc = Assert.Single(mapped, p => p.Kind == TransportKind.FeigNfc);
+        Assert.Equal("1FE27FEC", nfc.PortId);
+
+        // Passing List<string> (what ProgrammingAPI.GetInterfaceList() actually returns) yields empty without throwing.
+        var fromStrings = T4tpHardwareBridge.MapDiscoveredInterfaces(new List<string> { "DALI magic 0049170419121B34" });
+        Assert.Empty(fromStrings);
+    }
+
+    [Fact]
+    public void T4tpHardwareBridge_DiscoverInterfaces_ResolvesCommonHwInterfacesScan()
+    {
+        var paths = T4tpPayloadLocator.Resolve();
+        var logs = new List<string>();
+        using var bridge = new T4tpHardwareBridge(paths, msg => logs.Add(msg));
+
+        var commonHwAsm = bridge.LoadContext.LoadFromAssemblyName(new AssemblyName("CommonHw"));
+        var scannerType = commonHwAsm.GetType("T4Tproduction.CommonHw.InterfacesScan", throwOnError: true)!;
+        var commonAsm = bridge.LoadContext.LoadFromAssemblyName(new AssemblyName("Common"));
+        var scanTypeEnum = commonAsm.GetType("T4Tproduction.Common.InterfaceScanType", throwOnError: true)!;
+
+        Assert.NotNull(scannerType.GetMethod("scanEverything", BindingFlags.Public | BindingFlags.Static, [scanTypeEnum]));
+        Assert.NotNull(scannerType.GetMethod("ScanDaliMagic", BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes));
+
+        var discovered = bridge.DiscoverInterfaces();
+        Assert.NotNull(discovered);
+        Assert.Empty(logs);
     }
 }
