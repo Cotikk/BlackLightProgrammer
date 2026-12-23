@@ -1484,6 +1484,12 @@
                                    FontSize="12"
                                    Foreground="{DynamicResource Brush_TextMuted}"
                                    Visibility="{Binding ShowDisconnectedActionHint, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{DynamicResource Str_DaliMagicActionHint}"
+                                   Margin="12,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource Brush_TextMuted}"
+                                   Visibility="{Binding DeviceBar.IsDaliMagicConnected, Converter={StaticResource BoolToVis}}" />
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Right"

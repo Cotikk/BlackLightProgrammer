@@ -51,11 +51,11 @@ public sealed partial class WindowsPortDiscoveryService
         {
             using var searcher = new ManagementObjectSearcher(
                 "SELECT Name, Description, Manufacturer, PNPDeviceID FROM Win32_PnPEntity " +
-                "WHERE Name LIKE '%(COM%' OR PNPDeviceID LIKE '%VID_0AB1%' OR Name LIKE '%OBID%' OR Name LIKE '%FEIG%' OR Name LIKE '%DALI%'");
+                "WHERE Name LIKE '%(COM%' OR PNPDeviceID LIKE '%VID_0AB1%' OR PNPDeviceID LIKE '%VID_0681&PID_0049%' OR Name LIKE '%OBID%' OR Name LIKE '%FEIG%' OR Name LIKE '%DALI%'");
 
             using var results = searcher.Get();
             var feigIndex = 0;
-            var daliIndex = 0;
+            var daliCandidates = new List<RawUsbPortDescriptor>();
 
             foreach (ManagementBaseObject obj in results)
             {
@@ -93,17 +93,24 @@ public sealed partial class WindowsPortDiscoveryService
                         continue;
                     }
 
-                    var isDali = ContainsIgnoreCase(name, "DALI") || ContainsIgnoreCase(description, "DALI");
+                    var isDali = PortClassificationHelper.IsOsramDaliMagic(pnpDeviceId) ||
+                                 ContainsIgnoreCase(name, "DALI") ||
+                                 ContainsIgnoreCase(description, "DALI");
                     if (isDali)
                     {
-                        var daliPortId = $"DALI-USB-{daliIndex++}";
-                        rawPorts.Add(new RawUsbPortDescriptor(
-                            PortId: daliPortId,
+                        daliCandidates.Add(new RawUsbPortDescriptor(
+                            PortId: "DALI-USB-PENDING",
                             PnpDeviceId: pnpDeviceId,
                             Description: name ?? description,
                             Manufacturer: manufacturer));
                     }
                 }
+            }
+
+            var deduplicatedDali = PortClassificationHelper.DeduplicateOsramDaliMagicRawPorts(daliCandidates);
+            for (var i = 0; i < deduplicatedDali.Count; i++)
+            {
+                rawPorts.Add(deduplicatedDali[i] with { PortId = $"DALI-USB-{i}" });
             }
         }
         catch

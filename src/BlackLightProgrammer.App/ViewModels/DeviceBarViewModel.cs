@@ -130,7 +130,13 @@ public sealed partial class DeviceBarViewModel : ObservableObject
 
     public bool SupportsReadbackVerify => ActiveCapabilities?.SupportsReadbackVerify ?? false;
 
-    public bool SupportsProgrammerMemory => ActiveCapabilities?.SupportsProgrammerMemory ?? false;
+    public bool SupportsProgrammerMemory =>
+        (ActiveCapabilities?.SupportsProgrammerMemory ?? false) &&
+        ConnectedTransport != TransportKind.DaliBus &&
+        (IsConnected || SelectedPort?.Port.Kind != TransportKind.DaliBus);
+
+    public bool IsDaliMagicConnected =>
+        IsConnected && ConnectedTransport == TransportKind.DaliBus;
 
     public bool SupportsVendorIo =>
         !AllowManualBrandSelection ||
@@ -182,7 +188,14 @@ public sealed partial class DeviceBarViewModel : ObservableObject
         OnPropertyChanged(nameof(CanConnect));
         OnPropertyChanged(nameof(CanBindPort));
         OnPropertyChanged(nameof(CanUnbindPort));
+        OnPropertyChanged(nameof(SupportsProgrammerMemory));
         OnPropertyChanged(nameof(ShowDaliTargeting));
+    }
+
+    partial void OnConnectedTransportChanged(TransportKind? value)
+    {
+        OnPropertyChanged(nameof(SupportsProgrammerMemory));
+        OnPropertyChanged(nameof(IsDaliMagicConnected));
     }
 
     partial void OnIsConnectedChanged(bool value)
@@ -194,6 +207,8 @@ public sealed partial class DeviceBarViewModel : ObservableObject
 
         OnPropertyChanged(nameof(CanConnect));
         OnPropertyChanged(nameof(CanEditConnectionSettings));
+        OnPropertyChanged(nameof(SupportsProgrammerMemory));
+        OnPropertyChanged(nameof(IsDaliMagicConnected));
         OnPropertyChanged(nameof(ConnectionStatusText));
         OnPropertyChanged(nameof(ConnectButtonText));
     }
@@ -228,7 +243,15 @@ public sealed partial class DeviceBarViewModel : ObservableObject
             .Select(p => p.Kind switch
             {
                 TransportKind.FeigNfc => new ProbedPortInfo(p, ProgrammerHardwareKind.FeigNfc, "FEIG NFC", ["t4tp", "multiprog", "sosen"], true),
-                TransportKind.DaliBus => new ProbedPortInfo(p, ProgrammerHardwareKind.DaliUsb, "DALI USB", ["t4tp"], true),
+                TransportKind.DaliBus => new ProbedPortInfo(
+                    p,
+                    ProgrammerHardwareKind.DaliUsb,
+                    BlackLightProgrammer.Core.Services.PortClassificationHelper.IsOsramDaliMagic(p.VidPid) ||
+                    (p.DisplayName?.Contains("DALI magic", StringComparison.OrdinalIgnoreCase) ?? false)
+                        ? BlackLightProgrammer.Core.Services.PortClassificationHelper.OsramDaliMagicDisplayName
+                        : "DALI USB",
+                    ["t4tp"],
+                    true),
                 _ => DeviceRouterService.BuildComResultFromHint(p, ProgrammerHardwareKind.Unknown)
             })
             .ToArray();

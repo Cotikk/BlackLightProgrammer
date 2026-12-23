@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Xml.Linq;
 using BlackLightProgrammer.Core.Models;
 
@@ -37,6 +39,12 @@ public static class T4tpFeaSchemaMapper
     public const string OperatingModeFeatureCode = "om";
     public const string DeviceInfoGroupName = "Device Info";
 
+    private static readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<(string Label, string Value)>>> SharedEnumCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly byte[] EnumListsStartBytes = Encoding.UTF8.GetBytes("<EnumLists>");
+    private static readonly byte[] EnumListsEndBytes = Encoding.UTF8.GetBytes("</EnumLists>");
+
     public static T4tpParsedFeaSchema BuildSchema(T4tpCatalogEntry entry, string feaFilePath)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -47,6 +55,7 @@ public static class T4tpFeaSchemaMapper
             throw new FileNotFoundException($"T4TP feature file not found: '{feaFilePath}'.", feaFilePath);
         }
 
+        var sharedEnums = LoadSharedEnumListsForFeaPath(feaFilePath);
         var doc = XDocument.Load(feaFilePath);
         var root = doc.Root ?? throw new InvalidDataException($"Invalid .fea XML root in '{feaFilePath}'.");
 
@@ -264,7 +273,7 @@ public static class T4tpFeaSchemaMapper
                 var unitRaw = propElem.Attribute("Unit")?.Value?.Trim();
                 var unit = string.IsNullOrWhiteSpace(unitRaw) ? null : unitRaw;
 
-                ParseProperty(key, label, feat.GroupName, unit, propElem, parameters, propertiesByKey);
+                ParseProperty(key, label, feat.GroupName, unit, propElem, parameters, propertiesByKey, sharedEnums);
                 addedCount++;
             }
 
@@ -448,7 +457,8 @@ public static class T4tpFeaSchemaMapper
         string? unit,
         XElement propElem,
         List<ParameterDescriptor> parameters,
-        Dictionary<string, T4tpFeaPropertyMeta> propertiesByKey)
+        Dictionary<string, T4tpFeaPropertyMeta> propertiesByKey,
+        IReadOnlyDictionary<string, IReadOnlyList<(string Label, string Value)>>? sharedEnums = null)
     {
         var formatElem = propElem.Element("Format");
         var child = formatElem?.Elements().FirstOrDefault();
@@ -488,22 +498,56 @@ public static class T4tpFeaSchemaMapper
 
         if (string.Equals(child.Name.LocalName, "EnumValues", StringComparison.OrdinalIgnoreCase))
         {
-            var enumNodes = child.Elements("EnumValue").ToList();
-            if (enumNodes.Count > 0)
+            var rawEntries = new List<(string Label, string Value)>();
+            foreach (var node in child.Elements("EnumValue"))
             {
-                var options = new List<string>(enumNodes.Count);
+                var optLabel = node.Attribute("Label")?.Value?.Trim();
+                var optValue = node.Attribute("Value")?.Value?.Trim() ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(optLabel))
+                {
+                    optLabel = optValue;
+                }
+
+                rawEntries.Add((optLabel, optValue));
+            }
+
+            if (rawEntries.Count == 0 && sharedEnums is not null)
+            {
+                var refName = child.Attribute("Ref")?.Value?.Trim();
+                if (!string.IsNullOrWhiteSpace(refName) &&
+                    sharedEnums.TryGetValue(refName, out var sharedList) &&
+                    sharedList.Count > 0)
+                {
+                    var hasMin = TryParseFiniteDouble(child.Attribute("Min")?.Value, out var minVal);
+                    var hasMax = TryParseFiniteDouble(child.Attribute("Max")?.Value, out var maxVal);
+                    var defaultRawAttr = child.Attribute("Default")?.Value?.Trim();
+                    var offRawAttr = child.Attribute("Off")?.Value?.Trim();
+
+                    if (hasMin && hasMax)
+                    {
+                        var filtered = sharedList
+                            .Where(item =>
+                                string.Equals(item.Value, defaultRawAttr, StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(item.Value, offRawAttr, StringComparison.OrdinalIgnoreCase) ||
+                                (TryParseFiniteDouble(item.Value, out var v) && v >= minVal - 1e-9 && v <= maxVal + 1e-9))
+                            .ToList();
+                        rawEntries.AddRange(filtered.Count > 0 ? filtered : sharedList);
+                    }
+                    else
+                    {
+                        rawEntries.AddRange(sharedList);
+                    }
+                }
+            }
+
+            if (rawEntries.Count > 0)
+            {
+                var options = new List<string>(rawEntries.Count);
                 var labelToRaw = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 var rawToLabel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-                foreach (var node in enumNodes)
+                foreach (var (optLabel, optValue) in rawEntries)
                 {
-                    var optLabel = node.Attribute("Label")?.Value?.Trim();
-                    var optValue = node.Attribute("Value")?.Value?.Trim() ?? string.Empty;
-                    if (string.IsNullOrWhiteSpace(optLabel))
-                    {
-                        optLabel = optValue;
-                    }
-
                     if (string.IsNullOrWhiteSpace(optLabel) || labelToRaw.ContainsKey(optLabel))
                     {
                         continue;
@@ -555,6 +599,103 @@ public static class T4tpFeaSchemaMapper
         }
 
         ParseNumericOrBooleanScale(key, label, group, unit, child, parameters, propertiesByKey);
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<(string Label, string Value)>> LoadSharedEnumListsForFeaPath(string feaFilePath)
+    {
+        var feaDir = Path.GetDirectoryName(Path.GetFullPath(feaFilePath));
+        string? dllPath = null;
+        if (!string.IsNullOrWhiteSpace(feaDir))
+        {
+            var relativeCandidate = Path.GetFullPath(Path.Combine(feaDir, "..", "..", "t4tapi", "t4tapi.dll"));
+            if (File.Exists(relativeCandidate))
+            {
+                dllPath = relativeCandidate;
+            }
+        }
+
+        if (dllPath is null)
+        {
+            var envRoot = Environment.GetEnvironmentVariable("T4TP_VENDOR_ROOT");
+            if (!string.IsNullOrWhiteSpace(envRoot))
+            {
+                var envCandidate = Path.GetFullPath(Path.Combine(envRoot.Trim(), "onprem", "t4tapi", "t4tapi.dll"));
+                if (File.Exists(envCandidate))
+                {
+                    dllPath = envCandidate;
+                }
+            }
+        }
+
+        if (dllPath is null)
+        {
+            return new Dictionary<string, IReadOnlyList<(string Label, string Value)>>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return SharedEnumCache.GetOrAdd(dllPath, static path => ParseEmbeddedEnumLists(path));
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<(string Label, string Value)>> ParseEmbeddedEnumLists(string dllPath)
+    {
+        var result = new Dictionary<string, IReadOnlyList<(string Label, string Value)>>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var data = File.ReadAllBytes(dllPath);
+            var span = data.AsSpan();
+            var startIdx = span.IndexOf(EnumListsStartBytes);
+            if (startIdx < 0)
+            {
+                return result;
+            }
+
+            var endRel = span[startIdx..].IndexOf(EnumListsEndBytes);
+            if (endRel < 0)
+            {
+                return result;
+            }
+
+            var length = endRel + EnumListsEndBytes.Length;
+            var xml = Encoding.UTF8.GetString(span.Slice(startIdx, length));
+            var doc = XDocument.Parse(xml);
+            var root = doc.Root;
+            if (root is null)
+            {
+                return result;
+            }
+
+            foreach (var enumValuesElem in root.Elements("EnumValues"))
+            {
+                var name = enumValuesElem.Attribute("Name")?.Value?.Trim();
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    continue;
+                }
+
+                var entries = new List<(string Label, string Value)>();
+                foreach (var node in enumValuesElem.Elements("EnumValue"))
+                {
+                    var optLabel = node.Attribute("Label")?.Value?.Trim();
+                    var optValue = node.Attribute("Value")?.Value?.Trim() ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(optLabel))
+                    {
+                        optLabel = optValue;
+                    }
+
+                    entries.Add((optLabel, optValue));
+                }
+
+                if (entries.Count > 0)
+                {
+                    result[name] = entries;
+                }
+            }
+        }
+        catch
+        {
+            // Graceful fallback: return whatever was parsed without breaking schema loading.
+        }
+
+        return result;
     }
 
     private static void ParseNumericOrBooleanScale(

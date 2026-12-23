@@ -94,7 +94,7 @@ public static class VendorFileExtensionRouter
             ProgrammerHardwareKind.InventronicsPrgMul2 => "Inventronics",
             ProgrammerHardwareKind.InventronicsPrgMul2T4tp => "Inventronics (T4TP)",
             ProgrammerHardwareKind.FeigNfc => "FEIG NFC",
-            ProgrammerHardwareKind.DaliUsb => "DALI USB",
+            ProgrammerHardwareKind.DaliUsb => PortClassificationHelper.OsramDaliMagicDisplayName,
             _ => string.Empty
         };
     }

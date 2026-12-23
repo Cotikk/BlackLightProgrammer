@@ -502,13 +502,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public bool CanReadProgrammer =>
         !IsBusy &&
         DeviceBar.IsConnected &&
-        (DeviceBar.ActiveCapabilities?.SupportsProgrammerMemory ?? false);
+        DeviceBar.SupportsProgrammerMemory;
 
     public bool CanWriteProgrammer =>
         !IsBusy &&
         DeviceBar.IsConnected &&
         ParameterEditor.HasSchema &&
-        (DeviceBar.ActiveCapabilities?.SupportsProgrammerMemory ?? false);
+        DeviceBar.SupportsProgrammerMemory;
 
     public bool CanResetDefaults => !IsBusy && ParameterEditor.HasSchema;
 
@@ -3178,12 +3178,18 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             DeviceBar.IsConnected = true;
             DeviceBar.ConnectedPortId = port.PortId;
             DeviceBar.ConnectedTransport = port.Kind;
+            if (port.Kind == TransportKind.DaliBus)
+            {
+                DeviceBar.ActiveBrandBadgeText = $"{PortClassificationHelper.OsramDaliMagicDisplayName} ({VendorFileExtensionRouter.FormatBrandDisplayName(brandId)})";
+            }
             UpdateLeaseStatus();
 
-            StatusText = AppStrings.Format(
-                "Str_StatusConnectedFormat",
-                port.PortId,
-                FormatTransportKind(port.Kind));
+            StatusText = port.Kind == TransportKind.DaliBus
+                ? AppStrings.Get("Str_StatusDaliMagicConnectedHint")
+                : AppStrings.Format(
+                    "Str_StatusConnectedFormat",
+                    port.PortId,
+                    FormatTransportKind(port.Kind));
             SaveCurrentSettings();
             return host;
         }

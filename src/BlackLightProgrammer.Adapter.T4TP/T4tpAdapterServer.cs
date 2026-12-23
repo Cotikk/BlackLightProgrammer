@@ -58,6 +58,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
     private Exception? _capturePumpFailure;
     private bool _isConnected;
     private string? _connectedPortId;
+    private string? _resolvedDaliInterfaceId;
     private TransportKind _connectedTransport = TransportKind.SerialCom;
     private bool _disposed;
 
@@ -241,6 +242,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
 
         _isConnected = true;
         _connectedPortId = portId.Trim();
+        _resolvedDaliInterfaceId = null;
         _connectedTransport = transport;
 
         QueueCaptureFrame(
@@ -261,6 +263,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
 
         _isConnected = false;
         _connectedPortId = null;
+        _resolvedDaliInterfaceId = null;
         _bridge?.InvalidateCachedSession();
 
         QueueCaptureFrame(
@@ -365,14 +368,19 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             catalog.ByModelId.TryGetValue(hintModelId.Trim(), out hintEntry);
         }
 
-        var iface = T4tpInterfaceResolver.ResolveInterface(
-            _connectedTransport,
-            _connectedPortId!,
-            hintEntry?.InterfaceTypeRaw,
-            isOfflineProgrammerTarget: false);
+        var isDaliTransport = _connectedTransport == TransportKind.DaliBus;
+        var pollDelayMs = isDaliTransport ? 400 : 120;
+        var attachDebounce = isDaliTransport ? 2 : 3;
+        var removeDebounce = isDaliTransport ? 2 : 3;
 
+        T4tpResolvedInterface? iface = null;
         try
         {
+            iface = await ResolveLiveInterfaceAsync(
+                hintEntry?.InterfaceTypeRaw,
+                isOfflineProgrammerTarget: false,
+                ct).ConfigureAwait(false);
+
             var bridge = await EnsureBridgeAsync(ct).ConfigureAwait(false);
             var info = await bridge.ProbeDriverPresenceAsync(iface, ct).ConfigureAwait(false);
             if (info is null)
@@ -380,9 +388,9 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
                 var notPresent = new DriverPresenceProbeResult(
                     IsPresent: false,
                     BrandId: Capabilities.BrandId,
-                    RecommendedPollDelayMs: 120,
-                    RecommendedAttachDebounceCount: 3,
-                    RecommendedRemoveDebounceCount: 3);
+                    RecommendedPollDelayMs: pollDelayMs,
+                    RecommendedAttachDebounceCount: attachDebounce,
+                    RecommendedRemoveDebounceCount: removeDebounce);
                 return JsonRpcResponse.Success(request.Id, notPresent);
             }
 
@@ -421,9 +429,9 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
                 ModelId: resolvedModelId,
                 UniqueId: normalizedSerial,
                 IdentityCapability: capability,
-                RecommendedPollDelayMs: 120,
-                RecommendedAttachDebounceCount: 3,
-                RecommendedRemoveDebounceCount: 3);
+                RecommendedPollDelayMs: pollDelayMs,
+                RecommendedAttachDebounceCount: attachDebounce,
+                RecommendedRemoveDebounceCount: removeDebounce);
 
             return JsonRpcResponse.Success(request.Id, result);
         }
@@ -433,12 +441,17 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         }
         catch (Exception ex)
         {
+            if (iface is not null)
+            {
+                InvalidateDaliCacheIfNeeded(iface, ex.Message);
+            }
+
             var absent = new DriverPresenceProbeResult(
                 IsPresent: false,
                 BrandId: Capabilities.BrandId,
-                RecommendedPollDelayMs: 120,
-                RecommendedAttachDebounceCount: 3,
-                RecommendedRemoveDebounceCount: 3,
+                RecommendedPollDelayMs: pollDelayMs,
+                RecommendedAttachDebounceCount: attachDebounce,
+                RecommendedRemoveDebounceCount: removeDebounce,
                 DiagnosticDetail: ex.Message);
             return JsonRpcResponse.Success(request.Id, absent);
         }
@@ -460,6 +473,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
     private async Task<JsonRpcResponse> HandleReadProgrammerAsync(JsonRpcRequest request, CancellationToken ct)
     {
         EnsureConnected();
+        EnsureOfflineProgrammerSupported();
         var modelId = ReadOptionalStringParam(request.Params, "modelId");
 
         var liveSnapshot = await ReadLiveHardwareAsync(modelId, isOfflineProgrammerTarget: true, ct).ConfigureAwait(false);
@@ -470,6 +484,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
     private async Task<JsonRpcResponse> HandleWriteProgrammerAsync(JsonRpcRequest request, CancellationToken ct)
     {
         EnsureConnected();
+        EnsureOfflineProgrammerSupported();
         var snapshot = ReadRequiredParam<DriverSnapshot>(request.Params, "snapshot");
 
         var (entry, parsedSchema) = await ResolveCatalogAndSchemaAsync(snapshot.ModelId, ct).ConfigureAwait(false);
@@ -478,6 +493,111 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         await WriteLiveHardwareAsync(entry, parsedSchema, snapshot, isOfflineProgrammerTarget: true, ct).ConfigureAwait(false);
         await FlushCapturesAsync(ct).ConfigureAwait(false);
         return JsonRpcResponse.Success(request.Id, new { written = true });
+    }
+
+    private void EnsureOfflineProgrammerSupported()
+    {
+        if (_connectedTransport == TransportKind.DaliBus &&
+            (_connectedPortId is null || !_connectedPortId.StartsWith("COM", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException("OSRAM DALI magic does not support offline programmer memory.");
+        }
+    }
+
+    private static bool IsSyntheticDaliPortId(string portId) =>
+        portId.Trim().StartsWith("DALI-USB-", StringComparison.OrdinalIgnoreCase);
+
+    private async Task<T4tpResolvedInterface> ResolveLiveInterfaceAsync(
+        string? driverInterfaceTypeRaw,
+        bool isOfflineProgrammerTarget,
+        CancellationToken ct)
+    {
+        var iface = T4tpInterfaceResolver.ResolveInterface(
+            _connectedTransport,
+            _connectedPortId!,
+            driverInterfaceTypeRaw,
+            isOfflineProgrammerTarget);
+
+        if (iface.InterfaceTypeValue != T4tpInterfaceResolver.InterfaceTypeDali ||
+            !IsSyntheticDaliPortId(iface.InterfaceName))
+        {
+            return iface;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_resolvedDaliInterfaceId))
+        {
+            return iface with
+            {
+                InterfaceName = _resolvedDaliInterfaceId,
+                DisplayLabel = $"{PortClassificationHelper.OsramDaliMagicDisplayName} ({_resolvedDaliInterfaceId})"
+            };
+        }
+
+        var bridge = await EnsureBridgeAsync(ct).ConfigureAwait(false);
+        var discovered = await Task.Run(() => bridge.DiscoverInterfaces(), ct).ConfigureAwait(false);
+        var daliPorts = discovered
+            .Where(p => p.Kind == TransportKind.DaliBus && !string.IsNullOrWhiteSpace(p.PortId))
+            .ToList();
+
+        if (daliPorts.Count == 0)
+        {
+            throw new InvalidOperationException(
+                T4tpErrorCodes.FormatReturnCodeForInterface(200, T4tpInterfaceResolver.InterfaceTypeDali));
+        }
+
+        DevicePortInfo matched;
+        if (daliPorts.Count == 1)
+        {
+            matched = daliPorts[0];
+        }
+        else
+        {
+            var suffix = _connectedPortId!.Trim()["DALI-USB-".Length..];
+            if (int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var index) &&
+                index >= 0 && index < daliPorts.Count)
+            {
+                matched = daliPorts[index];
+            }
+            else
+            {
+                matched = daliPorts[0];
+            }
+        }
+
+        _resolvedDaliInterfaceId = matched.PortId.Trim();
+        QueueCaptureFrame(
+            CaptureDirection.Info,
+            "DaliBus",
+            $"Resolved synthetic port '{_connectedPortId}' -> T4TP DALI interface '{_resolvedDaliInterfaceId}'");
+
+        return iface with
+        {
+            InterfaceName = _resolvedDaliInterfaceId,
+            DisplayLabel = $"{PortClassificationHelper.OsramDaliMagicDisplayName} ({_resolvedDaliInterfaceId})"
+        };
+    }
+
+    private void InvalidateDaliCacheIfNeeded(T4tpResolvedInterface iface, string? message, int? returnCode = null)
+    {
+        if (iface.InterfaceTypeValue != T4tpInterfaceResolver.InterfaceTypeDali)
+        {
+            return;
+        }
+
+        var isInterfaceFailure = (returnCode.HasValue && returnCode.Value is >= 200 and <= 206) ||
+                                 (!string.IsNullOrWhiteSpace(message) &&
+                                  (message.Contains("Specified PI not found", StringComparison.OrdinalIgnoreCase) ||
+                                   message.Contains("disconnected", StringComparison.OrdinalIgnoreCase) ||
+                                   message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+                                   message.Contains("(200)", StringComparison.OrdinalIgnoreCase) ||
+                                   message.Contains("(205)", StringComparison.OrdinalIgnoreCase) ||
+                                   message.Contains("(206)", StringComparison.OrdinalIgnoreCase)));
+
+        if (isInterfaceFailure)
+        {
+            _resolvedDaliInterfaceId = null;
+            _bridge?.InvalidateCachedSession();
+        }
     }
 
     private async Task<DriverSnapshot> ReadLiveHardwareAsync(
@@ -492,11 +612,10 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             catalog.ByModelId.TryGetValue(modelId.Trim(), out hintEntry);
         }
 
-        var iface = T4tpInterfaceResolver.ResolveInterface(
-            _connectedTransport,
-            _connectedPortId!,
+        var iface = await ResolveLiveInterfaceAsync(
             hintEntry?.InterfaceTypeRaw,
-            isOfflineProgrammerTarget);
+            isOfflineProgrammerTarget,
+            ct).ConfigureAwait(false);
 
         var onPremTask = StartOnPremInBackgroundAsync(ct);
         byte[] rawBytes;
@@ -505,8 +624,9 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             var bridge = await EnsureBridgeAsync(ct).ConfigureAwait(false);
             rawBytes = await bridge.ReadbackDriverAsync(iface, ct).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex)
         {
+            InvalidateDaliCacheIfNeeded(iface, ex.Message);
             ObserveInBackground(onPremTask);
             throw;
         }
@@ -578,11 +698,10 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         try
         {
             await File.WriteAllBytesAsync(tempPath, osrtupBytes, ct).ConfigureAwait(false);
-            var iface = T4tpInterfaceResolver.ResolveInterface(
-                _connectedTransport,
-                _connectedPortId!,
+            var iface = await ResolveLiveInterfaceAsync(
                 entry.InterfaceTypeRaw,
-                isOfflineProgrammerTarget);
+                isOfflineProgrammerTarget,
+                ct).ConfigureAwait(false);
 
             QueueCaptureFrame(
                 CaptureDirection.Tx,
@@ -590,15 +709,25 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
                 $"Programming model={entry.ModelId} ({osrtupBytes.Length} B) via {iface.DisplayLabel}");
 
             var bridge = await EnsureBridgeAsync(ct).ConfigureAwait(false);
-            var result = await bridge.ProgramFileAsync(
-                tempPath,
-                iface,
-                allowFamilyProgramming: false,
-                onProgress: (_, msg) => QueueCaptureFrame(CaptureDirection.Info, iface.DisplayLabel, msg),
-                ct).ConfigureAwait(false);
+            T4tpProgramResult result;
+            try
+            {
+                result = await bridge.ProgramFileAsync(
+                    tempPath,
+                    iface,
+                    allowFamilyProgramming: false,
+                    onProgress: (_, msg) => QueueCaptureFrame(CaptureDirection.Info, iface.DisplayLabel, msg),
+                    ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                InvalidateDaliCacheIfNeeded(iface, ex.Message);
+                throw;
+            }
 
             if (!result.Succeeded)
             {
+                InvalidateDaliCacheIfNeeded(iface, result.Message, result.ReturnCode);
                 QueueCaptureFrame(CaptureDirection.Error, iface.DisplayLabel, result.Message);
                 throw new InvalidOperationException(result.Message);
             }
@@ -710,6 +839,17 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
                         meta.EnumRawValueToLabel.TryGetValue(rawText.Trim(), out var mappedLabel))
                     {
                         optMatch = mappedLabel;
+                    }
+
+                    if (optMatch is null &&
+                        descriptor.EnumOptions is not null &&
+                        double.TryParse(rawText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var rawNum) &&
+                        double.IsFinite(rawNum))
+                    {
+                        optMatch = descriptor.EnumOptions.FirstOrDefault(opt =>
+                            double.TryParse(opt.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var optNum) &&
+                            double.IsFinite(optNum) &&
+                            Math.Abs(optNum - rawNum) <= 1e-6);
                     }
 
                     if (optMatch is not null)

@@ -21,11 +21,14 @@ public sealed class UsbDeviceMonitorService : IDisposable
 
     // GUID_DEVINTERFACE_COMPORT: guarantees DBT_DEVICEARRIVAL fires once a USB-UART VCP COM port is ready.
     private static readonly Guid GuidDevInterfaceComPort = new("86E0D1E0-8089-11D0-9CE4-08003E301F73");
+    // GUID_DEVINTERFACE_HID: guarantees arrival/removal fires for USB-HID programmers (e.g., OSRAM DALI magic, FEIG NFC).
+    private static readonly Guid GuidDevInterfaceHid = new("4D1E55B2-F16F-11CF-88CB-001111000030");
 
     private readonly Action _onDeviceChangeDebounced;
     private readonly DispatcherTimer _debounceTimer;
     private HwndSource? _hwndSource;
     private IntPtr _comPortNotificationHandle = IntPtr.Zero;
+    private IntPtr _hidNotificationHandle = IntPtr.Zero;
     private bool _disposed;
 
     public UsbDeviceMonitorService(Dispatcher dispatcher, Action onDeviceChangeDebounced, int debounceMs = 700)
@@ -56,7 +59,8 @@ public sealed class UsbDeviceMonitorService : IDisposable
 
         _hwndSource = HwndSource.FromHwnd(handle);
         _hwndSource?.AddHook(WndProc);
-        RegisterComPortNotification(handle);
+        _comPortNotificationHandle = RegisterInterfaceNotification(handle, GuidDevInterfaceComPort);
+        _hidNotificationHandle = RegisterInterfaceNotification(handle, GuidDevInterfaceHid);
     }
 
     public void Dispose()
@@ -69,7 +73,8 @@ public sealed class UsbDeviceMonitorService : IDisposable
         _disposed = true;
         _debounceTimer.Stop();
         _debounceTimer.Tick -= OnDebounceTick;
-        UnregisterComPortNotification();
+        UnregisterInterfaceNotification(ref _comPortNotificationHandle);
+        UnregisterInterfaceNotification(ref _hidNotificationHandle);
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;
     }
@@ -98,7 +103,7 @@ public sealed class UsbDeviceMonitorService : IDisposable
         }
     }
 
-    private void RegisterComPortNotification(IntPtr windowHandle)
+    private static IntPtr RegisterInterfaceNotification(IntPtr windowHandle, Guid classGuid)
     {
         try
         {
@@ -107,7 +112,7 @@ public sealed class UsbDeviceMonitorService : IDisposable
                 Size = Marshal.SizeOf<DevBroadcastDeviceInterface>(),
                 DeviceType = DbtDevTypDeviceInterface,
                 Reserved = 0,
-                ClassGuid = GuidDevInterfaceComPort,
+                ClassGuid = classGuid,
                 Name = 0
             };
 
@@ -115,7 +120,7 @@ public sealed class UsbDeviceMonitorService : IDisposable
             try
             {
                 Marshal.StructureToPtr(filter, buffer, fDeleteOld: false);
-                _comPortNotificationHandle = RegisterDeviceNotification(
+                return RegisterDeviceNotification(
                     windowHandle,
                     buffer,
                     DeviceNotifyWindowHandle);
@@ -128,17 +133,17 @@ public sealed class UsbDeviceMonitorService : IDisposable
         catch
         {
             // Fallback gracefully to standard WM_DEVICECHANGE / DBT_DEVNODES_CHANGED.
-            _comPortNotificationHandle = IntPtr.Zero;
+            return IntPtr.Zero;
         }
     }
 
-    private void UnregisterComPortNotification()
+    private static void UnregisterInterfaceNotification(ref IntPtr handle)
     {
-        if (_comPortNotificationHandle != IntPtr.Zero)
+        if (handle != IntPtr.Zero)
         {
             try
             {
-                UnregisterDeviceNotification(_comPortNotificationHandle);
+                UnregisterDeviceNotification(handle);
             }
             catch
             {
@@ -146,7 +151,7 @@ public sealed class UsbDeviceMonitorService : IDisposable
             }
             finally
             {
-                _comPortNotificationHandle = IntPtr.Zero;
+                handle = IntPtr.Zero;
             }
         }
     }

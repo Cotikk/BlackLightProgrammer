@@ -2,6 +2,29 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.7.1] - 2026-12-23
+
+**OSRAM DALI magic (USB HID) Desteği ve T4TP Ortak `<EnumValues Ref="..."/>` Çözümleme:** OSRAM DALI magic programlayıcısı için uçtan uca algılama, canlı tak-çıkar ve T4TP DALI okuma/yazma desteği eklendi; gerçek `.osrtup` doğrulaması sırasında yakalanan ve tüm DALI sürücülerini etkileyen ortak enum tablosu şema hatası giderildi.
+
+### Yenilikler
+- **OSRAM DALI magic (`VID_0681&PID_0049`) USB HID Otomatik Algılama (`PortClassificationHelper`, `WindowsPortDiscoveryService`, `DeviceRouterService`):**
+  - Türkçe Windows Aygıt Yöneticisi'nde jenerik *"İAC uyumlu satıcı tarafından tanımlanan cihaz"* adıyla görünen USB-HID cihaz `TransportKind.DaliBus` / **`OSRAM DALI magic`** olarak otomatik tanınır.
+  - Windows `Win32_PnPEntity`'nin aynı cihaz için döndürdüğü çift `USB\` ve `HID\` kayıtları USB seri numarası korunarak tek port halinde tekilleştirilir.
+  - `UsbDeviceMonitorService` içine `GUID_DEVINTERFACE_HID` eklendi; DALI magic (ve FEIG NFC) takılıp çıkarıldığında port listesi anında güncellenir.
+- **T4TP Adaptöründe Gerçek DALI Arayüz ID Çözümleme ve Auto Mode (`T4tpAdapterServer`, `T4tpHardwareBridge`, `T4tpErrorCodes`):**
+  - Sentetik `DALI-USB-*` port ID'si donanım çağrılarından önce `ProgrammingAPI.GetInterfaceList()` üzerinden gerçek `pi.ID` değerine otomatik çözümlenir ve önbelleklenir; bağlantı/arayüz kopması (`200..206`, `Specified PI not found`, `MagicNotFound`, `MagicDisconnected`) durumunda önbellek sıfırlanıp yeniden keşfedilir.
+  - Auto Mode için DALI HID hattını yormayacak poll/debounce dengesi (`400 ms / 2 / 2`) ayarlandı.
+  - DALI hata kodları (`200`, `206`, `300`, `308`, `309`, `500`) ve `Magic*` istisnaları **`DA+/DA-` (`dim+/dim-`)** ve **`220V AC`** şebeke enerjisi kontrolünü açıkça belirten mesajlara dönüştürüldü.
+- **Arayüz İyileştirmeleri (`DeviceBarViewModel`, `MainViewModel`, `DynamicParameterPanel`):**
+  - Aktif cihaz rozeti **`OSRAM DALI magic (T4TP)`** olarak gösterilir.
+  - Dahili offline hafızası olmayan DALI magic bağlıyken **Programlayıcıyı Oku / Yaz** butonları gizlenir ve komutlar devre dışı bırakılır.
+  - Bağlantı ve eylem satırında **`220V + DA+/DA-`** bağlantı ipuçları (TR/EN) eklendi.
+
+### Düzeltmeler
+- **T4TP Ortak `<EnumValues Ref="..."/>` Tabloları (`T4tpFeaSchemaMapper`, `T4tpAdapterServer`):**
+  - `am38509.fea` (`IT DALI 200/120-240/1A0 P7`) ve 1.000+ `.fea` dosyasındaki `<EnumValues Ref="faderate"|"extfade"|"daliaddr"|"astrodimfade".../>` tanımları artık `t4tapi.dll` içine gömülü 17 ortak `<EnumLists>` tablosundan çözümleniyor.
+  - DALI sürücülerde **`da.fr` (Fade Rate `44.7 steps/s`)** gibi alanların yanlışlıkla sayısal (`1..15`) doğrulanıp yazmayı engellemesi giderildi; `dalimagic-f688rr.osrtup` import/export ve akım değiştirme (`200 mA → 250 mA`) uçtan uca doğrulandı.
+
 ## [v0.7.0] - 2026-12-22
 
 **Wattmetre → mA Kalibrasyon Yardımcısı ve Kapsamlı Arayüz/UX İyileştirmeleri (Faz 1–4):** Programlama sekmesine 2 aşamalı canlı wattmetre kalibrasyon asistanı eklendi; tüm uygulama canlı incelemeden geçirilerek grafik, navigasyon, diyalog, çeviri ve boş durum hataları giderildi.

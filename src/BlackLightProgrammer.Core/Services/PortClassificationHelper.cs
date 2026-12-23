@@ -14,6 +14,8 @@ public static partial class PortClassificationHelper
 {
     public const string FtdiVendorId = "VID_0403";
     public const string FeigVendorId = "VID_0AB1";
+    public const string OsramDaliMagicVidPid = "VID_0681&PID_0049";
+    public const string OsramDaliMagicDisplayName = "OSRAM DALI magic";
 
     [GeneratedRegex(@"VID_([0-9A-Fa-f]{4})(?:[&+]PID_([0-9A-Fa-f]{4}))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VidPidRegex();
@@ -23,6 +25,9 @@ public static partial class PortClassificationHelper
 
     [GeneratedRegex(@"^USB\\VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4}\\([^\\&]+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UsbSerialRegex();
+
+    [GeneratedRegex(@"^HID\\VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4}(?:&MI_[0-9A-Fa-f]{2})?\\([^\\&]+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HidSerialRegex();
 
     [GeneratedRegex(@"^COM(\d+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ComPortNumberRegex();
@@ -46,10 +51,11 @@ public static partial class PortClassificationHelper
             }
         }
 
+        var deduplicatedRawPorts = DeduplicateOsramDaliMagicRawPorts(rawPorts);
         var seenPorts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var results = new List<DevicePortInfo>(rawPorts.Count);
+        var results = new List<DevicePortInfo>(deduplicatedRawPorts.Count);
 
-        foreach (var raw in rawPorts)
+        foreach (var raw in deduplicatedRawPorts)
         {
             if (raw is null || string.IsNullOrWhiteSpace(raw.PortId))
             {
@@ -66,6 +72,14 @@ public static partial class PortClassificationHelper
             var serialNumber = ExtractDeviceSerial(raw.PnpDeviceId);
             var description = NormalizeOptional(raw.Description);
             var manufacturer = NormalizeOptional(raw.Manufacturer);
+
+            if (IsOsramDaliMagic(vidPid) &&
+                (string.IsNullOrWhiteSpace(description) ||
+                 (!ContainsIgnoreCase(description, "DALI") && !ContainsIgnoreCase(description, "OSRAM"))))
+            {
+                description = OsramDaliMagicDisplayName;
+            }
+
             var kind = DetermineTransportKind(portId, vidPid, description, manufacturer);
 
             normalizedBindings.TryGetValue(portId, out var suggestedBrandId);
@@ -84,6 +98,94 @@ public static partial class PortClassificationHelper
 
         results.Sort(ComparePorts);
         return results;
+    }
+
+    public static bool IsOsramDaliMagic(string? vidPidOrPnpId) =>
+        ContainsIgnoreCase(vidPidOrPnpId, OsramDaliMagicVidPid);
+
+    public static IReadOnlyList<RawUsbPortDescriptor> DeduplicateOsramDaliMagicRawPorts(
+        IReadOnlyList<RawUsbPortDescriptor> rawPorts)
+    {
+        ArgumentNullException.ThrowIfNull(rawPorts);
+
+        var hasAnyMagic = false;
+        foreach (var raw in rawPorts)
+        {
+            if (raw is not null && IsOsramDaliMagic(raw.PnpDeviceId))
+            {
+                hasAnyMagic = true;
+                break;
+            }
+        }
+
+        if (!hasAnyMagic)
+        {
+            return rawPorts;
+        }
+
+        var magicSerialSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hasUsbNode = false;
+
+        foreach (var raw in rawPorts)
+        {
+            if (raw is null || !IsOsramDaliMagic(raw.PnpDeviceId))
+            {
+                continue;
+            }
+
+            var pnp = raw.PnpDeviceId!.Trim();
+            var serial = ExtractDeviceSerial(pnp);
+            if (pnp.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase))
+            {
+                hasUsbNode = true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(serial))
+            {
+                magicSerialSet.Add(serial);
+            }
+        }
+
+        var output = new List<RawUsbPortDescriptor>(rawPorts.Count);
+        var emittedMagicSerials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var emittedMagicNoSerial = false;
+
+        foreach (var raw in rawPorts)
+        {
+            if (raw is null || !IsOsramDaliMagic(raw.PnpDeviceId))
+            {
+                output.Add(raw!);
+                continue;
+            }
+
+            var pnp = raw.PnpDeviceId!.Trim();
+            var serial = ExtractDeviceSerial(pnp);
+
+            if (!string.IsNullOrWhiteSpace(serial))
+            {
+                if (emittedMagicSerials.Add(serial))
+                {
+                    output.Add(raw);
+                }
+
+                continue;
+            }
+
+            // No real USB serial on this node (typically HID\VID_0681&PID_0049\6&...&0000).
+            // Drop it if a USB\ or serial-bearing node already represents the device.
+            if (magicSerialSet.Count > 0 || (hasUsbNode && pnp.StartsWith(@"HID\", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            if (!emittedMagicNoSerial)
+            {
+                emittedMagicNoSerial = true;
+                output.Add(raw);
+            }
+        }
+
+        return output;
     }
 
     public static IReadOnlyList<DevicePortInfo> MergePorts(
@@ -271,6 +373,16 @@ public static partial class PortClassificationHelper
             }
         }
 
+        var hidMatch = HidSerialRegex().Match(pnpDeviceId.Trim());
+        if (hidMatch.Success)
+        {
+            var instance = hidMatch.Groups[1].Value.Trim();
+            if (instance.Length >= 4 && !string.Equals(instance, "0000", StringComparison.OrdinalIgnoreCase))
+            {
+                return instance;
+            }
+        }
+
         return null;
     }
 
@@ -310,6 +422,11 @@ public static partial class PortClassificationHelper
             ContainsIgnoreCase(manufacturer, "FEIG"))
         {
             return TransportKind.FeigNfc;
+        }
+
+        if (vidPid is not null && vidPid.Equals(OsramDaliMagicVidPid, StringComparison.OrdinalIgnoreCase))
+        {
+            return TransportKind.DaliBus;
         }
 
         if (!portId.StartsWith("COM", StringComparison.OrdinalIgnoreCase) &&

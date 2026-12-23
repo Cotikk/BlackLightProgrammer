@@ -2,6 +2,56 @@ namespace BlackLightProgrammer.Adapter.T4TP.Native;
 
 public static class T4tpErrorCodes
 {
+    public static string FormatReturnCodeForInterface(int code, int interfaceTypeValue)
+    {
+        if (interfaceTypeValue == T4tpInterfaceResolver.InterfaceTypeDali)
+        {
+            return code switch
+            {
+                200 => "No OSRAM DALI magic interface found (200). Check the USB cable and Device Manager connection.",
+                206 => "DALI magic failed to power the DALI bus (206). Check USB/6V supply and verify DA+/DA- is not shorted.",
+                300 => "No LED driver (ECG) found on DALI bus (300). Verify DA+/DA- (dim+/dim-) wiring and ensure 220V AC mains power is ON for the driver.",
+                308 => "DALI driver communication failure (308). Verify DA+/DA- (dim+/dim-) wiring and ensure 220V AC mains power is ON for the driver.",
+                309 => "DALI bus short circuit detected (309). Check DA+/DA- (dim+/dim-) wiring for shorts.",
+                500 => "No LED driver responded on DALI bus (500). Verify DA+/DA- (dim+/dim-) wiring and ensure 220V AC mains power is ON for the driver.",
+                _ => FormatReturnCode(code)
+            };
+        }
+
+        return FormatReturnCode(code);
+    }
+
+    public static string FormatHardwareException(Exception ex, int interfaceTypeValue)
+    {
+        ArgumentNullException.ThrowIfNull(ex);
+
+        var typeName = ex.GetType().Name;
+        if (interfaceTypeValue == T4tpInterfaceResolver.InterfaceTypeDali)
+        {
+            if (typeName.Contains("MagicNotFound", StringComparison.OrdinalIgnoreCase))
+            {
+                return "OSRAM DALI magic was not found. Check the USB cable and Device Manager connection.";
+            }
+
+            if (typeName.Contains("MagicDisconnected", StringComparison.OrdinalIgnoreCase))
+            {
+                return "OSRAM DALI magic was disconnected during the operation. Reconnect the USB cable and try again.";
+            }
+
+            if (typeName.Contains("MagicDaliLineFailure", StringComparison.OrdinalIgnoreCase))
+            {
+                return "DALI bus fault on OSRAM DALI magic. Check DA+/DA- (dim+/dim-) wiring for shorts and verify 220V AC mains power is ON.";
+            }
+
+            if (typeName.Contains("MagicDaliTimeout", StringComparison.OrdinalIgnoreCase))
+            {
+                return "DALI bus timeout on OSRAM DALI magic. Verify DA+/DA- (dim+/dim-) wiring and ensure 220V AC mains power is ON for the driver.";
+            }
+        }
+
+        return ex.Message;
+    }
+
     public static string FormatReturnCode(int code) => code switch
     {
         0 => "Success (0)",

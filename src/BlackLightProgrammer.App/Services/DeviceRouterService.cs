@@ -95,10 +95,14 @@ public sealed class DeviceRouterService
 
             if (port.Kind == TransportKind.DaliBus)
             {
+                var label = PortClassificationHelper.IsOsramDaliMagic(port.VidPid) ||
+                            (port.DisplayName?.Contains("DALI magic", StringComparison.OrdinalIgnoreCase) ?? false)
+                    ? PortClassificationHelper.OsramDaliMagicDisplayName
+                    : "DALI USB";
                 var daliInfo = new ProbedPortInfo(
                     Port: port,
                     HardwareKind: ProgrammerHardwareKind.DaliUsb,
-                    FriendlyProgrammerLabel: "DALI USB",
+                    FriendlyProgrammerLabel: label,
                     CandidateBrandIds: ["t4tp"],
                     IsConfirmedProgrammer: true);
                 _probeCache[port.PortId] = daliInfo;

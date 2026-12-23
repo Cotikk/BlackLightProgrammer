@@ -116,10 +116,28 @@ public interface IT4tpHardwareBridge : IDisposable
         {
             throw;
         }
+        catch (Exception ex) when (iface.InterfaceTypeValue == T4tpInterfaceResolver.InterfaceTypeDali && IsDaliInterfaceFailure(ex))
+        {
+            throw;
+        }
         catch
         {
             return null;
         }
+    }
+
+    static bool IsDaliInterfaceFailure(Exception ex)
+    {
+        var typeName = ex.GetType().Name;
+        var msg = ex.Message;
+        return typeName.Contains("MagicNotFound", StringComparison.OrdinalIgnoreCase) ||
+               typeName.Contains("MagicDisconnected", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("Specified PI not found", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("disconnected", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("(200)", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("(205)", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("(206)", StringComparison.OrdinalIgnoreCase);
     }
 
     Task<byte[]> ReadbackDriverAsync(T4tpResolvedInterface iface, CancellationToken ct = default);

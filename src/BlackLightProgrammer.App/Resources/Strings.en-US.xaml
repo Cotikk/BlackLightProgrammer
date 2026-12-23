@@ -304,6 +304,8 @@
     <!-- Brand-less Auto Discovery & Unified Catalog (Phase B) -->
     <sys:String x:Key="Str_StatusConnectedAuto">Connected (Auto)</sys:String>
     <sys:String x:Key="Str_StatusConnectedAutoReadyFormat">Connected to {0} ({1}) — click Read Driver to detect driver family automatically.</sys:String>
+    <sys:String x:Key="Str_StatusDaliMagicConnectedHint">OSRAM DALI magic connected — Apply 220V AC mains power to the driver and connect DA+/DA- (dim+/dim-).</sys:String>
+    <sys:String x:Key="Str_DaliMagicActionHint">DALI magic: 220V AC mains power and DA+/DA- wiring required.</sys:String>
     <sys:String x:Key="Str_StatusAutoDiscoveryFoundFormat">Ready — detected {0} programmer(s) across {1} port(s).</sys:String>
     <sys:String x:Key="Str_StatusAutoDiscoveryReadyFormat">Ready ({0} port(s) found). Connect a programmer or browse the Model Catalog.</sys:String>
     <sys:String x:Key="Str_StatusPortRemovedDisconnectedFormat">Programmer on {0} was unplugged — disconnected cleanly.</sys:String>

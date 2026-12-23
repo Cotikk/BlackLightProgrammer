@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using BlackLightProgrammer.Core.Models;
+using BlackLightProgrammer.Core.Services;
 
 namespace BlackLightProgrammer.Adapter.T4TP.Native;
 
@@ -146,12 +147,15 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
                     : portId;
 
                 var hwDesc = string.Join(" ", new[] { typeString, version }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                string? vidPid = transport == TransportKind.DaliBus
+                    ? PortClassificationHelper.OsramDaliMagicVidPid
+                    : null;
 
                 ports.Add(new DevicePortInfo(
                     PortId: portId,
                     DisplayName: displayName,
                     Kind: transport.Value,
-                    VidPid: null,
+                    VidPid: vidPid,
                     HardwareDescription: string.IsNullOrWhiteSpace(hwDesc) ? null : hwDesc,
                     SuggestedBrandId: "t4tp"));
             }
@@ -198,7 +202,7 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
                 if (rc != 0)
                 {
                     throw new InvalidOperationException(
-                        $"ReadDriverInfo failed on '{iface.DisplayLabel}': {T4tpErrorCodes.FormatReturnCode(rc)}");
+                        $"ReadDriverInfo failed on '{iface.DisplayLabel}': {T4tpErrorCodes.FormatReturnCodeForInterface(rc, iface.InterfaceTypeValue)}");
                 }
 
                 var updatedInfo = args[0]!;
@@ -240,6 +244,10 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
             return await ReadDriverInfoAsync(iface, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (iface.InterfaceTypeValue == T4tpInterfaceResolver.InterfaceTypeDali && IT4tpHardwareBridge.IsDaliInterfaceFailure(ex))
         {
             throw;
         }
@@ -412,16 +420,33 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
             var ifaceEnum = Enum.ToObject(_interfaceTypeEnum, iface.InterfaceTypeValue);
             using var cancelReg = ct.Register(SafeAbort);
 
-            var taskObj = InvokeStatic("EcgReadbackAsync", ifaceEnum, iface.InterfaceName)
-                ?? throw new InvalidOperationException("ProgrammingAPI.EcgReadbackAsync returned null.");
+            try
+            {
+                var taskObj = InvokeStatic("EcgReadbackAsync", ifaceEnum, iface.InterfaceName)
+                    ?? throw new InvalidOperationException("ProgrammingAPI.EcgReadbackAsync returned null.");
 
-            var task = (Task)taskObj;
-            await task.ConfigureAwait(false);
+                var task = (Task)taskObj;
+                await task.ConfigureAwait(false);
 
-            var resultProp = taskObj.GetType().GetProperty("Result")
-                ?? throw new InvalidOperationException("Readback task does not expose Result property.");
+                var resultProp = taskObj.GetType().GetProperty("Result")
+                    ?? throw new InvalidOperationException("Readback task does not expose Result property.");
 
-            return resultProp.GetValue(taskObj) as byte[] ?? Array.Empty<byte>();
+                return resultProp.GetValue(taskObj) as byte[] ?? Array.Empty<byte>();
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                var formatted = T4tpErrorCodes.FormatHardwareException(ex, iface.InterfaceTypeValue);
+                if (!string.Equals(formatted, ex.Message, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException(formatted, ex);
+                }
+
+                throw;
+            }
         }
         finally
         {
@@ -455,11 +480,11 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
             {
                 return new T4tpProgramResult(
                     loadCode,
-                    T4tpErrorCodes.FormatReturnCode(loadCode),
+                    T4tpErrorCodes.FormatReturnCodeForInterface(loadCode, iface.InterfaceTypeValue),
                     Succeeded: false);
             }
 
-            var callbackSink = new ProgressCallbackSink(onProgress);
+            var callbackSink = new ProgressCallbackSink(onProgress, iface.InterfaceTypeValue);
             Delegate? progressDelegate = null;
             Delegate? statusDelegate = null;
 
@@ -506,8 +531,23 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
 
                 return new T4tpProgramResult(
                     code,
-                    T4tpErrorCodes.FormatReturnCode(code),
+                    T4tpErrorCodes.FormatReturnCodeForInterface(code, iface.InterfaceTypeValue),
                     Succeeded: code == 0);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                ClearSessionCache();
+                var formatted = T4tpErrorCodes.FormatHardwareException(ex, iface.InterfaceTypeValue);
+                if (!string.Equals(formatted, ex.Message, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException(formatted, ex);
+                }
+
+                throw;
             }
             finally
             {
@@ -847,10 +887,12 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
     private sealed class ProgressCallbackSink
     {
         private readonly Action<int, string>? _onProgress;
+        private readonly int _interfaceTypeValue;
 
-        public ProgressCallbackSink(Action<int, string>? onProgress)
+        public ProgressCallbackSink(Action<int, string>? onProgress, int interfaceTypeValue)
         {
             _onProgress = onProgress;
+            _interfaceTypeValue = interfaceTypeValue;
         }
 
         public void OnProgress(object? sender, object e)
@@ -879,7 +921,7 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
             if (rawCode is not null)
             {
                 var code = Convert.ToInt32(rawCode);
-                _onProgress(-1, T4tpErrorCodes.FormatReturnCode(code));
+                _onProgress(-1, T4tpErrorCodes.FormatReturnCodeForInterface(code, _interfaceTypeValue));
             }
         }
     }
