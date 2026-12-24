@@ -59,6 +59,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
     private bool _isConnected;
     private string? _connectedPortId;
     private string? _resolvedDaliInterfaceId;
+    private string? _resolvedFeigInterfaceId;
     private TransportKind _connectedTransport = TransportKind.SerialCom;
     private bool _disposed;
 
@@ -243,6 +244,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         _isConnected = true;
         _connectedPortId = portId.Trim();
         _resolvedDaliInterfaceId = null;
+        _resolvedFeigInterfaceId = null;
         _connectedTransport = transport;
 
         QueueCaptureFrame(
@@ -264,6 +266,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         _isConnected = false;
         _connectedPortId = null;
         _resolvedDaliInterfaceId = null;
+        _resolvedFeigInterfaceId = null;
         _bridge?.InvalidateCachedSession();
 
         QueueCaptureFrame(
@@ -369,9 +372,10 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         }
 
         var isDaliTransport = _connectedTransport == TransportKind.DaliBus;
-        var pollDelayMs = isDaliTransport ? 400 : 120;
-        var attachDebounce = isDaliTransport ? 2 : 3;
-        var removeDebounce = isDaliTransport ? 2 : 3;
+        var isNfcTransport = _connectedTransport == TransportKind.FeigNfc;
+        var pollDelayMs = isDaliTransport ? 400 : isNfcTransport ? 200 : 120;
+        var attachDebounce = isDaliTransport || isNfcTransport ? 2 : 3;
+        var removeDebounce = isDaliTransport || isNfcTransport ? 2 : 3;
 
         T4tpResolvedInterface? iface = null;
         try
@@ -423,6 +427,17 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
                 ? DriverIdentityCapability.HardwareSerial
                 : DriverIdentityCapability.None;
 
+            if (isNfcTransport && resolvedModelId is null && string.IsNullOrWhiteSpace(info.Gtin))
+            {
+                var unrecognizedNfc = new DriverPresenceProbeResult(
+                    IsPresent: false,
+                    BrandId: Capabilities.BrandId,
+                    RecommendedPollDelayMs: pollDelayMs,
+                    RecommendedAttachDebounceCount: attachDebounce,
+                    RecommendedRemoveDebounceCount: removeDebounce);
+                return JsonRpcResponse.Success(request.Id, unrecognizedNfc);
+            }
+
             var result = new DriverPresenceProbeResult(
                 IsPresent: true,
                 BrandId: Capabilities.BrandId,
@@ -443,7 +458,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         {
             if (iface is not null)
             {
-                InvalidateDaliCacheIfNeeded(iface, ex.Message);
+                InvalidateHardwareCacheIfNeeded(iface, ex.Message);
             }
 
             var absent = new DriverPresenceProbeResult(
@@ -502,10 +517,18 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         {
             throw new InvalidOperationException("OSRAM DALI magic does not support offline programmer memory.");
         }
+
+        if (_connectedTransport == TransportKind.FeigNfc)
+        {
+            throw new InvalidOperationException("FEIG NFC reader does not support offline programmer memory.");
+        }
     }
 
     private static bool IsSyntheticDaliPortId(string portId) =>
         portId.Trim().StartsWith("DALI-USB-", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSyntheticFeigPortId(string portId) =>
+        portId.Trim().StartsWith("FEIG-USB-", StringComparison.OrdinalIgnoreCase);
 
     private async Task<T4tpResolvedInterface> ResolveLiveInterfaceAsync(
         string? driverInterfaceTypeRaw,
@@ -517,6 +540,67 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             _connectedPortId!,
             driverInterfaceTypeRaw,
             isOfflineProgrammerTarget);
+
+        if (iface.InterfaceTypeValue == T4tpInterfaceResolver.InterfaceTypeNfc &&
+            IsSyntheticFeigPortId(iface.InterfaceName))
+        {
+            if (!string.IsNullOrWhiteSpace(_resolvedFeigInterfaceId))
+            {
+                return iface with
+                {
+                    InterfaceName = _resolvedFeigInterfaceId,
+                    DisplayLabel = $"FEIG NFC ({_resolvedFeigInterfaceId})"
+                };
+            }
+
+            var feigBridge = await EnsureBridgeAsync(ct).ConfigureAwait(false);
+            var feigDiscovered = await Task.Run(() => feigBridge.DiscoverInterfaces(), ct).ConfigureAwait(false);
+            var feigPorts = feigDiscovered
+                .Where(p => p.Kind == TransportKind.FeigNfc && !string.IsNullOrWhiteSpace(p.PortId))
+                .ToList();
+
+            if (feigPorts.Count == 0)
+            {
+                QueueCaptureFrame(
+                    CaptureDirection.Info,
+                    "FeigNfc",
+                    $"DiscoverInterfaces returned {feigDiscovered.Count} total interface(s), 0 FEIG NFC.");
+                await FlushCapturesAsync(ct).ConfigureAwait(false);
+                throw new InvalidOperationException(
+                    T4tpErrorCodes.FormatReturnCodeForInterface(200, T4tpInterfaceResolver.InterfaceTypeNfc));
+            }
+
+            DevicePortInfo feigMatched;
+            if (feigPorts.Count == 1)
+            {
+                feigMatched = feigPorts[0];
+            }
+            else
+            {
+                var suffix = _connectedPortId!.Trim()["FEIG-USB-".Length..];
+                if (int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var index) &&
+                    index >= 0 && index < feigPorts.Count)
+                {
+                    feigMatched = feigPorts[index];
+                }
+                else
+                {
+                    feigMatched = feigPorts[0];
+                }
+            }
+
+            _resolvedFeigInterfaceId = feigMatched.PortId.Trim();
+            QueueCaptureFrame(
+                CaptureDirection.Info,
+                "FeigNfc",
+                $"Resolved synthetic port '{_connectedPortId}' -> T4TP FEIG NFC interface '{_resolvedFeigInterfaceId}'");
+
+            return iface with
+            {
+                InterfaceName = _resolvedFeigInterfaceId,
+                DisplayLabel = $"FEIG NFC ({_resolvedFeigInterfaceId})"
+            };
+        }
 
         if (iface.InterfaceTypeValue != T4tpInterfaceResolver.InterfaceTypeDali ||
             !IsSyntheticDaliPortId(iface.InterfaceName))
@@ -582,9 +666,11 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         };
     }
 
-    private void InvalidateDaliCacheIfNeeded(T4tpResolvedInterface iface, string? message, int? returnCode = null)
+    private void InvalidateHardwareCacheIfNeeded(T4tpResolvedInterface iface, string? message, int? returnCode = null)
     {
-        if (iface.InterfaceTypeValue != T4tpInterfaceResolver.InterfaceTypeDali)
+        var isDali = iface.InterfaceTypeValue == T4tpInterfaceResolver.InterfaceTypeDali;
+        var isNfc = iface.InterfaceTypeValue is T4tpInterfaceResolver.InterfaceTypeNfc or T4tpInterfaceResolver.InterfaceTypeNfcCom;
+        if (!isDali && !isNfc)
         {
             return;
         }
@@ -594,13 +680,24 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
                                   (message.Contains("Specified PI not found", StringComparison.OrdinalIgnoreCase) ||
                                    message.Contains("disconnected", StringComparison.OrdinalIgnoreCase) ||
                                    message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+                                   message.Contains("Cannot parse the ReaderID", StringComparison.OrdinalIgnoreCase) ||
+                                   message.Contains("ReaderID", StringComparison.OrdinalIgnoreCase) ||
                                    message.Contains("(200)", StringComparison.OrdinalIgnoreCase) ||
                                    message.Contains("(205)", StringComparison.OrdinalIgnoreCase) ||
                                    message.Contains("(206)", StringComparison.OrdinalIgnoreCase)));
 
         if (isInterfaceFailure)
         {
-            _resolvedDaliInterfaceId = null;
+            if (isDali)
+            {
+                _resolvedDaliInterfaceId = null;
+            }
+
+            if (isNfc)
+            {
+                _resolvedFeigInterfaceId = null;
+            }
+
             _bridge?.InvalidateCachedSession();
         }
     }
@@ -631,7 +728,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            InvalidateDaliCacheIfNeeded(iface, ex.Message);
+            InvalidateHardwareCacheIfNeeded(iface, ex.Message);
             ObserveInBackground(onPremTask);
             throw;
         }
@@ -726,13 +823,13 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                InvalidateDaliCacheIfNeeded(iface, ex.Message);
+                InvalidateHardwareCacheIfNeeded(iface, ex.Message);
                 throw;
             }
 
             if (!result.Succeeded)
             {
-                InvalidateDaliCacheIfNeeded(iface, result.Message, result.ReturnCode);
+                InvalidateHardwareCacheIfNeeded(iface, result.Message, result.ReturnCode);
                 QueueCaptureFrame(CaptureDirection.Error, iface.DisplayLabel, result.Message);
                 throw new InvalidOperationException(result.Message);
             }

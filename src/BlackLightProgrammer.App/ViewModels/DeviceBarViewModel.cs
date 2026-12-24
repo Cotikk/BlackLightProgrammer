@@ -132,8 +132,8 @@ public sealed partial class DeviceBarViewModel : ObservableObject
 
     public bool SupportsProgrammerMemory =>
         (ActiveCapabilities?.SupportsProgrammerMemory ?? false) &&
-        ConnectedTransport != TransportKind.DaliBus &&
-        (IsConnected || SelectedPort?.Port.Kind != TransportKind.DaliBus);
+        ConnectedTransport is not (TransportKind.DaliBus or TransportKind.FeigNfc) &&
+        (IsConnected || SelectedPort?.Port.Kind is not (TransportKind.DaliBus or TransportKind.FeigNfc));
 
     public bool IsDaliMagicConnected =>
         IsConnected && ConnectedTransport == TransportKind.DaliBus;
@@ -242,7 +242,7 @@ public sealed partial class DeviceBarViewModel : ObservableObject
         var probed = discoveredPorts
             .Select(p => p.Kind switch
             {
-                TransportKind.FeigNfc => new ProbedPortInfo(p, ProgrammerHardwareKind.FeigNfc, "FEIG NFC", ["t4tp", "multiprog", "sosen"], true),
+                TransportKind.FeigNfc => new ProbedPortInfo(p, ProgrammerHardwareKind.FeigNfc, "FEIG NFC", ["tridonic", "t4tp", "multiprog", "sosen"], true),
                 TransportKind.DaliBus => new ProbedPortInfo(
                     p,
                     ProgrammerHardwareKind.DaliUsb,

@@ -785,6 +785,29 @@ public class MultiProgProtocolAndIniTests
         Assert.Null(absent.UniqueId);
     }
 
+    [Fact]
+    public async Task NfcProtocol_ProbeDriverPresenceAsync_ReturnsFalseForUnrecognizedIso15693Tag()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var catalog = MultiProgCatalogStore.LoadFromFile(paths.CatalogJsonPath);
+        var nfcProtocol = new MultiProgNfcProtocol(catalog);
+        var unknownTagNfc = new FakeMultiProgNfcBridge("29267646", "ID CPR30.xx", icRef: 36, memorySize: 2048);
+        // Leave identity bytes as non-matching pattern (e.g. T4TP/Tridonic tag on FEIG pad).
+        unknownTagNfc.Eeprom[0x000B] = 0xAA;
+        unknownTagNfc.Eeprom[0x000C] = 0xBB;
+        unknownTagNfc.Eeprom[0x000D] = 0xCC;
+        unknownTagNfc.Eeprom[0x000E] = 0xDD;
+        unknownTagNfc.Eeprom[0x000F] = 0xEE;
+
+        var result = await nfcProtocol.ProbeDriverPresenceAsync(unknownTagNfc, "29267646", hintModelId: null);
+
+        Assert.False(result.IsPresent);
+        Assert.Equal("multiprog", result.BrandId);
+        Assert.Null(result.ModelId);
+        Assert.Equal(1, unknownTagNfc.OpenCount);
+        Assert.Equal(1, unknownTagNfc.CloseCount);
+    }
+
     private static FakeMultiProgNfcBridge CreateNfm680FakeNfcBridge(byte initialPct, byte initialStatus)
     {
         var bridge = new FakeMultiProgNfcBridge("29267646", "ID CPR30.xx", icRef: 36, memorySize: 2048);

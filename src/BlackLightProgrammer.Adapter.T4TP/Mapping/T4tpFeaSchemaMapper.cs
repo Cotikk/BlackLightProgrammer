@@ -856,9 +856,18 @@ public static class T4tpFeaSchemaMapper
         }
 
         var isFloat = string.Equals(typeAttr, "xsd:float", StringComparison.OrdinalIgnoreCase);
-        double? step = multiplier < 1.0
-            ? Math.Round(multiplier, 6)
-            : (isFloat ? null : 1.0);
+        double? step;
+        if (multiplier < 1.0)
+        {
+            var roundedMultiplier = Math.Round(multiplier, 6);
+            step = multiplier >= 1e-3 && Math.Abs(roundedMultiplier - multiplier) <= multiplier * 1e-6
+                ? roundedMultiplier
+                : null;
+        }
+        else
+        {
+            step = isFloat ? null : 1.0;
+        }
 
         if (step is double s && s > 0)
         {

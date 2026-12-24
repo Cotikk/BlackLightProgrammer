@@ -2,6 +2,30 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.7.4] - 2026-12-24
+
+**T4TP FEIG NFC Desteği, Çoklu-Marka Yönlendirme ve `ops.ti` Düzeltmesi:** T4TP üzerinden FEIG USB NFC okuyucuyla sürücü algılama/okuma/yazma desteği eklendi, `MultiProg` yanlış pozitif NFC eşleşmesi ve `AM15161`/`AC15161` `ops.ti` doğrulama hatası giderildi, aktif profil şeridi üst başlığa taşındı.
+
+### Yenilikler
+- **T4TP FEIG NFC Keşfi ve HEX ReaderID Çözümleme (`T4tpHardwareBridge`, `T4tpAdapterServer`, `T4tpErrorCodes`):**
+  - `MapDiscoveredInterfaces` içinde FEIG NFC okuyucular için ondalık `ID` yerine `ProgrammingAPI`'nin beklediği HEX `IDhex` değeri kullanılıyor.
+  - Sentetik `FEIG-USB-*` portları gerçek HEX ReaderID'ye çözümlenip önbelleğe alınıyor; okuyucu kopması veya `200`–`206`/`ReaderID` hatalarında önbellek otomatik temizleniyor.
+  - NFC hata kodları (`200`, `205`, `206`, `300`, `301`, `308`, `314`, `318`, `500`) ve `NfcException*` istisnaları için anlaşılır yönlendirme mesajları eklendi.
+  - Çevrimdışı programlayıcı belleği (`readProgrammer`/`writeProgrammer`) `FeigNfc` için gizlendi ve sunucu tarafında engellendi.
+- **Bloklamayan Hızlı T4TP NFC Varlık Algılama (`ProbeNfcPresenceAsync`):**
+  - `ProgrammingAPI.ReadDriverInfo` etiket yokken sonsuz beklemeye girdiği için `NfcHw.dll` üzerinden tek seferlik `PerformInventory()` + `NFC2/NFC3/NFC1` kimlik okuma yapan hızlı yoklama eklendi; işlem sonunda `Disconnect()` ile FEIG USB handle'ı hemen serbest bırakılıyor.
+  - T4TP GTIN/Model eşleşmesi olmayan etiketler `IsPresent: false` döndürür; NFC için `200 ms` poll / `2` debounce ayarlandı.
+- **Kompakt Üst Başlık (`DynamicParameterPanel.xaml`):**
+  - Ayrı satır olarak duran aktif profil şeridi kaldırılıp editörün üst başlık alanına kompakt satır olarak taşındı; yeşil yazma/doğrulama banner'ı korundu.
+
+### Düzeltmeler
+- **Çoklu-Marka `FEIG-USB-0` Yönlendirme (`MultiProgNfcProtocol`, `DeviceBarViewModel`, `DriverReadWaitCoordinator`):**
+  - `MultiProgNfcProtocol.ProbeDriverPresenceAsync` artık katalogda eşleşmeyen ISO15693 etiketlerinde (T4TP/Tridonic) `IsPresent: false` döndürerek sürücüyü yanlışlıkla sahiplenmiyor.
+  - `DeviceBarViewModel.SetPorts` fallback `FeigNfc` aday listesi `["tridonic", "t4tp", "multiprog", "sosen"]` olarak eşitlendi.
+  - `DriverReadWaitCoordinator` içine `FEIG NFC reader not found` kritik hata token'ı eklendi.
+- **T4TP Kesirli `Multiplier` Şema Düzeltmesi (`T4tpFeaSchemaMapper`):**
+  - `AM15161`/`AC15161` ve benzeri `1.66666666e-05` çarpanlı `ops.ti` çalışma süresi sayaçlarında 6 haneye yuvarlama kaynaklı sahte adım-uyumsuzluğu doğrulama hatası giderildi.
+
 ## [v0.7.3] - 2026-12-23
 
 **Beklemeli "Sürücüyü Oku" (Wait-for-Driver Read):** Orijinal T4TP'deki gibi **Sürücüyü Oku**'ya basıldığında sürücü bağlanana (ör. klemenssiz DALI pinlerine kablo değdirilene) kadar bekleyen, temas sağlandığında sesli uyarıyla otomatik okuyan ve temas koparsa yeniden beklemeye dönen akış eklendi.

@@ -116,7 +116,9 @@ public interface IT4tpHardwareBridge : IDisposable
         {
             throw;
         }
-        catch (Exception ex) when (iface.InterfaceTypeValue == T4tpInterfaceResolver.InterfaceTypeDali && IsDaliInterfaceFailure(ex))
+        catch (Exception ex) when (
+            (iface.InterfaceTypeValue == T4tpInterfaceResolver.InterfaceTypeDali && IsDaliInterfaceFailure(ex)) ||
+            (iface.InterfaceTypeValue is T4tpInterfaceResolver.InterfaceTypeNfc or T4tpInterfaceResolver.InterfaceTypeNfcCom && IsNfcInterfaceFailure(ex)))
         {
             throw;
         }
@@ -133,6 +135,21 @@ public interface IT4tpHardwareBridge : IDisposable
         return typeName.Contains("MagicNotFound", StringComparison.OrdinalIgnoreCase) ||
                typeName.Contains("MagicDisconnected", StringComparison.OrdinalIgnoreCase) ||
                msg.Contains("Specified PI not found", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("disconnected", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("(200)", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("(205)", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("(206)", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsNfcInterfaceFailure(Exception ex)
+    {
+        var typeName = ex.GetType().Name;
+        var msg = ex.Message;
+        return typeName.Contains("ReaderNotFound", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("Specified PI not found", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("Cannot parse the ReaderID", StringComparison.OrdinalIgnoreCase) ||
+               msg.Contains("FEIG NFC reader", StringComparison.OrdinalIgnoreCase) ||
                msg.Contains("disconnected", StringComparison.OrdinalIgnoreCase) ||
                msg.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
                msg.Contains("(200)", StringComparison.OrdinalIgnoreCase) ||

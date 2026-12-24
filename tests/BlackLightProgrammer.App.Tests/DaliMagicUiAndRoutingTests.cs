@@ -56,6 +56,43 @@ public class DaliMagicUiAndRoutingTests
         vm.ConnectedTransport = TransportKind.SerialCom;
         Assert.True(vm.SupportsProgrammerMemory);
         Assert.False(vm.IsDaliMagicConnected);
+
+        vm.ConnectedTransport = TransportKind.FeigNfc;
+        Assert.False(vm.SupportsProgrammerMemory);
+        Assert.False(vm.IsDaliMagicConnected);
+    }
+
+    [Fact]
+    public void DeviceBarViewModel_SetPorts_FeigNfc_IncludesAllCandidatesAndHidesProgrammerMemory()
+    {
+        var vm = new DeviceBarViewModel
+        {
+            ActiveCapabilities = new AdapterCapabilities(
+                BrandId: "t4tp",
+                DisplayName: "Inventronics T4TP",
+                Transports: [TransportKind.SerialCom, TransportKind.FeigNfc, TransportKind.DaliBus],
+                SupportsDriverReadWrite: true,
+                SupportsProgrammerMemory: true,
+                SupportsReadbackVerify: true,
+                SupportsVendorFileImport: true,
+                SupportsVendorFileExport: true,
+                SupportsRawCapture: true,
+                VendorFileExtensions: [".osrtup", ".osrtur"])
+        };
+
+        var feigPort = new DevicePortInfo(
+            PortId: "FEIG-USB-0",
+            DisplayName: "FEIG ID CPR30-USB",
+            Kind: TransportKind.FeigNfc,
+            VidPid: "VID_0AB1",
+            HardwareDescription: "FEIG USB",
+            SuggestedBrandId: null);
+
+        vm.SetPorts([feigPort]);
+
+        var selected = Assert.Single(vm.Ports);
+        Assert.Equal(["tridonic", "t4tp", "multiprog", "sosen"], selected.Probed.CandidateBrandIds);
+        Assert.False(vm.SupportsProgrammerMemory);
     }
 
     [Fact]

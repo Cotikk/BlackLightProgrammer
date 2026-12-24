@@ -30,6 +30,7 @@ public sealed class DriverReadWaitCoordinator
     private static readonly string[] FatalProgrammerTokens =
     [
         "No OSRAM DALI magic interface found",
+        "FEIG NFC reader not found",
         "(200)",
         "(205)",
         "(206)",

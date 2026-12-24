@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -175,12 +176,17 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
             }
 
             var id = t.GetProperty("ID")?.GetValue(item) as string;
+            var idHex = transport == TransportKind.FeigNfc
+                ? t.GetProperty("IDhex")?.GetValue(item) as string
+                : null;
             var formattedId = t.GetProperty("FormattedID")?.GetValue(item) as string;
             var name = t.GetProperty("Name")?.GetValue(item) as string;
             var version = t.GetProperty("Version")?.GetValue(item) as string;
             var typeString = t.GetProperty("TypeString")?.GetValue(item) as string;
 
-            var portId = FirstNonEmpty(id, formattedId, name);
+            var portId = transport == TransportKind.FeigNfc
+                ? FirstNonEmpty(FormatNfcReaderIdHex(idHex, id), formattedId, name)
+                : FirstNonEmpty(id, formattedId, name);
             if (string.IsNullOrWhiteSpace(portId))
             {
                 continue;
@@ -261,6 +267,45 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         }
     }
 
+    internal static string? FormatNfcReaderIdHex(string? idHex, string? rawId)
+    {
+        if (!string.IsNullOrWhiteSpace(idHex))
+        {
+            var trimmed = idHex.Trim();
+            if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            {
+                trimmed = trimmed[2..];
+            }
+
+            if (!string.IsNullOrWhiteSpace(trimmed))
+            {
+                return trimmed.ToUpperInvariant();
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(rawId))
+        {
+            var trimmed = rawId.Trim();
+            if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            {
+                var hex = trimmed[2..];
+                if (!string.IsNullOrWhiteSpace(hex))
+                {
+                    return hex.ToUpperInvariant();
+                }
+            }
+
+            if (uint.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out var numericId))
+            {
+                return numericId.ToString("X8", CultureInfo.InvariantCulture);
+            }
+
+            return trimmed;
+        }
+
+        return null;
+    }
+
     public async Task<T4tpDriverIdentity?> ProbeDriverPresenceAsync(T4tpResolvedInterface iface, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(iface);
@@ -272,6 +317,14 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         if (iface.InterfaceTypeValue == T4tpInterfaceResolver.InterfaceTypePrgMul2_1To10)
         {
             return await ProbeOneToTenPresenceAsync(iface, ct).ConfigureAwait(false);
+        }
+
+        // On FEIG NFC, ProgrammingAPI.ReadDriverInfo calls ConnectAndWaitForOneEcg(), which blocks
+        // indefinitely when no tag is on the pad. Perform a single non-blocking ISO15693 inventory
+        // and identification read via NfcHw.dll instead, then release the reader immediately.
+        if (iface.InterfaceTypeValue is T4tpInterfaceResolver.InterfaceTypeNfc or T4tpInterfaceResolver.InterfaceTypeNfcCom)
+        {
+            return await ProbeNfcPresenceAsync(iface, ct).ConfigureAwait(false);
         }
 
         try
@@ -289,6 +342,211 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         catch
         {
             return null;
+        }
+    }
+
+    private async Task<T4tpDriverIdentity?> ProbeNfcPresenceAsync(T4tpResolvedInterface iface, CancellationToken ct)
+    {
+        await _hwLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            using var baseDirScope = PushBaseDirectory(_paths.ProgDir);
+
+            return await Task.Run(() =>
+            {
+                ct.ThrowIfCancellationRequested();
+
+                var progCommonAsm = _loadContext.LoadFromAssemblyName(new AssemblyName("ProgrammingCommon"));
+                var nfcHwAsm = _loadContext.LoadFromAssemblyName(new AssemblyName("NfcHw"));
+
+                var portTypeEnum = progCommonAsm.GetType("T4Tproduction.ProgrammingCommon.ReaderPortType", throwOnError: true)!;
+                var readerConnType = progCommonAsm.GetType("T4Tproduction.ProgrammingCommon.ReaderConnection", throwOnError: true)!;
+                var nfcBaseType = nfcHwAsm.GetType("T4Tproduction.NfcHw.NfcHwInterfaceBase", throwOnError: true)!;
+
+                object readerConn;
+                if (iface.InterfaceTypeValue == T4tpInterfaceResolver.InterfaceTypeNfcCom)
+                {
+                    var rawPort = iface.InterfaceName.Trim();
+                    var comDigits = rawPort.StartsWith("COM", StringComparison.OrdinalIgnoreCase)
+                        ? rawPort[3..]
+                        : rawPort;
+                    if (!uint.TryParse(comDigits, NumberStyles.None, CultureInfo.InvariantCulture, out var comNum))
+                    {
+                        throw new InvalidOperationException(
+                            T4tpErrorCodes.FormatReturnCodeForInterface(200, iface.InterfaceTypeValue));
+                    }
+
+                    var comEnumVal = Enum.ToObject(portTypeEnum, 3); // ReaderPortType.Com
+                    readerConn = Activator.CreateInstance(readerConnType, comEnumVal, comNum)
+                        ?? throw new InvalidOperationException("Failed to create FEIG COM ReaderConnection.");
+                }
+                else
+                {
+                    var hexText = iface.InterfaceName.Trim();
+                    if (hexText.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hexText = hexText[2..];
+                    }
+
+                    if (uint.TryParse(hexText, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var deviceId) &&
+                        deviceId != 0)
+                    {
+                        var usbEnumVal = Enum.ToObject(portTypeEnum, 1); // ReaderPortType.Usb
+                        readerConn = Activator.CreateInstance(readerConnType, usbEnumVal, deviceId)
+                            ?? throw new InvalidOperationException("Failed to create FEIG USB ReaderConnection.");
+                    }
+                    else
+                    {
+                        var usbAnyEnumVal = Enum.ToObject(portTypeEnum, 2); // ReaderPortType.UsbAny
+                        readerConn = Activator.CreateInstance(readerConnType, usbAnyEnumVal, 0u)
+                            ?? throw new InvalidOperationException("Failed to create FEIG USB ReaderConnection.");
+                    }
+                }
+
+                var hw = Activator.CreateInstance(nfcBaseType)
+                    ?? throw new InvalidOperationException("Failed to instantiate NfcHwInterfaceBase.");
+                var connectMethod = nfcBaseType.GetMethod("ConnectReader", [readerConnType])
+                    ?? throw new MissingMethodException(nfcBaseType.FullName, "ConnectReader");
+                var configureMethod = nfcBaseType.GetMethod("ConfigureReader", Type.EmptyTypes)
+                    ?? throw new MissingMethodException(nfcBaseType.FullName, "ConfigureReader");
+                var inventoryMethod = nfcBaseType.GetMethod("PerformInventory", Type.EmptyTypes)
+                    ?? throw new MissingMethodException(nfcBaseType.FullName, "PerformInventory");
+                var disconnectMethod = nfcBaseType.GetMethod("Disconnect", Type.EmptyTypes)
+                    ?? throw new MissingMethodException(nfcBaseType.FullName, "Disconnect");
+
+                bool connected;
+                try
+                {
+                    connected = connectMethod.Invoke(hw, [readerConn]) is bool ok && ok;
+                }
+                catch (TargetInvocationException tie) when (tie.InnerException is not null)
+                {
+                    throw new InvalidOperationException(
+                        T4tpErrorCodes.FormatReturnCodeForInterface(200, iface.InterfaceTypeValue),
+                        tie.InnerException);
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException(
+                        T4tpErrorCodes.FormatReturnCodeForInterface(200, iface.InterfaceTypeValue),
+                        ex);
+                }
+
+                if (!connected)
+                {
+                    throw new InvalidOperationException(
+                        T4tpErrorCodes.FormatReturnCodeForInterface(200, iface.InterfaceTypeValue));
+                }
+
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    configureMethod.Invoke(hw, null);
+
+                    ct.ThrowIfCancellationRequested();
+                    if (inventoryMethod.Invoke(hw, null) is not IList tags || tags.Count != 1)
+                    {
+                        return (T4tpDriverIdentity?)null;
+                    }
+
+                    var tag = tags[0];
+                    if (tag is null)
+                    {
+                        return null;
+                    }
+
+                    var tagType = tag.GetType();
+                    foreach (var nfcTypeName in new[]
+                             {
+                                 "T4Tproduction.NfcHw.NFC2_HwInterface",
+                                 "T4Tproduction.NfcHw.NFC3_HwInterface",
+                                 "T4Tproduction.NfcHw.NFC1_HwInterface"
+                             })
+                    {
+                        var ifaceType = nfcHwAsm.GetType(nfcTypeName, throwOnError: false);
+                        if (ifaceType is null)
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            var nfcProto = Activator.CreateInstance(ifaceType, hw);
+                            if (nfcProto is null)
+                            {
+                                continue;
+                            }
+
+                            if (nfcTypeName.EndsWith("NFC1_HwInterface", StringComparison.Ordinal))
+                            {
+                                var isNfc1Method = ifaceType.GetMethod("IsNfc1", [tagType]);
+                                if (isNfc1Method is not null && !(isNfc1Method.Invoke(nfcProto, [tag]) is bool isNfc1 && isNfc1))
+                                {
+                                    continue;
+                                }
+                            }
+
+                            var readIdMethod = ifaceType.GetMethod("ReadTagDeviceIdentification", [tagType]);
+                            if (readIdMethod is null)
+                            {
+                                continue;
+                            }
+
+                            readIdMethod.Invoke(nfcProto, [tag]);
+                            var gtinVal = GetFieldOrPropertyUInt64(tagType, tag, "GTIN");
+                            if (gtinVal > 0)
+                            {
+                                var fwHigh = GetFieldOrPropertyByte(tagType, tag, "Fw_high");
+                                var fwLow = GetFieldOrPropertyByte(tagType, tag, "Fw_low");
+                                var hwHigh = GetFieldOrPropertyByte(tagType, tag, "Hw_high");
+                                var serial = GetFieldOrPropertyString(tagType, tag, "SerialNumber");
+                                var uuid = GetFieldOrPropertyString(tagType, tag, "UUID");
+
+                                return new T4tpDriverIdentity(
+                                    Gtin: gtinVal.ToString(CultureInfo.InvariantCulture),
+                                    ModelId: string.Empty,
+                                    FwVersion: $"{fwHigh}.{fwLow}",
+                                    HwVersion: hwHigh.ToString(CultureInfo.InvariantCulture),
+                                    SerialNumber: !string.IsNullOrWhiteSpace(serial) ? serial : uuid);
+                            }
+                        }
+                        catch
+                        {
+                            // Non-T4TP ISO15693 tags (e.g., Tridonic / MultiProg) may throw during decode; try next or return null.
+                        }
+                    }
+
+                    return null;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (IT4tpHardwareBridge.IsNfcInterfaceFailure(ex))
+                {
+                    throw;
+                }
+                catch
+                {
+                    return null;
+                }
+                finally
+                {
+                    try
+                    {
+                        disconnectMethod.Invoke(hw, null);
+                    }
+                    catch
+                    {
+                        // Best-effort FEIG USB reader handle release.
+                    }
+                }
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _hwLock.Release();
         }
     }
 
@@ -762,6 +1020,20 @@ public sealed class T4tpHardwareBridge : IT4tpHardwareBridge
         }
 
         return string.Empty;
+    }
+
+    private static ulong GetFieldOrPropertyUInt64(Type type, object instance, string memberName)
+    {
+        var raw = type.GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance)?.GetValue(instance)
+                  ?? type.GetField(memberName, BindingFlags.Public | BindingFlags.Instance)?.GetValue(instance);
+        return raw is null ? 0UL : Convert.ToUInt64(raw, CultureInfo.InvariantCulture);
+    }
+
+    private static byte GetFieldOrPropertyByte(Type type, object instance, string memberName)
+    {
+        var raw = type.GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance)?.GetValue(instance)
+                  ?? type.GetField(memberName, BindingFlags.Public | BindingFlags.Instance)?.GetValue(instance);
+        return raw is null ? (byte)0 : Convert.ToByte(raw, CultureInfo.InvariantCulture);
     }
 
     private static string? FirstNonEmpty(params string?[] candidates)

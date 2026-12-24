@@ -67,12 +67,22 @@ public sealed class MultiProgNfcProtocol
                     var tag = bridge.GetTagSystemInfo();
                     var identityBytes = ReadNfcIdentity(bridge, portId, logFrame: null);
                     var model = _catalog.ResolveByIdentityBytes(identityBytes, hintModelId, preferDali: true);
+                    if (model is null)
+                    {
+                        return new DriverPresenceProbeResult(
+                            IsPresent: false,
+                            BrandId: "multiprog",
+                            RecommendedPollDelayMs: 120,
+                            RecommendedAttachDebounceCount: 2,
+                            RecommendedRemoveDebounceCount: 2);
+                    }
+
                     var uid = BlackLightProgrammer.Core.Services.AutoProgrammingSessionStore.NormalizeUniqueId(tag.Uid);
 
                     return new DriverPresenceProbeResult(
                         IsPresent: true,
                         BrandId: "multiprog",
-                        ModelId: model?.ModelId,
+                        ModelId: model.ModelId,
                         UniqueId: uid,
                         IdentityCapability: uid is not null ? DriverIdentityCapability.TagUid : DriverIdentityCapability.None,
                         RecommendedPollDelayMs: 120,

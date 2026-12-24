@@ -18,6 +18,23 @@ public static class T4tpErrorCodes
             };
         }
 
+        if (interfaceTypeValue is T4tpInterfaceResolver.InterfaceTypeNfc or T4tpInterfaceResolver.InterfaceTypeNfcCom)
+        {
+            return code switch
+            {
+                200 => "FEIG NFC reader not found (200). Check the USB cable and Device Manager connection.",
+                205 => "FEIG NFC reader communication error (205). Reconnect the USB cable and try again.",
+                206 => "FEIG NFC reader failed to initialize or power on (206). Check the USB connection and try again.",
+                300 => "No NFC LED driver detected on the FEIG reader pad (300). Align the driver NFC antenna with the reader.",
+                301 => "More than one NFC driver detected on the reader pad (301). Place only one driver at a time.",
+                308 => "NFC driver communication failure (308). Keep the driver steady on the reader antenna.",
+                314 => "Driver mains power (220V AC) is ON during NFC programming (314). Disconnect mains power before writing.",
+                318 => "NFC RF password mismatch (318). The driver is protected by a different password.",
+                500 => "No NFC LED driver detected on the FEIG reader pad (500). Align the driver NFC antenna with the reader.",
+                _ => FormatReturnCode(code)
+            };
+        }
+
         return FormatReturnCode(code);
     }
 
@@ -46,6 +63,21 @@ public static class T4tpErrorCodes
             if (typeName.Contains("MagicDaliTimeout", StringComparison.OrdinalIgnoreCase))
             {
                 return "DALI bus timeout on OSRAM DALI magic. Verify DA+/DA- (dim+/dim-) wiring and ensure 220V AC mains power is ON for the driver.";
+            }
+        }
+
+        if (interfaceTypeValue is T4tpInterfaceResolver.InterfaceTypeNfc or T4tpInterfaceResolver.InterfaceTypeNfcCom)
+        {
+            if (typeName.Contains("NfcExceptionEcgIsOn", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Driver mains power (220V AC) is ON during NFC programming (314). Disconnect mains power before writing.";
+            }
+
+            if (typeName.Contains("NfcExceptionReadingFailure", StringComparison.OrdinalIgnoreCase) ||
+                typeName.Contains("NfcExceptionWritingFailure", StringComparison.OrdinalIgnoreCase) ||
+                typeName.Contains("NfcExceptionCrcError", StringComparison.OrdinalIgnoreCase))
+            {
+                return "NFC driver communication error. Keep the driver steady and aligned with the FEIG reader antenna, then try again.";
             }
         }
 
