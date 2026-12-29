@@ -5,6 +5,8 @@ namespace BlackLightProgrammer.Adapter.MultiProg.Protocol;
 
 public sealed class MultiProgNfcProtocol
 {
+    public const ushort RegDaliNfcOutputCurrentPct = 0x00C0;
+    private const uint AddrChipSpaceMarker1Kb = 960;
     private const byte StatusInterrupted = 0xDD;
     private const byte StatusPendingApply = 0xCC;
     private const byte StatusApplied = 0xBB;
@@ -22,6 +24,100 @@ public sealed class MultiProgNfcProtocol
     }
 
     public static bool IsLegacyDirectTag(int icRef) => icRef == 56 || icRef == 57;
+
+    public static bool IsDaliNfcModel(MultiProgCatalogModel model) =>
+        string.Equals(model.Family, "DaliConstantPower", StringComparison.OrdinalIgnoreCase);
+
+    public static ushort GetNfcOutputCurrentRegister(MultiProgCatalogModel model, string cpuChip)
+    {
+        if (MultiProgSerialProtocol.IsHighEepromCpuChip(cpuChip))
+        {
+            return MultiProgSerialProtocol.GetOutputCurrentRegister(cpuChip);
+        }
+
+        return IsDaliNfcModel(model)
+            ? RegDaliNfcOutputCurrentPct
+            : MultiProgSerialProtocol.RegOutputCurrentPct;
+    }
+
+    internal static (int ChipSpace, int StartNfcAdr) ResolveNfcChipLayout(
+        IMultiProgNfcBridge bridge,
+        MultiProgNfcTagInfo tag,
+        MultiProgCatalogModel model,
+        string portId,
+        Action<CaptureDirection, string, string, string?>? logFrame)
+    {
+        var defaultSpace = model.NfcChipSpace > 0 ? model.NfcChipSpace : 2048;
+        var defaultStart = model.StartNfcAdr > 0 ? model.StartNfcAdr : 1024;
+        if (IsLegacyDirectTag(tag.IcRef))
+        {
+            return (defaultSpace, defaultStart);
+        }
+
+        var rawCandidates = string.Equals(model.Family, "IntelligentDriver", StringComparison.OrdinalIgnoreCase)
+            ? new[] { (defaultSpace, defaultStart), (1024, 512), (2048, 1024) }
+            : new[] { (1024, 512), (2048, 1024), (defaultSpace, defaultStart) };
+
+        var seen = new HashSet<(int, int)>();
+        foreach (var candidate in rawCandidates)
+        {
+            if (candidate.Item1 < 128 || !seen.Add(candidate))
+            {
+                continue;
+            }
+
+            try
+            {
+                var status = bridge.ReadBytes((uint)(candidate.Item1 - 50), 1);
+                if (status.Length >= 1 && status[0] is StatusApplied or StatusPendingApply or StatusInterrupted)
+                {
+                    logFrame?.Invoke(
+                        CaptureDirection.Info,
+                        portId,
+                        $"NFC chip layout resolved: ChipSpace={candidate.Item1} B StartNfcAdr=0x{candidate.Item2:X4} (status=0x{status[0]:X2})",
+                        null);
+                    return candidate;
+                }
+            }
+            catch
+            {
+                // Ignore out-of-range read failures when probing candidate EEPROM layouts.
+            }
+        }
+
+        try
+        {
+            var marker = bridge.ReadBytes(AddrChipSpaceMarker1Kb, 4);
+            if (marker.Length == 4)
+            {
+                if (marker[3] == 0x04)
+                {
+                    logFrame?.Invoke(
+                        CaptureDirection.Info,
+                        portId,
+                        "NFC chip layout resolved: ChipSpace=1024 B StartNfcAdr=0x0200 (marker=0x04)",
+                        null);
+                    return (1024, 512);
+                }
+
+                if (marker[3] == 0x08)
+                {
+                    logFrame?.Invoke(
+                        CaptureDirection.Info,
+                        portId,
+                        "NFC chip layout resolved: ChipSpace=2048 B StartNfcAdr=0x0400 (marker=0x08)",
+                        null);
+                    return (2048, 1024);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore marker read failures and fall back to catalog defaults.
+        }
+
+        return (defaultSpace, defaultStart);
+    }
 
     public static byte ComputeNfcChecksum(ushort address, byte length, ReadOnlySpan<byte> data)
     {
@@ -50,6 +146,7 @@ public sealed class MultiProgNfcProtocol
         IMultiProgNfcBridge bridge,
         string portId,
         string? hintModelId,
+        Action<CaptureDirection, string, string, string?>? logFrame = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(bridge);
@@ -60,7 +157,7 @@ public sealed class MultiProgNfcProtocol
             ct.ThrowIfCancellationRequested();
             try
             {
-                bridge.OpenTagSession(portId, log: null);
+                bridge.OpenTagSession(portId, msg => logFrame?.Invoke(CaptureDirection.Info, portId, msg, null));
                 try
                 {
                     ct.ThrowIfCancellationRequested();
@@ -69,12 +166,14 @@ public sealed class MultiProgNfcProtocol
                     var model = _catalog.ResolveByIdentityBytes(identityBytes, hintModelId, preferDali: true);
                     if (model is null)
                     {
+                        var identityHex = Convert.ToHexString(identityBytes).ToUpperInvariant();
                         return new DriverPresenceProbeResult(
                             IsPresent: false,
                             BrandId: "multiprog",
                             RecommendedPollDelayMs: 120,
                             RecommendedAttachDebounceCount: 2,
-                            RecommendedRemoveDebounceCount: 2);
+                            RecommendedRemoveDebounceCount: 2,
+                            DiagnosticDetail: $"Unrecognized Inventronics NFC driver identity '{identityHex}'.");
                     }
 
                     var uid = BlackLightProgrammer.Core.Services.AutoProgrammingSessionStore.NormalizeUniqueId(tag.Uid);
@@ -148,11 +247,12 @@ public sealed class MultiProgNfcProtocol
                         $"Unrecognized Inventronics NFC driver identity '{identityHex}' (CPU='{cpuChip}').");
                 }
 
-                bridge.SetChipEndSpace(model.NfcChipSpace);
+                var (chipSpace, _) = ResolveNfcChipLayout(bridge, tag, model, portId, logFrame);
+                bridge.SetChipEndSpace(chipSpace);
 
                 if (!IsLegacyDirectTag(tag.IcRef))
                 {
-                    var statusAddr = (uint)(model.NfcChipSpace - 50);
+                    var statusAddr = (uint)(chipSpace - 50);
                     var status = ReadChecked(bridge, portId, statusAddr, 1, logFrame);
                     if (status[0] == StatusInterrupted)
                     {
@@ -174,7 +274,7 @@ public sealed class MultiProgNfcProtocol
                 }
 
                 var isHighEeprom = MultiProgSerialProtocol.IsHighEepromCpuChip(cpuChip);
-                var currentReg = MultiProgSerialProtocol.GetOutputCurrentRegister(cpuChip);
+                var currentReg = GetNfcOutputCurrentRegister(model, cpuChip);
                 var curRaw = ReadChecked(bridge, portId, currentReg, 1, logFrame);
                 MultiProgSerialProtocol.ApplyDecodedCurrentAndVoltage(model, values, curRaw[0]);
 
@@ -267,7 +367,8 @@ public sealed class MultiProgNfcProtocol
 
                 var cpuBytes = ReadChecked(bridge, portId, MultiProgSerialProtocol.RegCpuChip, 2, logFrame);
                 var cpuChip = MultiProgSerialProtocol.DecodeCpuChip(cpuBytes);
-                bridge.SetChipEndSpace(model.NfcChipSpace);
+                var (chipSpace, startNfcAdr) = ResolveNfcChipLayout(bridge, tag, model, portId, logFrame);
+                bridge.SetChipEndSpace(chipSpace);
 
                 var chunks = BuildWriteChunks(bridge, portId, model, schema, snapshot, cpuChip, logFrame);
                 if (chunks.Count == 0)
@@ -286,7 +387,7 @@ public sealed class MultiProgNfcProtocol
                     return;
                 }
 
-                CommitJournaledWrite(bridge, portId, model, chunks, logFrame, ct);
+                CommitJournaledWrite(bridge, portId, chipSpace, startNfcAdr, chunks, logFrame, ct);
             }
             finally
             {
@@ -332,7 +433,8 @@ public sealed class MultiProgNfcProtocol
             snapshot.Values.TryGetValue(MultiProgSchemaBuilder.KeyOutputCurrentMa, out var curVal) &&
             curVal.NumberValue is double ma)
         {
-            chunks.Add((MultiProgSerialProtocol.RegOutputCurrentPct, [MultiProgRegisterCodec.EncodeCurrentPercent(model, ma)]));
+            var currentReg = GetNfcOutputCurrentRegister(model, cpuChip);
+            chunks.Add((currentReg, [MultiProgRegisterCodec.EncodeCurrentPercent(model, ma)]));
         }
 
         if (allowedKeys.Contains(MultiProgSchemaBuilder.KeyMinDimLevelPct) &&
@@ -395,13 +497,14 @@ public sealed class MultiProgNfcProtocol
     private static void CommitJournaledWrite(
         IMultiProgNfcBridge bridge,
         string portId,
-        MultiProgCatalogModel model,
+        int chipSpace,
+        int startNfcAdr,
         List<(ushort Address, byte[] Data)> chunks,
         Action<CaptureDirection, string, string, string?>? logFrame,
         CancellationToken ct)
     {
-        var nfcEnd = (uint)(model.NfcChipSpace > 0 ? model.NfcChipSpace : 2048);
-        var startAdr = (uint)(model.StartNfcAdr > 0 ? model.StartNfcAdr : 1024);
+        var nfcEnd = (uint)(chipSpace > 0 ? chipSpace : 2048);
+        var startAdr = (uint)(startNfcAdr > 0 ? startNfcAdr : 1024);
         var backupAdr = nfcEnd - 76;
         var statusAdr = nfcEnd - 50;
         var clearFlagAdr = nfcEnd - 49;
@@ -476,6 +579,7 @@ public sealed class MultiProgNfcProtocol
         var count = checked((byte)journal.Count);
         WriteAndVerify(bridge, portId, startAdr, [count, count, count, count], $"journal count={count}", logFrame);
         bridge.WriteBytes(clearFlagAdr, [0x00]);
+        WriteAndVerify(bridge, portId, statusAdr, [StatusPendingApply], "journal confirm status=0xCC", logFrame);
         bridge.WriteBytes(backupAdr, [0xFF, 0xFF, 0xFF, 0xFF]);
 
         logFrame?.Invoke(

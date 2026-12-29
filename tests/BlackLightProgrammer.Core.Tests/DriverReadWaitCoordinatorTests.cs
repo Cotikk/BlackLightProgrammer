@@ -148,6 +148,70 @@ public class DriverReadWaitCoordinatorTests
         Assert.False(DriverReadWaitCoordinator.IsFatalProgrammerDiagnostic(null));
     }
 
+    [Fact]
+    public async Task WaitAndReadAsync_PreservesSynchronizationContextAcrossPollIterations()
+    {
+        var previousCtx = SynchronizationContext.Current;
+        var testCtx = new TrackingSynchronizationContext();
+        SynchronizationContext.SetSynchronizationContext(testCtx);
+        try
+        {
+            var coordinator = new DriverReadWaitCoordinator();
+            var probeContexts = new List<SynchronizationContext?>();
+            SynchronizationContext? readContext = null;
+            var probeCount = 0;
+
+            var (_, snapshot) = await coordinator.WaitAndReadAsync(
+                probeOnceAsync: async _ =>
+                {
+                    probeContexts.Add(SynchronizationContext.Current);
+                    probeCount++;
+                    await Task.Yield();
+                    return probeCount < 2
+                        ? (null, 100)
+                        : (new DriverReadProbeHit("multiprog", "EUM-240S105B(G/T/B)", 100), 100);
+                },
+                readDriverAsync: (h, _) =>
+                {
+                    readContext = SynchronizationContext.Current;
+                    return Task.FromResult(CreateSnapshot(h.BrandId, h.ModelId!));
+                });
+
+            Assert.Equal("EUM-240S105B(G/T/B)", snapshot.ModelId);
+            Assert.Equal(2, probeContexts.Count);
+            Assert.All(probeContexts, ctx => Assert.Same(testCtx, ctx));
+            Assert.Same(testCtx, readContext);
+            Assert.True(testCtx.PostCount > 0);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousCtx);
+        }
+    }
+
+    private sealed class TrackingSynchronizationContext : SynchronizationContext
+    {
+        public int PostCount;
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref PostCount);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                var prev = Current;
+                SetSynchronizationContext(this);
+                try
+                {
+                    d(state);
+                }
+                finally
+                {
+                    SetSynchronizationContext(prev);
+                }
+            });
+        }
+    }
+
     private sealed class SyncProgress(Action<DriverReadWaitProgress> callback) : IProgress<DriverReadWaitProgress>
     {
         public void Report(DriverReadWaitProgress value) => callback(value);

@@ -2,6 +2,23 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.7.5] - 2026-12-29
+
+**Inventronics MultiProg FEIG NFC Düzeltmesi ve Beklemeli Okuma Kararlılığı:** Resmi Inventronics Multi Programmer USB Wireshark yakalamasına (`EUM-240S105BG` / `EUM-240S105B(G/T/B)`) göre 1 KB NFC bellek düzeni ve `0x00C0` DALI-2 çıkış akımı adresi düzeltildi; FEIG USB tarama listesi, reset kaldırma ve çoklu-marka bekleme döngüsü handle sızıntısı giderildi.
+
+### Düzeltmeler
+- **MultiProg FEIG NFC Okuyucu Köprüsü (`MultiProgFeigNfcBridge`):**
+  - Sentetik `FEIG-USB-*` portları okuyucunun HEX kimliğine otomatik çözümleniyor.
+  - Okuyucuya `0x83 C0` / `0x63` reset atıp USB bağlantısını düşüren `SetFEIGReaderSpecificCfgCPR` / `SetFEIGReaderSpecificCfg` çağrıları kaldırıldı.
+  - Her `FEIG_Scan()` öncesi `feusb.dll` tarama listesi (`ClearScanList`) temizlenerek `-1113` hatası önlendi ve tek atımlık `Connect()` akışına geçildi.
+- **MultiProg NFC 1 KB / 2 KB ve DALI-2 `0x00C0` Protokolü (`MultiProgNfcProtocol`):**
+  - `DaliConstantPower` (ör. `EUM-240S105B(G/T/B)`) ve `ConstantPower` sürücülerinde gerçek NFC bellek düzeni (`1024 B / 0x0200` ↔ `2048 B / 0x0400`) durum baytı ve `0x03C0` işaretçisiyle dinamik olarak tespit ediliyor.
+  - `DaliConstantPower` NFC okuma ve yazma işlemlerinde çıkış akımı `0x0020` yerine resmi programdaki `0x00C0` adresinden okunup yazılıyor.
+  - Journal commit sonrasında durum baytı (`0xCC`) yeniden doğrulanıp yedek alan (`backupAdr`) temizleniyor.
+- **Beklemeli Okuma & Handle Güvenliği (`DriverReadWaitCoordinator`, `MainViewModel`, `MultiProgAdapterServer`):**
+  - `DriverReadWaitCoordinator.WaitAndReadAsync` içindeki `.ConfigureAwait(false)` kaldırılarak UI iş parçacığı bağlamı korunuyor; bağlantı sonrası hatalarda ve çoklu-marka boş yoklama sonunda FEIG USB handle'ı serbest bırakılıyor.
+  - `MultiProgAdapterServer` içine bağlantı hatası ve tekilleştirilmiş NFC yoklama teşhis kayıtları eklendi.
+
 ## [v0.7.4] - 2026-12-24
 
 **T4TP FEIG NFC Desteği, Çoklu-Marka Yönlendirme ve `ops.ti` Düzeltmesi:** T4TP üzerinden FEIG USB NFC okuyucuyla sürücü algılama/okuma/yazma desteği eklendi, `MultiProg` yanlış pozitif NFC eşleşmesi ve `AM15161`/`AC15161` `ops.ti` doğrulama hatası giderildi, aktif profil şeridi üst başlığa taşındı.

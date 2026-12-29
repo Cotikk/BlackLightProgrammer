@@ -64,7 +64,7 @@ public sealed class DriverReadWaitCoordinator
             int nextPollDelayMs;
             try
             {
-                (hit, nextPollDelayMs) = await probeOnceAsync(ct).ConfigureAwait(false);
+                (hit, nextPollDelayMs) = await probeOnceAsync(ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -85,7 +85,7 @@ public sealed class DriverReadWaitCoordinator
                 var clampedDelay = Math.Clamp(nextPollDelayMs, 100, 1000);
                 try
                 {
-                    await Task.Delay(clampedDelay, ct).ConfigureAwait(false);
+                    await Task.Delay(clampedDelay, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -106,7 +106,7 @@ public sealed class DriverReadWaitCoordinator
 
             try
             {
-                var snapshot = await readDriverAsync(hit, ct).ConfigureAwait(false);
+                var snapshot = await readDriverAsync(hit, ct);
                 progress?.Report(new DriverReadWaitProgress(
                     DriverReadWaitPhase.Completed,
                     hit.BrandId,
@@ -145,7 +145,7 @@ public sealed class DriverReadWaitCoordinator
                 var retryDelay = Math.Clamp(hit.RecommendedPollDelayMs, 200, 1000);
                 try
                 {
-                    await Task.Delay(retryDelay, ct).ConfigureAwait(false);
+                    await Task.Delay(retryDelay, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {

@@ -45,6 +45,7 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
     private MultiProgNfcProtocol? _nfcProtocol;
     private IMultiProgNfcBridge? _nfcBridge;
     private Exception? _capturePumpFailure;
+    private string? _lastNfcProbeDiagnostic;
     private bool _isConnected;
     private string? _connectedPortId;
     private TransportKind _connectedTransport = TransportKind.SerialCom;
@@ -242,6 +243,7 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
 
         if (transport == TransportKind.FeigNfc)
         {
+            _lastNfcProbeDiagnostic = null;
             var bridge = await EnsureNfcBridgeAsync(ct).ConfigureAwait(false);
             await _ioGate.WaitAsync(ct).ConfigureAwait(false);
             try
@@ -251,6 +253,15 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
                         portId,
                         msg => QueueCaptureFrame(CaptureDirection.Info, transport.ToString(), msg)),
                     ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                QueueCaptureFrame(
+                    CaptureDirection.Error,
+                    transport.ToString(),
+                    $"FEIG NFC connect failed: {ex.Message}");
+                await FlushCapturesAsync(ct).ConfigureAwait(false);
+                throw;
             }
             finally
             {
@@ -289,6 +300,7 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
             }
         }
 
+        _lastNfcProbeDiagnostic = null;
         _isConnected = false;
         _connectedPortId = null;
 
@@ -359,7 +371,28 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
                     bridge,
                     _connectedPortId!,
                     modelId,
+                    logFrame: null,
                     ct).ConfigureAwait(false);
+
+                if (probe.IsPresent)
+                {
+                    _lastNfcProbeDiagnostic = null;
+                    QueueCaptureFrame(
+                        CaptureDirection.Info,
+                        TransportKind.FeigNfc.ToString(),
+                        $"FEIG NFC probe matched model={probe.ModelId} uid={probe.UniqueId}");
+                    await FlushCapturesAsync(ct).ConfigureAwait(false);
+                }
+                else if (!string.IsNullOrWhiteSpace(probe.DiagnosticDetail) &&
+                         !string.Equals(_lastNfcProbeDiagnostic, probe.DiagnosticDetail, StringComparison.Ordinal))
+                {
+                    _lastNfcProbeDiagnostic = probe.DiagnosticDetail;
+                    QueueCaptureFrame(
+                        CaptureDirection.Info,
+                        TransportKind.FeigNfc.ToString(),
+                        $"FEIG NFC probe: {probe.DiagnosticDetail}");
+                    await FlushCapturesAsync(ct).ConfigureAwait(false);
+                }
             }
             else
             {

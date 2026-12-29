@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -16,7 +17,6 @@ public sealed class MultiProgFeigNfcBridge : IMultiProgNfcBridge
 
     private readonly string _driverDir;
     private readonly SemaphoreSlim _sync = new(1, 1);
-    private readonly HashSet<string> _configuredReaders = new(StringComparer.OrdinalIgnoreCase);
 
     private MultiProgFeigLoadContext? _loadContext;
     private object? _wrapper;
@@ -24,14 +24,18 @@ public sealed class MultiProgFeigNfcBridge : IMultiProgNfcBridge
     private PropertyInfo? _uiSelectReaderProp;
     private MethodInfo? _feigScanMethod;
     private MethodInfo? _frontConnectMethod;
+    private MethodInfo? _connectMethod;
     private MethodInfo? _frontDisConnectMethod;
     private MethodInfo? _getSysInfoMethod;
     private MethodInfo? _readFromTransmitMethod;
     private MethodInfo? _programmTransmitMethod;
-    private MethodInfo? _setCfgCprMethod;
-    private MethodInfo? _setCfgStandardMethod;
     private FieldInfo? _programmeIdField;
     private FieldInfo? _nfcEndSpaceField;
+    private object? _feUsbInstance;
+    private MethodInfo? _clearScanListMethod;
+    private object? _readerPortInstance;
+    private MethodInfo? _isPortConnectedMethod;
+    private IReadOnlyList<(string Id, string Name)> _lastScannedReaders = Array.Empty<(string Id, string Name)>();
     private bool _disposed;
 
     public MultiProgFeigNfcBridge(string intelligentDriverDir)
@@ -97,33 +101,19 @@ public sealed class MultiProgFeigNfcBridge : IMultiProgNfcBridge
                     $"FEIG NFC reader '{portId}' was not found. Reconnect the USB cable and click Refresh.");
             }
 
-            if (_configuredReaders.Add(canonicalKey))
+            if (!string.Equals(portId.Trim(), canonicalKey, StringComparison.OrdinalIgnoreCase))
             {
-                // NFCReaderConnect (called inside SetFEIGReaderSpecificCfg*) compares decimal deviceID.ToString().
-                var decimalId = TryConvertHexToDecimalId(canonicalKey);
-                _programmeIdField!.SetValue(null, decimalId);
-                try
-                {
-                    var cfgMethod = readerName.Contains("CPR", StringComparison.OrdinalIgnoreCase)
-                        ? _setCfgCprMethod!
-                        : _setCfgStandardMethod!;
-                    cfgMethod.Invoke(_wrapper, null);
-                    log?.Invoke($"Configured FEIG NFC reader '{readerName}' ({canonicalKey}).");
-                }
-                catch (Exception ex)
-                {
-                    var detail = ex is TargetInvocationException tie && tie.InnerException is not null
-                        ? tie.InnerException.Message
-                        : ex.Message;
-                    log?.Invoke($"FEIG reader configuration warning for '{canonicalKey}': {detail}");
-                }
-                finally
-                {
-                    BestEffortFrontDisconnectLocked();
-                }
+                log?.Invoke($"Resolved synthetic port '{portId}' -> MultiProg FEIG NFC reader '{canonicalKey}' ({readerName}).");
             }
 
+            // Do NOT invoke SetFEIGReaderSpecificCfgCPR / SetFEIGReaderSpecificCfg:
+            // Communication.NfcFEIGWapper.SetFEIGReaderSpecificCfg* calls OBID.FedmIscReader.ResetCompleteConfiguration(),
+            // which sends 0x83 C0 (EEPROM factory reset) followed by 0x63 (CPU Reset), rebooting the FEIG ID CPR30-USB
+            // off USB mid-session and aborting the read/wait workflow. The reader is already ready for FrontConnect,
+            // GetSystemInformation, ReadfromTransmit, and ProgrammTransmit without resetting its EEPROM.
             _programmeIdField!.SetValue(null, canonicalKey);
+            _uiSelectReaderProp!.SetValue(_wrapper, canonicalKey);
+            log?.Invoke($"Verified FEIG NFC reader '{readerName}' ({canonicalKey}).");
         }
         finally
         {
@@ -142,24 +132,59 @@ public sealed class MultiProgFeigNfcBridge : IMultiProgNfcBridge
             ObjectDisposedException.ThrowIf(_disposed, this);
             EnsureInitializedOrThrow();
 
-            var readers = ScanReadersLocked();
-            var canonicalKey = TryMatchReader(readers, portId, out var matchedKey, out _)
-                ? matchedKey
-                : portId.Trim().ToUpperInvariant();
+            var sw = Stopwatch.StartNew();
+            var usedCachedScan = false;
+            string canonicalKey;
+            if (TryMatchReader(_lastScannedReaders, portId, out var cachedKey, out _))
+            {
+                canonicalKey = cachedKey;
+                usedCachedScan = true;
+            }
+            else
+            {
+                var readers = ScanReadersLocked();
+                canonicalKey = TryMatchReader(readers, portId, out var matchedKey, out _)
+                    ? matchedKey
+                    : portId.Trim().ToUpperInvariant();
+            }
 
-            // FrontConnect -> Connect compares uppercase hex deviceID.ToString("X").
+            BestEffortFrontDisconnectLocked();
+
+            // Connect() compares uppercase hex deviceID.ToString("X"). Call single-shot Connect()
+            // instead of FrontConnect() (which loops 3x internally without disconnecting on failure).
             _programmeIdField!.SetValue(null, canonicalKey);
             _uiSelectReaderProp!.SetValue(_wrapper, canonicalKey);
 
-            var rc = Convert.ToUInt32(_frontConnectMethod!.Invoke(_wrapper, null), CultureInfo.InvariantCulture);
+            var rc = Convert.ToUInt32(_connectMethod!.Invoke(_wrapper, null), CultureInfo.InvariantCulture);
+            var portWasOpen = IsReaderPortConnectedLocked();
             if (rc != 0u)
             {
                 BestEffortFrontDisconnectLocked();
-                throw new InvalidOperationException(
-                    $"FEIG NFC reader '{canonicalKey}' could not detect an NFC driver tag (code {rc}). Place the driver's NFC antenna directly on the reader pad and retry.");
+                if (usedCachedScan && !portWasOpen)
+                {
+                    var freshReaders = ScanReadersLocked();
+                    if (TryMatchReader(freshReaders, portId, out var freshKey, out _))
+                    {
+                        canonicalKey = freshKey;
+                        _programmeIdField!.SetValue(null, canonicalKey);
+                        _uiSelectReaderProp!.SetValue(_wrapper, canonicalKey);
+                        rc = Convert.ToUInt32(_connectMethod!.Invoke(_wrapper, null), CultureInfo.InvariantCulture);
+                        portWasOpen = IsReaderPortConnectedLocked();
+                        if (rc != 0u)
+                        {
+                            BestEffortFrontDisconnectLocked();
+                        }
+                    }
+                }
             }
 
-            log?.Invoke($"FEIG NFC tag inventory active on reader '{canonicalKey}'.");
+            if (rc != 0u)
+            {
+                throw new InvalidOperationException(
+                    $"FEIG NFC reader '{canonicalKey}' could not detect an NFC driver tag (code {rc}, portOpen={portWasOpen}, {sw.ElapsedMilliseconds} ms). Place the driver's NFC antenna directly on the reader pad and retry.");
+            }
+
+            log?.Invoke($"FEIG NFC tag inventory active on reader '{canonicalKey}' ({sw.ElapsedMilliseconds} ms).");
         }
         finally
         {
@@ -177,6 +202,7 @@ public sealed class MultiProgFeigNfcBridge : IMultiProgNfcBridge
         _sync.Wait();
         try
         {
+            _lastScannedReaders = Array.Empty<(string Id, string Name)>();
             BestEffortFrontDisconnectLocked();
         }
         finally
@@ -294,6 +320,7 @@ public sealed class MultiProgFeigNfcBridge : IMultiProgNfcBridge
         _sync.Wait();
         try
         {
+            _lastScannedReaders = Array.Empty<(string Id, string Name)>();
             BestEffortFrontDisconnectLocked();
         }
         finally
@@ -348,12 +375,12 @@ public sealed class MultiProgFeigNfcBridge : IMultiProgNfcBridge
             ?? throw new MissingMemberException("Communication.NfcFEIGWapper", "UiSelectReader");
         _feigScanMethod = RequireMethod(wrapperType, "FEIG_Scan");
         _frontConnectMethod = RequireMethod(wrapperType, "FrontConnect");
+        _connectMethod = wrapperType.GetMethod("Connect", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? _frontConnectMethod;
         _frontDisConnectMethod = RequireMethod(wrapperType, "FrontDisConnect");
         _getSysInfoMethod = RequireMethod(wrapperType, "GetSystemInformation");
         _readFromTransmitMethod = RequireMethod(wrapperType, "ReadfromTransmit");
         _programmTransmitMethod = RequireMethod(wrapperType, "ProgrammTransmit");
-        _setCfgCprMethod = RequireMethod(wrapperType, "SetFEIGReaderSpecificCfgCPR");
-        _setCfgStandardMethod = RequireMethod(wrapperType, "SetFEIGReaderSpecificCfg");
 
         _programmeIdField = pmType.GetField("sProgrammeID", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new MissingFieldException("Communication.ProtocolManager", "sProgrammeID");
@@ -362,18 +389,129 @@ public sealed class MultiProgFeigNfcBridge : IMultiProgNfcBridge
 
         _wrapper = Activator.CreateInstance(wrapperType)
             ?? throw new InvalidOperationException("Failed to create Communication.NfcFEIGWapper instance.");
+
+        TryBindFeUsbClearScanList(wrapperType, _wrapper);
+        TryBindReaderPortConnected(wrapperType, _wrapper);
+    }
+
+    private void TryBindReaderPortConnected(Type wrapperType, object wrapper)
+    {
+        try
+        {
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            var readerField = wrapperType.GetField("reader", flags);
+            var reader = readerField?.GetValue(wrapper);
+            if (reader is null)
+            {
+                return;
+            }
+
+            var portField = reader.GetType().GetField("IPort", flags);
+            var port = portField?.GetValue(reader);
+            if (port is null)
+            {
+                return;
+            }
+
+            var isConnectedMethod = port.GetType().GetMethod("IsConnected", flags, binder: null, Type.EmptyTypes, modifiers: null);
+            if (isConnectedMethod is null)
+            {
+                return;
+            }
+
+            _readerPortInstance = port;
+            _isPortConnectedMethod = isConnectedMethod;
+        }
+        catch
+        {
+            _readerPortInstance = null;
+            _isPortConnectedMethod = null;
+        }
+    }
+
+    private bool IsReaderPortConnectedLocked()
+    {
+        if (_readerPortInstance is null || _isPortConnectedMethod is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return _isPortConnectedMethod.Invoke(_readerPortInstance, null) is true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void TryBindFeUsbClearScanList(Type wrapperType, object wrapper)
+    {
+        try
+        {
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            var usbManField = wrapperType.GetField("usbMan", flags);
+            var usbMan = usbManField?.GetValue(wrapper);
+            if (usbMan is null)
+            {
+                return;
+            }
+
+            var feUsbField = usbMan.GetType().GetField("mFeUsbLib", flags);
+            var feUsb = feUsbField?.GetValue(usbMan);
+            if (feUsb is null)
+            {
+                return;
+            }
+
+            var clearMethod = feUsb.GetType().GetMethod("ClearScanList", flags, binder: null, Type.EmptyTypes, modifiers: null);
+            if (clearMethod is null)
+            {
+                return;
+            }
+
+            _feUsbInstance = feUsb;
+            _clearScanListMethod = clearMethod;
+        }
+        catch
+        {
+            _feUsbInstance = null;
+            _clearScanListMethod = null;
+        }
+    }
+
+    private void ClearFeigUsbScanListLocked()
+    {
+        if (_feUsbInstance is null || _clearScanListMethod is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _clearScanListMethod.Invoke(_feUsbInstance, null);
+        }
+        catch
+        {
+            // Best-effort clear; FEIG_Scan will still run and report its own status.
+        }
     }
 
     private List<(string Id, string Name)> ScanReadersLocked()
     {
+        ClearFeigUsbScanListLocked();
+
         var rc = Convert.ToUInt32(_feigScanMethod!.Invoke(_wrapper, null), CultureInfo.InvariantCulture);
         if (rc != 0u)
         {
+            _lastScannedReaders = Array.Empty<(string Id, string Name)>();
             return new List<(string Id, string Name)>();
         }
 
         if (_dicScanReaderProp!.GetValue(_wrapper) is not IDictionary dict || dict.Count == 0)
         {
+            _lastScannedReaders = Array.Empty<(string Id, string Name)>();
             return new List<(string Id, string Name)>();
         }
 
@@ -390,10 +528,11 @@ public sealed class MultiProgFeigNfcBridge : IMultiProgNfcBridge
             result.Add((id, name));
         }
 
+        _lastScannedReaders = result;
         return result;
     }
 
-    private static bool TryMatchReader(
+    internal static bool TryMatchReader(
         IReadOnlyList<(string Id, string Name)> readers,
         string requestedPortId,
         out string canonicalKey,
@@ -410,16 +549,35 @@ public sealed class MultiProgFeigNfcBridge : IMultiProgNfcBridge
             }
         }
 
+        if (trimmed.StartsWith("FEIG-USB-", StringComparison.OrdinalIgnoreCase) && readers.Count > 0)
+        {
+            (string Id, string Name) matched;
+            if (readers.Count == 1)
+            {
+                matched = readers[0];
+            }
+            else
+            {
+                var suffix = trimmed["FEIG-USB-".Length..];
+                if (int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out var index) &&
+                    index >= 0 && index < readers.Count)
+                {
+                    matched = readers[index];
+                }
+                else
+                {
+                    matched = readers[0];
+                }
+            }
+
+            canonicalKey = matched.Id;
+            readerName = matched.Name;
+            return true;
+        }
+
         canonicalKey = string.Empty;
         readerName = string.Empty;
         return false;
-    }
-
-    private static string TryConvertHexToDecimalId(string canonicalHexKey)
-    {
-        return uint.TryParse(canonicalHexKey, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsed)
-            ? parsed.ToString(CultureInfo.InvariantCulture)
-            : canonicalHexKey;
     }
 
     private void BestEffortFrontDisconnectLocked()

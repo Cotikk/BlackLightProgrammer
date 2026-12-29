@@ -1603,6 +1603,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                                     }
                                 }
 
+                                if (port.Kind == TransportKind.FeigNfc && _leaseManager.ActiveLease is not null)
+                                {
+                                    await DisconnectActiveInternalAsync(silent: true);
+                                }
+
                                 return (null, minDelay);
                             },
                             readDriverAsync: (_, readCt) =>
@@ -2233,7 +2238,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private static void DispatchToUi(Action action)
     {
         var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher is null || dispatcher.CheckAccess())
+        if (dispatcher is null ||
+            dispatcher.CheckAccess() ||
+            dispatcher.HasShutdownStarted ||
+            dispatcher.HasShutdownFinished ||
+            !dispatcher.Thread.IsAlive)
         {
             action();
         }
@@ -3531,9 +3540,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             DisconnectLeaseOwnerAsync,
             ct);
 
+        var hostConnected = false;
         try
         {
             await host.ConnectAsync(port.PortId, port.Kind, ct);
+            hostConnected = true;
             var capabilities = await host.GetCapabilitiesAsync(ct);
             SetActiveBrandSilently(brandId, capabilities);
             DeviceBar.IsAutoReadyMode = false;
@@ -3557,6 +3568,18 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
         catch
         {
+            if (hostConnected)
+            {
+                try
+                {
+                    await host.DisconnectAsync(CancellationToken.None);
+                }
+                catch
+                {
+                    // Best-effort cleanup so failed post-connect steps do not leak USB handles.
+                }
+            }
+
             await _leaseManager.ReleaseAsync(brandId, ct);
             DeviceBar.IsConnected = false;
             DeviceBar.IsAutoReadyMode = false;

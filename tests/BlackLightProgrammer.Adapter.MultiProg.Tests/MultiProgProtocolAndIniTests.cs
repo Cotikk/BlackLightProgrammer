@@ -821,23 +821,159 @@ public class MultiProgProtocolAndIniTests
         return bridge;
     }
 
+    [Fact]
+    public void FeigNfcBridge_TryMatchReader_ResolvesExactAndSyntheticPorts()
+    {
+        var single = new List<(string Id, string Name)> { ("29267646", "ID CPR30.xx") };
+        Assert.True(MultiProgFeigNfcBridge.TryMatchReader(single, "29267646", out var exactKey, out var exactName));
+        Assert.Equal("29267646", exactKey);
+        Assert.Equal("ID CPR30.xx", exactName);
+
+        Assert.True(MultiProgFeigNfcBridge.TryMatchReader(single, "FEIG-USB-0", out var synKey, out var synName));
+        Assert.Equal("29267646", synKey);
+        Assert.Equal("ID CPR30.xx", synName);
+
+        var multi = new List<(string Id, string Name)>
+        {
+            ("11111111", "Reader A"),
+            ("22222222", "Reader B")
+        };
+        Assert.True(MultiProgFeigNfcBridge.TryMatchReader(multi, "FEIG-USB-1", out var idxKey, out var idxName));
+        Assert.Equal("22222222", idxKey);
+        Assert.Equal("Reader B", idxName);
+
+        Assert.True(MultiProgFeigNfcBridge.TryMatchReader(multi, "FEIG-USB-9", out var fallbackKey, out var fallbackName));
+        Assert.Equal("11111111", fallbackKey);
+        Assert.Equal("Reader A", fallbackName);
+
+        Assert.False(MultiProgFeigNfcBridge.TryMatchReader([], "FEIG-USB-0", out _, out _));
+        Assert.False(MultiProgFeigNfcBridge.TryMatchReader(multi, "99999999", out _, out _));
+    }
+
+    [Fact]
+    public async Task NfcProtocol_Eum240S105B_1KbDali2_ReadWriteAndProbeMatchOfficialCapture()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var catalog = MultiProgCatalogStore.LoadFromFile(paths.CatalogJsonPath);
+        var protocol = new MultiProgNfcProtocol(catalog);
+        var model = catalog.ByModelId["EUM-240S105B(G/T/B)"];
+        var schema = MultiProgSchemaBuilder.BuildSchema(model);
+
+        var fake = new FakeMultiProgNfcBridge(
+            "29267646",
+            "ID CPR30.xx",
+            icRef: 0x51,
+            memorySize: 1024,
+            tagUid: "E002516735DC4E7C",
+            strictBounds: true);
+
+        byte[] id = [0x0F, 0x48, 0xF0, 0x00, 0x69];
+        Array.Copy(id, 0, fake.Eeprom, 0x000B, id.Length);
+        fake.Eeprom[0x0012] = (byte)'2';
+        fake.Eeprom[0x0013] = (byte)'S';
+        fake.Eeprom[0x00C0] = 0x43; // 67% -> 704 mA
+        fake.Eeprom[974] = 0xBB;    // 1024 - 50
+
+        var probe = await protocol.ProbeDriverPresenceAsync(fake, "29267646", hintModelId: null);
+        Assert.True(probe.IsPresent);
+        Assert.Equal("EUM-240S105B(G/T/B)", probe.ModelId);
+        Assert.Equal("E002516735DC4E7C", probe.UniqueId);
+
+        fake.ReadAddresses.Clear();
+        var read = await protocol.ReadDriverAsync(fake, "29267646", hintModelId: null, logFrame: null);
+        Assert.Equal("EUM-240S105B(G/T/B)", read.ModelId);
+        Assert.Equal(1024, fake.EndSpace);
+        Assert.Equal(704, read.Values[MultiProgSchemaBuilder.KeyOutputCurrentMa].NumberValue);
+        Assert.Contains(0x00C0u, fake.ReadAddresses);
+        Assert.DoesNotContain(1998u, fake.ReadAddresses);
+        Assert.DoesNotContain(0x0020u, fake.ReadAddresses);
+
+        var updated = new Dictionary<string, ParameterValue>(read.Values, StringComparer.OrdinalIgnoreCase)
+        {
+            [MultiProgSchemaBuilder.KeyOutputCurrentMa] = ParameterValue.FromNumber(1008) // 96% = 0x60
+        };
+        await protocol.WriteDriverAsync(fake, "29267646", model, schema, read with { Values = updated }, logFrame: null);
+
+        Assert.Equal(1024, fake.EndSpace);
+        Assert.Equal(0x60, fake.Eeprom[0x00C0]);
+        Assert.Equal([0x00, 0xC0, 0x01, 0x21], fake.Eeprom[516..520]);
+        Assert.Equal([0x01, 0x01, 0x01, 0x01], fake.Eeprom[512..516]);
+        Assert.Equal(0xCC, fake.Eeprom[974]);
+        Assert.Equal(0x00, fake.Eeprom[975]);
+        Assert.Equal([0xFF, 0xFF, 0xFF, 0xFF], fake.Eeprom[948..952]);
+    }
+
+    [Fact]
+    public async Task NfcProtocol_ConstantPower_2KbTag_Uses2048LayoutAnd0x0020()
+    {
+        var paths = MultiProgPayloadLocator.Resolve();
+        var catalog = MultiProgCatalogStore.LoadFromFile(paths.CatalogJsonPath);
+        var protocol = new MultiProgNfcProtocol(catalog);
+        var model = catalog.ByModelId["EUM-240S105L(G/T/B)"];
+        var schema = MultiProgSchemaBuilder.BuildSchema(model);
+
+        var fake = new FakeMultiProgNfcBridge(
+            "29267646",
+            "ID CPR30.xx",
+            icRef: 0x51,
+            memorySize: 2048,
+            tagUid: "E002516735DC4E7D",
+            strictBounds: true);
+
+        byte[] id = [0x0F, 0x48, 0xF0, 0x00, 0x69];
+        Array.Copy(id, 0, fake.Eeprom, 0x000B, id.Length);
+        fake.Eeprom[0x0012] = (byte)'2';
+        fake.Eeprom[0x0013] = (byte)'S';
+        fake.Eeprom[0x0020] = 0x43; // 67% -> 704 mA
+        fake.Eeprom[974] = 0x00;    // Not a 1KB layout status byte
+        fake.Eeprom[1998] = 0xBB;   // 2048 - 50
+
+        var read = await protocol.ReadDriverAsync(fake, "29267646", hintModelId: model.ModelId, logFrame: null);
+        Assert.Equal("EUM-240S105L(G/T/B)", read.ModelId);
+        Assert.Equal(2048, fake.EndSpace);
+        Assert.Equal(704, read.Values[MultiProgSchemaBuilder.KeyOutputCurrentMa].NumberValue);
+        Assert.Contains(0x0020u, fake.ReadAddresses);
+
+        var updated = new Dictionary<string, ParameterValue>(read.Values, StringComparer.OrdinalIgnoreCase)
+        {
+            [MultiProgSchemaBuilder.KeyOutputCurrentMa] = ParameterValue.FromNumber(1008) // 96% = 0x60
+        };
+        await protocol.WriteDriverAsync(fake, "29267646", model, schema, read with { Values = updated }, logFrame: null);
+
+        Assert.Equal(2048, fake.EndSpace);
+        Assert.Equal(0x60, fake.Eeprom[0x0020]);
+        Assert.Equal(0xCC, fake.Eeprom[1998]);
+        Assert.Equal([0xFF, 0xFF, 0xFF, 0xFF], fake.Eeprom[1972..1976]);
+    }
+
     private sealed class FakeMultiProgNfcBridge : IMultiProgNfcBridge
     {
         private readonly string _readerId;
         private readonly string _readerName;
         private readonly int _icRef;
         private readonly int _memorySize;
+        private readonly string _tagUid;
+        private readonly bool _strictBounds;
 
-        public FakeMultiProgNfcBridge(string readerId, string readerName, int icRef, int memorySize)
+        public FakeMultiProgNfcBridge(
+            string readerId,
+            string readerName,
+            int icRef,
+            int memorySize,
+            string tagUid = "E002223344556677",
+            bool strictBounds = false)
         {
             _readerId = readerId;
             _readerName = readerName;
             _icRef = icRef;
             _memorySize = memorySize;
+            _tagUid = tagUid;
+            _strictBounds = strictBounds;
             Eeprom = new byte[memorySize];
         }
 
         public byte[] Eeprom { get; }
+        public List<uint> ReadAddresses { get; } = [];
         public int EndSpace { get; private set; }
         public bool Configured { get; private set; }
         public int OpenCount { get; private set; }
@@ -874,17 +1010,30 @@ public class MultiProgProtocolAndIniTests
 
         public void SetChipEndSpace(int nfcChipSpace) => EndSpace = nfcChipSpace;
 
-        public MultiProgNfcTagInfo GetTagSystemInfo() => new("E002223344556677", _memorySize, _icRef);
+        public MultiProgNfcTagInfo GetTagSystemInfo() => new(_tagUid, _memorySize, _icRef);
 
         public byte[] ReadBytes(uint address, uint length)
         {
+            ReadAddresses.Add(address);
+            if (_strictBounds && address + length > _memorySize)
+            {
+                throw new InvalidOperationException($"NFC read out of bounds: 0x{address:X4} ({length} B) >= {_memorySize}");
+            }
+
             var slice = new byte[length];
             Array.Copy(Eeprom, (int)address, slice, 0, (int)length);
             return slice;
         }
 
-        public void WriteBytes(uint address, byte[] data) =>
+        public void WriteBytes(uint address, byte[] data)
+        {
+            if (_strictBounds && address + data.Length > _memorySize)
+            {
+                throw new InvalidOperationException($"NFC write out of bounds: 0x{address:X4} ({data.Length} B) >= {_memorySize}");
+            }
+
             Array.Copy(data, 0, Eeprom, (int)address, data.Length);
+        }
 
         public void Dispose()
         {
