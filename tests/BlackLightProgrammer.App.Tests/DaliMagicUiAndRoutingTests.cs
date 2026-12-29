@@ -91,8 +91,31 @@ public class DaliMagicUiAndRoutingTests
         vm.SetPorts([feigPort]);
 
         var selected = Assert.Single(vm.Ports);
-        Assert.Equal(["tridonic", "t4tp", "multiprog", "sosen"], selected.Probed.CandidateBrandIds);
+        Assert.Equal(["tridonic", "multiprog", "t4tp", "sosen"], selected.Probed.CandidateBrandIds);
         Assert.False(vm.SupportsProgrammerMemory);
+    }
+
+    [Fact]
+    public async Task DeviceRouterService_FeigNfc_PrioritizesMultiProgBeforeT4tp()
+    {
+        var router = new DeviceRouterService();
+        var feigPort = new DevicePortInfo(
+            PortId: "FEIG-USB-0",
+            DisplayName: "FEIG ID CPR30-USB",
+            Kind: TransportKind.FeigNfc,
+            VidPid: "VID_0AB1",
+            HardwareDescription: "FEIG USB",
+            SuggestedBrandId: null);
+
+        var probed = await router.DiscoverAndProbePortsAsync(
+            [feigPort],
+            connectedPortId: null,
+            forceReprobeUnconnected: false);
+
+        var single = Assert.Single(probed);
+        Assert.Equal(["tridonic", "multiprog", "t4tp", "sosen"], single.CandidateBrandIds);
+        var ordered = router.GetOrderedCandidates(single, ["sosen", "t4tp", "multiprog", "tridonic"]);
+        Assert.Equal(["tridonic", "multiprog", "t4tp", "sosen"], ordered);
     }
 
     [Fact]

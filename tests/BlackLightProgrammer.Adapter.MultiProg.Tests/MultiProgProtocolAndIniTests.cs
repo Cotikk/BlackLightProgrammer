@@ -1039,4 +1039,41 @@ public class MultiProgProtocolAndIniTests
         {
         }
     }
+
+    [Fact]
+    public async Task AdapterServer_FeigNfcConnect_BridgeFactoryFailure_EmitsErrorCaptureFrame()
+    {
+        var connectReq = new JsonRpcRequest(
+            "2.0",
+            "1",
+            "adapter.connect",
+            JsonSerializer.SerializeToElement(new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc }, JsonRpcSerializer.Options));
+
+        var input = JsonRpcLineChannel.ProtocolPrefix + JsonSerializer.Serialize(connectReq, JsonRpcSerializer.Options) + "\n";
+        using var reader = new StringReader(input);
+        using var writer = new StringWriter();
+        var channel = new JsonRpcLineChannel(reader, writer);
+
+        await using var server = new MultiProgAdapterServer(
+            channel,
+            port => throw new InvalidOperationException($"Serial unexpected: {port}"),
+            () => Array.Empty<DevicePortInfo>(),
+            explicitVendorRoot: MultiProgPayloadLocator.Resolve().RootDir,
+            nfcBridgeFactory: _ => throw new InvalidOperationException("Simulated bridge init failure"));
+
+        await server.RunAsync();
+
+        var lines = writer.ToString()
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(l => l.StartsWith(JsonRpcLineChannel.ProtocolPrefix, StringComparison.Ordinal))
+            .Select(l => l[JsonRpcLineChannel.ProtocolPrefix.Length..])
+            .ToList();
+
+        Assert.Contains(lines, json =>
+            json.Contains("FEIG NFC connect failed: Simulated bridge init failure", StringComparison.Ordinal) &&
+            json.Contains("\"Error\"", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(lines, json =>
+            json.Contains("\"error\"", StringComparison.Ordinal) &&
+            json.Contains("Simulated bridge init failure", StringComparison.Ordinal));
+    }
 }

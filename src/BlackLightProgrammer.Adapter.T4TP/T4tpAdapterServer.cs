@@ -60,6 +60,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
     private string? _connectedPortId;
     private string? _resolvedDaliInterfaceId;
     private string? _resolvedFeigInterfaceId;
+    private string? _lastNfcProbeSummary;
     private TransportKind _connectedTransport = TransportKind.SerialCom;
     private bool _disposed;
 
@@ -245,6 +246,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         _connectedPortId = portId.Trim();
         _resolvedDaliInterfaceId = null;
         _resolvedFeigInterfaceId = null;
+        _lastNfcProbeSummary = null;
         _connectedTransport = transport;
 
         QueueCaptureFrame(
@@ -253,7 +255,10 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             $"Connected port={_connectedPortId} transport={transport}");
         await FlushCapturesAsync(ct).ConfigureAwait(false);
 
-        _ = PrewarmOnPremSafeAsync();
+        if (transport != TransportKind.FeigNfc)
+        {
+            _ = PrewarmOnPremSafeAsync();
+        }
 
         return JsonRpcResponse.Success(request.Id, new { connected = true });
     }
@@ -267,6 +272,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         _connectedPortId = null;
         _resolvedDaliInterfaceId = null;
         _resolvedFeigInterfaceId = null;
+        _lastNfcProbeSummary = null;
         _bridge?.InvalidateCachedSession();
 
         QueueCaptureFrame(
@@ -353,9 +359,25 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
         EnsureConnected();
         var modelId = ReadOptionalStringParam(request.Params, "modelId");
 
-        var liveSnapshot = await ReadLiveHardwareAsync(modelId, isOfflineProgrammerTarget: false, ct).ConfigureAwait(false);
-        await FlushCapturesAsync(ct).ConfigureAwait(false);
-        return JsonRpcResponse.Success(request.Id, liveSnapshot);
+        try
+        {
+            var liveSnapshot = await ReadLiveHardwareAsync(modelId, isOfflineProgrammerTarget: false, ct).ConfigureAwait(false);
+            await FlushCapturesAsync(ct).ConfigureAwait(false);
+            return JsonRpcResponse.Success(request.Id, liveSnapshot);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            QueueCaptureFrame(
+                CaptureDirection.Error,
+                _connectedTransport.ToString(),
+                $"ReadDriver failed: {ex.Message}");
+            await FlushCapturesAsync(ct).ConfigureAwait(false);
+            throw;
+        }
     }
 
     private async Task<JsonRpcResponse> HandleProbeDriverPresenceAsync(JsonRpcRequest request, CancellationToken ct)
@@ -426,6 +448,17 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
             var capability = normalizedSerial is not null
                 ? DriverIdentityCapability.HardwareSerial
                 : DriverIdentityCapability.None;
+
+            if (isNfcTransport)
+            {
+                var summary = $"NFC probe saw tag: GTIN={info.Gtin}, resolvedModel={resolvedModelId ?? "none"}";
+                if (!string.Equals(_lastNfcProbeSummary, summary, StringComparison.Ordinal))
+                {
+                    _lastNfcProbeSummary = summary;
+                    QueueCaptureFrame(CaptureDirection.Info, "FeigNfc", summary);
+                    await FlushCapturesAsync(ct).ConfigureAwait(false);
+                }
+            }
 
             if (isNfcTransport && resolvedModelId is null)
             {

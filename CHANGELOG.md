@@ -2,6 +2,21 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.7.7] - 2026-12-29
+
+**FEIG NFC Çoklu-Marka Beklemeli Okuma, Yanıp Sönme ve Teşhis Düzeltmesi:** Ortak FEIG NFC okuyucuda `multiprog`'un `t4tp` arkasında kilitlenip hiç çalışmaması, tarama sırasında üst çubukta USB NFC'nin kopup geliyor gibi yanıp sönmesi ve sessiz kalan hata kayıtları giderildi.
+
+### Düzeltmeler
+- **FEIG NFC Marka Sıralaması (`DeviceRouterService`, `DeviceBarViewModel`):**
+  - Çoklu-marka aday sırası `tridonic` → `multiprog` → `t4tp` → `sosen` olarak güncellendi; hızlı ve sıfır-EEPROM-yazımlı `multiprog` yoklaması `t4tp`'den önce çalıştırılarak Inventronics MultiProg sürücüleri `t4tp` OnPrem servisleri başlamadan algılanıp okunuyor.
+- **Çoklu-Marka Bekleme Döngüsü ve Arayüz Kararlılığı (`MainViewModel`):**
+  - `ConnectBrandToPortInternalAsync` ve `DisconnectActiveInternalAsync` içine `preserveAutoReadyUi` desteği eklendi; çoklu-marka bekleme taraması boyunca üst bağlantı çubuğu sabit **Bağlı (Otomatik)** / **FEIG NFC** durumunda kalıyor (kopup gelme görüntüsü giderildi) ve yalnızca gerçek bir sürücü başarıyla okunduğunda eşleşen markaya kilitleniyor.
+  - Bir aday marka `IsPresent: true` döndürüp `ReadDriverAsync` başarısız olursa bir sonraki turda listenin sonuna itiliyor (`demotedBrand`), FEIG USB handle'ı hemen bırakılıyor ve `RememberMatchedBrand` yalnızca başarılı okumadan sonra güncelleniyor.
+  - Aday yoklama/okuma hataları tekrar spam'i olmadan `Kayıtlar` sekmesine tekilleştirilmiş olarak yazılıyor.
+- **T4TP ve MultiProg NFC Teşhisleri & Performans (`T4tpAdapterServer`, `MultiProgAdapterServer`):**
+  - `T4tpAdapterServer`: Paylaşımlı `FeigNfc` bağlantısında 3 OnPrem servisi artık erken başlatılmıyor (PRG-MUL2 ve DALI magic için hızlı ön ısıtma korundu); tekilleştirilmiş NFC yoklama etiketi (`GTIN`, `resolvedModel`) ve `ReadDriver` hata kayıtları `Kayıtlar`'a ekleniyor.
+  - `MultiProgAdapterServer`: `EnsureNfcBridgeAsync` bağlantı `try/catch` bloğu içine alınarak tüm FEIG NFC başlatma/bağlantı hatalarının `Kayıtlar`'a `[HATA]` olarak düşmesi garanti edildi.
+
 ## [v0.7.6] - 2026-12-29
 
 **T4TP NFC Yanlış-Pozitif Eşleşme Düzeltmesi:** Ortak FEIG NFC okuyucuda T4TP kataloğunda bulunmayan etiketlerin (ör. Inventronics MultiProg `EUM-240S105BG`) T4TP tarafından sahiplenilip `multiprog` adaptörünün engellenmesi giderildi.

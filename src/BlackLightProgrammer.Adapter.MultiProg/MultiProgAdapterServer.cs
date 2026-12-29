@@ -244,10 +244,12 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
         if (transport == TransportKind.FeigNfc)
         {
             _lastNfcProbeDiagnostic = null;
-            var bridge = await EnsureNfcBridgeAsync(ct).ConfigureAwait(false);
-            await _ioGate.WaitAsync(ct).ConfigureAwait(false);
+            var gateAcquired = false;
             try
             {
+                var bridge = await EnsureNfcBridgeAsync(ct).ConfigureAwait(false);
+                await _ioGate.WaitAsync(ct).ConfigureAwait(false);
+                gateAcquired = true;
                 await Task.Run(
                     () => bridge.VerifyAndConfigureReader(
                         portId,
@@ -265,7 +267,10 @@ internal sealed class MultiProgAdapterServer : IAsyncDisposable
             }
             finally
             {
-                _ioGate.Release();
+                if (gateAcquired)
+                {
+                    _ioGate.Release();
+                }
             }
         }
 

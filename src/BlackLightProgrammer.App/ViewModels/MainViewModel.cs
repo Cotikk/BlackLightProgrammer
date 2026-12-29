@@ -1527,6 +1527,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     {
                         isMultiBrandAutoReady = true;
                         AdapterProcessHost? matchedHost = null;
+                        string? demotedBrand = null;
+                        var loggedProbeErrors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                         var (_, readSnap) = await _readWaitCoordinator.WaitAndReadAsync(
                             probeOnceAsync: async _ =>
                             {
@@ -1542,6 +1544,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                                             .OrderByDescending(b => string.Equals(b, "t4tp", StringComparison.OrdinalIgnoreCase))
                                             .ToArray();
                                     }
+                                }
+
+                                if (!string.IsNullOrWhiteSpace(demotedBrand) &&
+                                    ordered.Count > 1 &&
+                                    ordered.Any(b => string.Equals(b, demotedBrand, StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    ordered = ordered
+                                        .Where(b => !string.Equals(b, demotedBrand, StringComparison.OrdinalIgnoreCase))
+                                        .Append(ordered.First(b => string.Equals(b, demotedBrand, StringComparison.OrdinalIgnoreCase)))
+                                        .ToArray();
                                 }
 
                                 var minDelay = 250;
@@ -1570,10 +1582,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                                         {
                                             if (_leaseManager.ActiveLease is not null)
                                             {
-                                                await DisconnectActiveInternalAsync(silent: true);
+                                                await DisconnectActiveInternalAsync(silent: true, preserveAutoReadyUi: true);
                                             }
 
-                                            candidateHost = await ConnectBrandToPortInternalAsync(candidateBrand, port, CancellationToken.None);
+                                            candidateHost = await ConnectBrandToPortInternalAsync(
+                                                candidateBrand,
+                                                port,
+                                                CancellationToken.None,
+                                                preserveAutoReadyUi: true);
                                         }
 
                                         var probe = await candidateHost.ProbeDriverPresenceAsync(hintModelId: null, target, CancellationToken.None);
@@ -1581,7 +1597,6 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                                         if (probe.IsPresent)
                                         {
                                             matchedHost = candidateHost;
-                                            _deviceRouter.RememberMatchedBrand(port.PortId, candidateBrand);
                                             return (new DriverReadProbeHit(candidateBrand, probe.ModelId, probe.RecommendedPollDelayMs), probe.RecommendedPollDelayMs);
                                         }
 
@@ -1594,33 +1609,71 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                                     {
                                         throw;
                                     }
-                                    catch
+                                    catch (Exception ex)
                                     {
+                                        if (loggedProbeErrors.Add($"{candidateBrand}|{ex.Message}"))
+                                        {
+                                            CaptureConsole.AppendDiagnostic(
+                                                candidateBrand,
+                                                $"Wait-read probe skipped on {port.PortId}: {ex.Message}",
+                                                isError: false);
+                                        }
+
                                         if (!alreadyConnected && candidateHost is not null)
                                         {
-                                            await DisconnectActiveInternalAsync(silent: true);
+                                            await DisconnectActiveInternalAsync(silent: true, preserveAutoReadyUi: true);
                                         }
                                     }
                                 }
 
                                 if (port.Kind == TransportKind.FeigNfc && _leaseManager.ActiveLease is not null)
                                 {
-                                    await DisconnectActiveInternalAsync(silent: true);
+                                    await DisconnectActiveInternalAsync(silent: true, preserveAutoReadyUi: true);
                                 }
 
                                 return (null, minDelay);
                             },
-                            readDriverAsync: (_, readCt) =>
+                            readDriverAsync: async (_, readCt) =>
                             {
                                 var hostToRead = matchedHost ?? _activeHost
                                     ?? throw new InvalidOperationException(AppStrings.Get("Str_StatusConnectRequired"));
-                                return hostToRead.ReadDriverAsync(modelId: null, target, readCt);
+                                try
+                                {
+                                    return await hostToRead.ReadDriverAsync(modelId: null, target, readCt);
+                                }
+                                catch (OperationCanceledException) when (readCt.IsCancellationRequested)
+                                {
+                                    throw;
+                                }
+                                catch (Exception ex) when (DriverReadWaitCoordinator.IsFatalProgrammerError(ex))
+                                {
+                                    throw;
+                                }
+                                catch (Exception ex)
+                                {
+                                    demotedBrand = hostToRead.BrandId;
+                                    if (loggedProbeErrors.Add($"read|{hostToRead.BrandId}|{ex.Message}"))
+                                    {
+                                        CaptureConsole.AppendDiagnostic(
+                                            hostToRead.BrandId,
+                                            $"Read retry after probe match failed: {ex.Message}",
+                                            isError: true);
+                                    }
+
+                                    if (port.Kind == TransportKind.FeigNfc && _leaseManager.ActiveLease is not null)
+                                    {
+                                        await DisconnectActiveInternalAsync(silent: true, preserveAutoReadyUi: true);
+                                    }
+
+                                    throw;
+                                }
                             },
                             progress: progress,
                             ct: cts.Token);
 
                         resolvedHost = matchedHost ?? _activeHost!;
                         snapshot = readSnap;
+                        _deviceRouter.RememberMatchedBrand(port.PortId, resolvedHost.BrandId);
                     }
                 }
             }
@@ -1632,6 +1685,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     DeviceBar.IsAutoReadyMode = true;
                     DeviceBar.ConnectedPortId = probedPort.Port.PortId;
                     DeviceBar.ConnectedTransport = probedPort.Port.Kind;
+                    DeviceBar.ActiveBrandBadgeText = VendorFileExtensionRouter.FormatActiveProgrammerBadge(
+                        brandId: null,
+                        hardwareKind: probedPort.HardwareKind);
                 }
 
                 StatusText = AppStrings.Get("Str_StatusReadCancelled");
@@ -1653,6 +1709,18 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             if (resolvedHost is null || snapshot is null)
             {
                 return;
+            }
+
+            if (isMultiBrandAutoReady && probedPort is not null)
+            {
+                var resolvedCaps = await resolvedHost.GetCapabilitiesAsync();
+                SetActiveBrandSilently(resolvedHost.BrandId, resolvedCaps);
+                DeviceBar.IsAutoReadyMode = false;
+                DeviceBar.IsConnected = true;
+                DeviceBar.ConnectedPortId = probedPort.Port.PortId;
+                DeviceBar.ConnectedTransport = probedPort.Port.Kind;
+                UpdateLeaseStatus();
+                SaveCurrentSettings();
             }
 
             var resolvedModelId = string.IsNullOrWhiteSpace(snapshot.ModelId)
@@ -3530,7 +3598,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private async Task<AdapterProcessHost> ConnectBrandToPortInternalAsync(
         string brandId,
         DevicePortInfo port,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool preserveAutoReadyUi = false)
     {
         var host = await EnsureActiveHostAsync(brandId, ct);
         await _leaseManager.AcquireAsync(
@@ -3546,24 +3615,32 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             await host.ConnectAsync(port.PortId, port.Kind, ct);
             hostConnected = true;
             var capabilities = await host.GetCapabilitiesAsync(ct);
-            SetActiveBrandSilently(brandId, capabilities);
-            DeviceBar.IsAutoReadyMode = false;
-            DeviceBar.IsConnected = true;
-            DeviceBar.ConnectedPortId = port.PortId;
-            DeviceBar.ConnectedTransport = port.Kind;
-            if (port.Kind == TransportKind.DaliBus)
+            if (!preserveAutoReadyUi)
             {
-                DeviceBar.ActiveBrandBadgeText = $"{PortClassificationHelper.OsramDaliMagicDisplayName} ({VendorFileExtensionRouter.FormatBrandDisplayName(brandId)})";
-            }
-            UpdateLeaseStatus();
+                SetActiveBrandSilently(brandId, capabilities);
+                DeviceBar.IsAutoReadyMode = false;
+                DeviceBar.IsConnected = true;
+                DeviceBar.ConnectedPortId = port.PortId;
+                DeviceBar.ConnectedTransport = port.Kind;
+                if (port.Kind == TransportKind.DaliBus)
+                {
+                    DeviceBar.ActiveBrandBadgeText = $"{PortClassificationHelper.OsramDaliMagicDisplayName} ({VendorFileExtensionRouter.FormatBrandDisplayName(brandId)})";
+                }
+                UpdateLeaseStatus();
 
-            StatusText = port.Kind == TransportKind.DaliBus
-                ? AppStrings.Get("Str_StatusDaliMagicConnectedHint")
-                : AppStrings.Format(
-                    "Str_StatusConnectedFormat",
-                    port.PortId,
-                    FormatTransportKind(port.Kind));
-            SaveCurrentSettings();
+                StatusText = port.Kind == TransportKind.DaliBus
+                    ? AppStrings.Get("Str_StatusDaliMagicConnectedHint")
+                    : AppStrings.Format(
+                        "Str_StatusConnectedFormat",
+                        port.PortId,
+                        FormatTransportKind(port.Kind));
+                SaveCurrentSettings();
+            }
+            else
+            {
+                UpdateLeaseStatus();
+            }
+
             return host;
         }
         catch
@@ -3581,10 +3658,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             }
 
             await _leaseManager.ReleaseAsync(brandId, ct);
-            DeviceBar.IsConnected = false;
-            DeviceBar.IsAutoReadyMode = false;
-            DeviceBar.ConnectedPortId = null;
-            DeviceBar.ConnectedTransport = null;
+            if (!preserveAutoReadyUi)
+            {
+                DeviceBar.IsConnected = false;
+                DeviceBar.IsAutoReadyMode = false;
+                DeviceBar.ConnectedPortId = null;
+                DeviceBar.ConnectedTransport = null;
+            }
+
             UpdateLeaseStatus();
             throw;
         }
@@ -3767,7 +3848,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private Task DisconnectActiveAsync() => DisconnectActiveInternalAsync(silent: false);
 
-    private async Task DisconnectActiveInternalAsync(bool silent)
+    private async Task DisconnectActiveInternalAsync(bool silent, bool preserveAutoReadyUi = false)
     {
         var lease = _leaseManager.ActiveLease;
         var hostToDisconnect = _activeHost;
@@ -3795,23 +3876,26 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             await _leaseManager.ReleaseAsync(lease.BrandId);
         }
 
-        DeviceBar.IsConnected = false;
-        DeviceBar.IsAutoReadyMode = false;
-        DeviceBar.ConnectedPortId = null;
-        DeviceBar.ConnectedTransport = null;
-        if (!AllowManualBrandSelection)
+        if (!preserveAutoReadyUi)
         {
-            _suppressBrandChange = true;
-            DeviceBar.SelectedBrandId = null;
-            _suppressBrandChange = false;
-            DeviceBar.ActiveCapabilities = null;
-            DeviceBar.ActiveBrandBadgeText = string.Empty;
-            OnPropertyChanged(nameof(WindowTitle));
+            DeviceBar.IsConnected = false;
+            DeviceBar.IsAutoReadyMode = false;
+            DeviceBar.ConnectedPortId = null;
+            DeviceBar.ConnectedTransport = null;
+            if (!AllowManualBrandSelection)
+            {
+                _suppressBrandChange = true;
+                DeviceBar.SelectedBrandId = null;
+                _suppressBrandChange = false;
+                DeviceBar.ActiveCapabilities = null;
+                DeviceBar.ActiveBrandBadgeText = string.Empty;
+                OnPropertyChanged(nameof(WindowTitle));
+            }
         }
 
         UpdateLeaseStatus();
 
-        if (!silent)
+        if (!silent && !preserveAutoReadyUi)
         {
             StatusText = AppStrings.Get("Str_StatusDisconnectedMessage");
         }

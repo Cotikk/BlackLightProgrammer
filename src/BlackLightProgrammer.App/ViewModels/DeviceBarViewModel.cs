@@ -242,7 +242,7 @@ public sealed partial class DeviceBarViewModel : ObservableObject
         var probed = discoveredPorts
             .Select(p => p.Kind switch
             {
-                TransportKind.FeigNfc => new ProbedPortInfo(p, ProgrammerHardwareKind.FeigNfc, "FEIG NFC", ["tridonic", "t4tp", "multiprog", "sosen"], true),
+                TransportKind.FeigNfc => new ProbedPortInfo(p, ProgrammerHardwareKind.FeigNfc, "FEIG NFC", ["tridonic", "multiprog", "t4tp", "sosen"], true),
                 TransportKind.DaliBus => new ProbedPortInfo(
                     p,
                     ProgrammerHardwareKind.DaliUsb,

@@ -112,7 +112,7 @@ public class T4tpNfcTests
         }
     }
 
-    private static async Task<List<JsonRpcResponse>> RunServerRequestsAsync(
+    private static async Task<(List<JsonRpcResponse> Responses, List<CaptureFrameEntry> Captures)> RunServerRequestsWithCapturesAsync(
         FakeT4tpNfcBridge bridge,
         params JsonRpcRequest[] requests)
     {
@@ -127,6 +127,7 @@ public class T4tpNfcTests
         await server.RunAsync();
 
         var responses = new List<JsonRpcResponse>();
+        var captures = new List<CaptureFrameEntry>();
         var output = writer.ToString();
         foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -139,6 +140,17 @@ public class T4tpNfcTests
             using var doc = JsonDocument.Parse(json);
             if (!doc.RootElement.TryGetProperty("id", out _))
             {
+                if (doc.RootElement.TryGetProperty("method", out var methodProp) &&
+                    string.Equals(methodProp.GetString(), "capture.frame", StringComparison.Ordinal) &&
+                    doc.RootElement.TryGetProperty("params", out var paramsProp))
+                {
+                    var entry = paramsProp.Deserialize<CaptureFrameEntry>(JsonRpcSerializer.Options);
+                    if (entry is not null)
+                    {
+                        captures.Add(entry);
+                    }
+                }
+
                 continue;
             }
 
@@ -149,6 +161,14 @@ public class T4tpNfcTests
             }
         }
 
+        return (responses, captures);
+    }
+
+    private static async Task<List<JsonRpcResponse>> RunServerRequestsAsync(
+        FakeT4tpNfcBridge bridge,
+        params JsonRpcRequest[] requests)
+    {
+        var (responses, _) = await RunServerRequestsWithCapturesAsync(bridge, requests);
         return responses;
     }
 
@@ -286,6 +306,39 @@ public class T4tpNfcTests
         Assert.Contains("offline programmer memory", responses[2].Error!.Message, StringComparison.OrdinalIgnoreCase);
         Assert.NotNull(responses[3].Error);
         Assert.Contains("offline programmer memory", responses[3].Error!.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task T4tpAdapterServer_FeigNfc_LogsDeduplicatedProbeSummaryAndReadDriverError()
+    {
+        var bridge = new FakeT4tpNfcBridge
+        {
+            NextProbeResult = new T4tpDriverIdentity("9999999999999", string.Empty, "0.0", "0", "E002516735DC4E7C")
+        };
+
+        var (responses, captures) = await RunServerRequestsWithCapturesAsync(
+            bridge,
+            new JsonRpcRequest("2.0", "1", "adapter.connect", ToElement(new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc })),
+            new JsonRpcRequest("2.0", "2", "adapter.probeDriverPresence", ToElement(new { })),
+            new JsonRpcRequest("2.0", "3", "adapter.probeDriverPresence", ToElement(new { })),
+            new JsonRpcRequest("2.0", "4", "adapter.readDriver", ToElement(new { })));
+
+        var probe1 = responses[1].Result!.Value.Deserialize<DriverPresenceProbeResult>(JsonRpcSerializer.Options)!;
+        var probe2 = responses[2].Result!.Value.Deserialize<DriverPresenceProbeResult>(JsonRpcSerializer.Options)!;
+        Assert.False(probe1.IsPresent);
+        Assert.False(probe2.IsPresent);
+
+        // Two identical unknown-GTIN probes emit exactly one deduplicated diagnostic line.
+        var probeLogs = captures.Where(c => c.Summary.Contains("NFC probe saw tag:", StringComparison.Ordinal)).ToList();
+        Assert.Single(probeLogs);
+        Assert.Contains("9999999999999", probeLogs[0].Summary, StringComparison.Ordinal);
+        Assert.Contains("resolvedModel=none", probeLogs[0].Summary, StringComparison.Ordinal);
+
+        // ReadDriver failure (empty rawBytes from FakeT4tpNfcBridge) emits an Error capture frame.
+        Assert.NotNull(responses[3].Error);
+        Assert.Contains(captures, c =>
+            c.Direction == CaptureDirection.Error &&
+            c.Summary.Contains("ReadDriver failed:", StringComparison.Ordinal));
     }
 
     [Fact]
