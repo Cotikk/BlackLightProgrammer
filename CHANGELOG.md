@@ -2,6 +2,14 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.7.6] - 2026-12-29
+
+**T4TP NFC Yanlış-Pozitif Eşleşme Düzeltmesi:** Ortak FEIG NFC okuyucuda T4TP kataloğunda bulunmayan etiketlerin (ör. Inventronics MultiProg `EUM-240S105BG`) T4TP tarafından sahiplenilip `multiprog` adaptörünün engellenmesi giderildi.
+
+### Düzeltmeler
+- **T4TP FEIG NFC Varlık Yoklaması (`T4tpAdapterServer`):**
+  - `FeigNfc` yoklamasında ham EEPROM baytlarından okunan `GTIN` değeri T4TP kataloğunda bir modele eşleşmiyorsa (`resolvedModelId == null`), `IsPresent: false` döndürülüyor. Böylece çoklu-marka bekleme döngüsü T4TP'de takılı kalmadan doğrudan `multiprog` adaptörüne geçiyor.
+
 ## [v0.7.5] - 2026-12-29
 
 **Inventronics MultiProg FEIG NFC Düzeltmesi ve Beklemeli Okuma Kararlılığı:** Resmi Inventronics Multi Programmer USB Wireshark yakalamasına (`EUM-240S105BG` / `EUM-240S105B(G/T/B)`) göre 1 KB NFC bellek düzeni ve `0x00C0` DALI-2 çıkış akımı adresi düzeltildi; FEIG USB tarama listesi, reset kaldırma ve çoklu-marka bekleme döngüsü handle sızıntısı giderildi.

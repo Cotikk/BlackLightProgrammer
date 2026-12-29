@@ -427,7 +427,7 @@ internal sealed class T4tpAdapterServer : IAsyncDisposable
                 ? DriverIdentityCapability.HardwareSerial
                 : DriverIdentityCapability.None;
 
-            if (isNfcTransport && resolvedModelId is null && string.IsNullOrWhiteSpace(info.Gtin))
+            if (isNfcTransport && resolvedModelId is null)
             {
                 var unrecognizedNfc = new DriverPresenceProbeResult(
                     IsPresent: false,

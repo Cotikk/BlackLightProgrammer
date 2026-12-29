@@ -270,6 +270,18 @@ public class T4tpNfcTests
         var probe = responses[1].Result!.Value.Deserialize<DriverPresenceProbeResult>(JsonRpcSerializer.Options)!;
         Assert.False(probe.IsPresent);
 
+        // Non-T4TP ISO15693 tag (e.g. Inventronics MultiProg EUM-240S105BG) whose raw EEPROM bytes
+        // decode to a non-empty GTIN not present in the T4TP catalog must also return IsPresent=false
+        // so the multi-brand NFC router hands off to multiprog instead of looping on T4TP.
+        bridge.NextProbeResult = new T4tpDriverIdentity("9999999999999", string.Empty, "0.0", "0", "E002516735DC4E7C");
+        var unknownGtinResponses = await RunServerRequestsAsync(
+            bridge,
+            new JsonRpcRequest("2.0", "1", "adapter.connect", ToElement(new { portId = "FEIG-USB-0", transportKind = TransportKind.FeigNfc })),
+            new JsonRpcRequest("2.0", "2", "adapter.probeDriverPresence", ToElement(new { })));
+        var unknownGtinProbe = unknownGtinResponses[1].Result!.Value.Deserialize<DriverPresenceProbeResult>(JsonRpcSerializer.Options)!;
+        Assert.False(unknownGtinProbe.IsPresent);
+        Assert.Null(unknownGtinProbe.ModelId);
+
         Assert.NotNull(responses[2].Error);
         Assert.Contains("offline programmer memory", responses[2].Error!.Message, StringComparison.OrdinalIgnoreCase);
         Assert.NotNull(responses[3].Error);
