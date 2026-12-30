@@ -340,8 +340,11 @@
     <!-- Appearance & Theme -->
     <sys:String x:Key="Str_SettingsThemeLabel">Theme:</sys:String>
     <sys:String x:Key="Str_ThemeSystem">System (Windows)</sys:String>
-    <sys:String x:Key="Str_ThemeLight">Light</sys:String>
+    <sys:String x:Key="Str_ThemeLight">Light — Aluminum</sys:String>
     <sys:String x:Key="Str_ThemeDark">Dark</sys:String>
+    <sys:String x:Key="Str_ThemeWarmStone">Warm Stone</sys:String>
+    <sys:String x:Key="Str_ThemeTechBlue">Cobalt Light</sys:String>
+    <sys:String x:Key="Str_ThemeDualTone">Studio (Dual-Tone)</sys:String>
 
     <!-- Multi-Brand Auto Mode (Phase D) -->
     <sys:String x:Key="Str_AutoModeStart">Auto Mode</sys:String>
@@ -409,6 +412,7 @@
     <sys:String x:Key="Str_ProfileBtnImport">Import...</sys:String>
     <sys:String x:Key="Str_ProfileBtnExportZip">Backup (.zip)</sys:String>
     <sys:String x:Key="Str_ProfileBtnSave">Save Profile...</sys:String>
+    <sys:String x:Key="Str_ProfileBtnEdit">Edit...</sys:String>
     <sys:String x:Key="Str_ProfileBtnUpdate">Update Profile</sys:String>
     <sys:String x:Key="Str_ProfileBtnSaveAs">Save As...</sys:String>
     <sys:String x:Key="Str_ProfileActiveBarLabel">Active Profile</sys:String>
@@ -449,7 +453,7 @@
     <sys:String x:Key="Str_ProfileDialogKelvinHint">e.g. 3000, 4000, 6500</sys:String>
     <sys:String x:Key="Str_ProfileDialogNameLabel">Profile Name</sys:String>
     <sys:String x:Key="Str_ProfileDialogNotesLabel">Workshop Notes (Optional)</sys:String>
-    <sys:String x:Key="Str_ProfileDialogDriverBindingLabel">Driver Binding:</sys:String>
+    <sys:String x:Key="Str_ProfileDialogDriverBindingLabel">Driver / Model:</sys:String>
     <sys:String x:Key="Str_ProfileDialogSaveButton">Save Profile</sys:String>
     <sys:String x:Key="Str_ProfileDialogCancelButton">Cancel</sys:String>
     <sys:String x:Key="Str_ProfileDialogValidationNameRequired">Please enter a profile name.</sys:String>

@@ -5,6 +5,14 @@ namespace BlackLightProgrammer.Core.Services;
 
 public static class ParameterDefaultDiffBuilder
 {
+    private static readonly HashSet<string> ExcludedTelemetryKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ops.ti"
+    };
+
+    public static bool IsExcludedTelemetryKey(string? key) =>
+        !string.IsNullOrWhiteSpace(key) && ExcludedTelemetryKeys.Contains(key.Trim());
+
     public static IReadOnlyList<LuminaireProfileChangeSummary> BuildDefaultChanges(
         DriverSchema schema,
         DriverSnapshot snapshot,
@@ -16,7 +24,7 @@ public static class ParameterDefaultDiffBuilder
         var changes = new List<LuminaireProfileChangeSummary>();
         foreach (var descriptor in schema.Parameters)
         {
-            if (descriptor.ReadOnly || descriptor.Kind == ParameterKind.ReadOnly)
+            if (descriptor.ReadOnly || descriptor.Kind == ParameterKind.ReadOnly || IsExcludedTelemetryKey(descriptor.Key))
             {
                 continue;
             }
@@ -150,7 +158,7 @@ public static class ParameterDefaultDiffBuilder
 
         foreach (var descriptor in schema.Parameters)
         {
-            if (descriptor.ReadOnly || descriptor.Kind == ParameterKind.ReadOnly)
+            if (descriptor.ReadOnly || descriptor.Kind == ParameterKind.ReadOnly || IsExcludedTelemetryKey(descriptor.Key))
             {
                 continue;
             }

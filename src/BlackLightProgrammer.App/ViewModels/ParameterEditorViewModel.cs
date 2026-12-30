@@ -1148,10 +1148,10 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             return details;
         }
 
-        details.Add((AppStrings.Get("Str_ModelDetailsBrand"), Schema.BrandId));
+        details.Add((AppStrings.Get("Str_ModelDetailsBrand"), VendorFileExtensionRouter.FormatBrandDisplayName(Schema.BrandId)));
         details.Add((AppStrings.Get("Str_ModelDetailsModelId"), Schema.ModelId));
         details.Add((AppStrings.Get("Str_ModelDetailsModelName"), Schema.ModelName));
-        details.Add((AppStrings.Get("Str_ModelDetailsTransports"), string.Join(", ", Schema.SupportedTransports)));
+        details.Add((AppStrings.Get("Str_ModelDetailsTransports"), FormatTransportList(Schema.SupportedTransports)));
         details.Add((AppStrings.Get("Str_ModelDetailsParamCount"), Schema.Parameters.Count.ToString(CultureInfo.InvariantCulture)));
 
         if (!string.IsNullOrWhiteSpace(LiveReadBaseline?.ReportedHardwareModelId))
@@ -1159,7 +1159,7 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
             details.Add((AppStrings.Get("Str_ModelDetailsHardwareId"), LiveReadBaseline.ReportedHardwareModelId));
         }
 
-        foreach (var item in EnumerateAllItems().Where(i => i.IsReadOnly))
+        foreach (var item in EnumerateAllItems().Where(IsModelMetadataParameter))
         {
             var valText = string.IsNullOrWhiteSpace(item.TextValue) ? item.NumberText : item.TextValue;
             if (!string.IsNullOrWhiteSpace(valText))
@@ -1169,6 +1169,51 @@ public sealed partial class ParameterEditorViewModel : ObservableObject
         }
 
         return details;
+    }
+
+    private static string FormatTransportList(IReadOnlyList<TransportKind> transports)
+    {
+        if (transports.Count == 0)
+        {
+            return "—";
+        }
+
+        return string.Join(", ", transports.Select(t => t switch
+        {
+            TransportKind.SerialCom => "COM",
+            TransportKind.FeigNfc => "NFC",
+            TransportKind.DaliBus => "DALI",
+            _ => t.ToString()
+        }).Distinct(StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static bool IsModelMetadataParameter(ParameterItemViewModel item)
+    {
+        if (!item.IsReadOnly)
+        {
+            return false;
+        }
+
+        var group = item.Group ?? string.Empty;
+        if (group.Equals("Device Info", StringComparison.OrdinalIgnoreCase) ||
+            group.Equals("Lifecycle & Info", StringComparison.OrdinalIgnoreCase) ||
+            group.Equals("General", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var key = item.Key ?? string.Empty;
+        return key.StartsWith("device_", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("gtin", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("hw", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("fw", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("info.", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("basic_code", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("rated_", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("mcu", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("ddid", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("dmid", StringComparison.OrdinalIgnoreCase) ||
+               key.StartsWith("identity", StringComparison.OrdinalIgnoreCase);
     }
 
     partial void OnSchemaChanged(DriverSchema? value)

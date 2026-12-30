@@ -130,7 +130,48 @@ public static partial class LocalizationService
             ["DALI Manufacturer ID (DMID)"] = "DALI Üretici Kimliği (DMID)",
             ["Rated Power"] = "Nominal Güç",
             ["Rated Min Current"] = "Min. Nominal Akım",
-            ["Rated Max Current"] = "Maks. Nominal Akım"
+            ["Rated Max Current"] = "Maks. Nominal Akım",
+            ["Enable"] = "Etkin",
+            ["Current"] = "Akım",
+            ["Voltage"] = "Gerilim",
+            ["Power"] = "Güç",
+            ["Load Power"] = "Yük Gücü",
+            ["Min Dim Lvl"] = "Min. Dim Seviyesi",
+            ["Min Dim Level"] = "Min. Dim Seviyesi",
+            ["Time"] = "Çalışma Süresi",
+            ["Operating Time"] = "Çalışma Süresi",
+            ["Output Level"] = "Çıkış Seviyesi",
+            ["End of Life"] = "Ömür Sonu",
+            ["Lifetime"] = "Ömür",
+            ["Start Level"] = "Başlangıç Seviyesi",
+            ["End Level"] = "Bitiş Seviyesi",
+            ["Fade Time"] = "Geçiş Süresi",
+            ["Switch-On Level"] = "Açılış Seviyesi",
+            ["Power On Level"] = "Açılış Seviyesi",
+            ["Failure Level"] = "Arıza Seviyesi"
+        };
+
+    private static readonly IReadOnlyDictionary<string, (string Tr, string En)> FeatureCodeTranslations =
+        new Dictionary<string, (string Tr, string En)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["om"] = ("Çalışma Modu", "Operating Mode"),
+            ["cur"] = ("Çıkış Akımı", "Output Current"),
+            ["clm"] = ("Sabit Lümen", "Constant Lumen"),
+            ["eol"] = ("Ömür Sonu", "End of Life"),
+            ["dgd"] = ("Sürücü Koruması", "Driver Guard"),
+            ["adj"] = ("Ayarlanabilir Dim", "Adjustable Dim"),
+            ["pwm"] = ("PWM Dim", "PWM Dim"),
+            ["tuf"] = ("Ayar Faktörü", "Tuning Factor"),
+            ["ops"] = ("Çalışma Süresi", "Operating Time"),
+            ["emg"] = ("Acil Durum", "Emergency"),
+            ["cor"] = ("Koridor", "Corridor"),
+            ["key"] = ("Yapılandırma Kilidi", "Configuration Lock"),
+            ["clk"] = ("Yapılandırma Kilidi", "Configuration Lock"),
+            ["owp"] = ("OEM Koruması", "OEM Protection"),
+            ["dim"] = ("Dimleme", "Dimming"),
+            ["tmr"] = ("Zamanlayıcı", "Timer"),
+            ["t4t"] = ("T4T", "T4T"),
+            ["dali"] = ("DALI", "DALI")
         };
 
     public static IReadOnlyList<LanguageOption> SupportedLanguages { get; } =
@@ -273,15 +314,52 @@ public static partial class LocalizationService
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(fallbackLabel) &&
-            TurkishExactLabelTranslations.TryGetValue(fallbackLabel.Trim(), out var byLabel))
+        if (!string.IsNullOrWhiteSpace(fallbackLabel))
         {
-            return byLabel;
+            var trimmedLabel = fallbackLabel.Trim();
+            if (TurkishExactLabelTranslations.TryGetValue(trimmedLabel, out var byLabel))
+            {
+                return byLabel;
+            }
+
+            var indexedMatch = IndexedParameterLabelRegex().Match(trimmedLabel);
+            if (indexedMatch.Success)
+            {
+                var prefix = indexedMatch.Groups["prefix"].Value;
+                var num = indexedMatch.Groups["num"].Value;
+                return prefix.ToLowerInvariant() switch
+                {
+                    "operating time" => $"Çalışma Süresi {num}",
+                    "output level" => $"Çıkış Seviyesi {num}",
+                    "time" => $"Süre {num}",
+                    "level" => $"Seviye {num}",
+                    _ => fallbackLabel
+                };
+            }
         }
 
         return fallbackLabel;
     }
 
+    public static string TranslateFeatureCode(string code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = code.Trim();
+        if (FeatureCodeTranslations.TryGetValue(trimmed, out var pair))
+        {
+            return IsTurkish ? pair.Tr : pair.En;
+        }
+
+        return trimmed.ToUpperInvariant();
+    }
+
     [GeneratedRegex(@"^timer_stage_(?<num>\d+)_(?<suffix>hours|level_pct|cct_k)$", RegexOptions.IgnoreCase)]
     private static partial Regex TimerStageRegex();
+
+    [GeneratedRegex(@"^(?<prefix>Operating Time|Output Level|Time|Level)\s+(?<num>\d+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex IndexedParameterLabelRegex();
 }

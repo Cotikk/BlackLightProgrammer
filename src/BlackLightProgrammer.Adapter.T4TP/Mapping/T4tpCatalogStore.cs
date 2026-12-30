@@ -104,7 +104,7 @@ public static class T4tpCatalogStore
         var modelName = string.IsNullOrWhiteSpace(entry.DeviceTypeName)
             ? entry.ModelId
             : entry.DeviceTypeName;
-        var series = string.IsNullOrWhiteSpace(entry.Brand) ? "Inventronics" : entry.Brand;
+        var series = FormatBrandSeries(entry.Brand);
         var description = $"GTIN {entry.Gtin} | FW {entry.FwVersion} / HW {entry.HwVersion} | {entry.InterfaceTypeRaw}";
 
         return new DriverModelSummary(
@@ -113,6 +113,34 @@ public static class T4tpCatalogStore
             Series: series,
             SupportedTransports: entry.SupportedTransports,
             Description: description);
+    }
+
+    public static string FormatBrandSeries(string? rawBrand)
+    {
+        if (string.IsNullOrWhiteSpace(rawBrand))
+        {
+            return "Inventronics";
+        }
+
+        var trimmed = rawBrand.Trim();
+        if (trimmed.StartsWith("BRAND_", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed["BRAND_".Length..].Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return "Inventronics";
+        }
+
+        return trimmed.ToUpperInvariant() switch
+        {
+            "OSRAM" => "OSRAM",
+            "INVENTRONICS" => "Inventronics",
+            "TRIDONIC" => "Tridonic",
+            "SOSEN" => "Sosen",
+            _ => char.ToUpperInvariant(trimmed[0]) + trimmed[1..].ToLowerInvariant()
+        };
     }
 
     public static IReadOnlyList<TransportKind> MapTransports(string interfaceTypeRaw)

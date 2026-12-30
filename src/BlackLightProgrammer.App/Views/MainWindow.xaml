@@ -44,15 +44,15 @@
 
             <!-- Row 0: Custom Title Header -->
             <Border Grid.Row="0"
-                    Background="{DynamicResource Brush_Surface}"
-                    BorderBrush="{DynamicResource Brush_Border}"
+                    Background="{DynamicResource Brush_HeaderSurface}"
+                    BorderBrush="{DynamicResource Brush_HeaderBorder}"
                     BorderThickness="0,0,0,1"
                     Padding="14,0,6,0">
                 <DockPanel LastChildFill="False">
                     <StackPanel DockPanel.Dock="Left"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center">
-                        <Image Source="{DynamicResource AppWordmarkImage}"
+                        <Image Source="{DynamicResource AppHeaderWordmarkImage}"
                                Height="20"
                                Stretch="Uniform"
                                RenderOptions.BitmapScalingMode="HighQuality"
@@ -60,16 +60,16 @@
                                ToolTip="{DynamicResource Str_AppTitle}" />
                         <Border Width="1"
                                 Height="16"
-                                Background="{DynamicResource Brush_BorderStrong}"
+                                Background="{DynamicResource Brush_HeaderDivider}"
                                 Margin="12,0"
                                 VerticalAlignment="Center" />
                         <TextBlock Text="{DynamicResource Str_HeaderProductTitle}"
                                    FontSize="13.5"
                                    FontWeight="Medium"
-                                   Foreground="{DynamicResource Brush_TextSecondary}"
+                                   Foreground="{DynamicResource Brush_HeaderTextSecondary}"
                                    VerticalAlignment="Center" />
-                        <Border Background="{DynamicResource Brush_SurfaceMuted}"
-                                BorderBrush="{DynamicResource Brush_Border}"
+                        <Border Background="{DynamicResource Brush_HeaderBadgeSurface}"
+                                BorderBrush="{DynamicResource Brush_HeaderBorder}"
                                 BorderThickness="1"
                                 CornerRadius="4"
                                 Padding="6,1"
@@ -77,7 +77,7 @@
                                 VerticalAlignment="Center">
                             <TextBlock Text="{Binding AppVersionText}"
                                        FontSize="11"
-                                       Foreground="{DynamicResource Brush_TextMuted}"
+                                       Foreground="{DynamicResource Brush_HeaderTextMuted}"
                                        FontFamily="Consolas" />
                         </Border>
                         <Button Content="{Binding HeaderUpdateBadgeText}"
@@ -96,6 +96,7 @@
                                 VerticalAlignment="Center"
                                 WindowChrome.IsHitTestVisibleInChrome="True">
                         <Button ToolTip="{DynamicResource Str_WinMinimize}"
+                                AutomationProperties.Name="{DynamicResource Str_WinMinimize}"
                                 Style="{DynamicResource WindowChromeButtonStyle}"
                                 Click="OnMinimizeClick">
                             <Path Data="{DynamicResource Icon_WinMinimize}"
@@ -107,6 +108,7 @@
                         </Button>
                         <Button x:Name="MaximizeRestoreButton"
                                 ToolTip="{DynamicResource Str_WinMaximize}"
+                                AutomationProperties.Name="{DynamicResource Str_WinMaximize}"
                                 Style="{DynamicResource WindowChromeButtonStyle}"
                                 Click="OnMaximizeRestoreClick">
                             <Path x:Name="MaximizeRestoreIcon"
@@ -118,6 +120,7 @@
                                   SnapsToDevicePixels="True" />
                         </Button>
                         <Button ToolTip="{DynamicResource Str_WinClose}"
+                                AutomationProperties.Name="{DynamicResource Str_WinClose}"
                                 Style="{DynamicResource WindowChromeCloseButtonStyle}"
                                 Click="OnCloseClick">
                             <Path Data="{DynamicResource Icon_WinClose}"
@@ -133,16 +136,15 @@
 
             <!-- Row 1: 6 Navigation Tabs -->
             <Border Grid.Row="1"
-                    Background="{DynamicResource Brush_Surface}"
-                    BorderBrush="{DynamicResource Brush_Border}"
+                    Background="{DynamicResource Brush_HeaderSurface}"
+                    BorderBrush="{DynamicResource Brush_HeaderBorder}"
                     BorderThickness="0,0,0,1"
                     Padding="14,4,14,0">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton GroupName="TopNavTabs"
+                                 AutomationProperties.Name="{DynamicResource Str_TabProgramming}"
                                  Style="{DynamicResource TopNavTabButtonStyle}"
-                                 IsChecked="{Binding IsProgrammingTabActive, Mode=TwoWay}"
-                                 Command="{Binding SelectTabCommand}"
-                                 CommandParameter="0">
+                                 IsChecked="{Binding IsProgrammingTabActive, Mode=TwoWay}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <views:MonoIcon Data="{DynamicResource Icon_Programming}" IconSize="14" />
                             <TextBlock Text="{DynamicResource Str_TabProgramming}" VerticalAlignment="Center" />
@@ -150,10 +152,9 @@
                     </RadioButton>
 
                     <RadioButton GroupName="TopNavTabs"
+                                 AutomationProperties.Name="{DynamicResource Str_TabProfiles}"
                                  Style="{DynamicResource TopNavTabButtonStyle}"
-                                 IsChecked="{Binding IsProfilesTabActive, Mode=TwoWay}"
-                                 Command="{Binding SelectTabCommand}"
-                                 CommandParameter="1">
+                                 IsChecked="{Binding IsProfilesTabActive, Mode=TwoWay}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <views:MonoIcon Data="{DynamicResource Icon_Profiles}" IconSize="14" />
                             <TextBlock Text="{DynamicResource Str_TabProfiles}" VerticalAlignment="Center" />
@@ -161,10 +162,9 @@
                     </RadioButton>
 
                     <RadioButton GroupName="TopNavTabs"
+                                 AutomationProperties.Name="{DynamicResource Str_TabModelCatalog}"
                                  Style="{DynamicResource TopNavTabButtonStyle}"
-                                 IsChecked="{Binding IsModelCatalogTabActive, Mode=TwoWay}"
-                                 Command="{Binding SelectTabCommand}"
-                                 CommandParameter="2">
+                                 IsChecked="{Binding IsModelCatalogTabActive, Mode=TwoWay}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <views:MonoIcon Data="{DynamicResource Icon_Catalog}" IconSize="14" />
                             <TextBlock Text="{DynamicResource Str_TabModelCatalog}" VerticalAlignment="Center" />
@@ -172,10 +172,9 @@
                     </RadioButton>
 
                     <RadioButton GroupName="TopNavTabs"
+                                 AutomationProperties.Name="{DynamicResource Str_TabConnectionDevice}"
                                  Style="{DynamicResource TopNavTabButtonStyle}"
-                                 IsChecked="{Binding IsConnectionTabActive, Mode=TwoWay}"
-                                 Command="{Binding SelectTabCommand}"
-                                 CommandParameter="3">
+                                 IsChecked="{Binding IsConnectionTabActive, Mode=TwoWay}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <views:MonoIcon Data="{DynamicResource Icon_Connection}" IconSize="14" />
                             <TextBlock Text="{DynamicResource Str_TabConnectionDevice}" VerticalAlignment="Center" />
@@ -183,10 +182,9 @@
                     </RadioButton>
 
                     <RadioButton GroupName="TopNavTabs"
+                                 AutomationProperties.Name="{DynamicResource Str_TabLogs}"
                                  Style="{DynamicResource TopNavTabButtonStyle}"
-                                 IsChecked="{Binding IsLogsTabActive, Mode=TwoWay}"
-                                 Command="{Binding SelectTabCommand}"
-                                 CommandParameter="4">
+                                 IsChecked="{Binding IsLogsTabActive, Mode=TwoWay}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <views:MonoIcon Data="{DynamicResource Icon_Logs}" IconSize="14" />
                             <TextBlock Text="{DynamicResource Str_TabLogs}" VerticalAlignment="Center" />
@@ -222,10 +220,9 @@
                     </RadioButton>
 
                     <RadioButton GroupName="TopNavTabs"
+                                 AutomationProperties.Name="{DynamicResource Str_TabSettings}"
                                  Style="{DynamicResource TopNavTabButtonStyle}"
-                                 IsChecked="{Binding IsSettingsTabActive, Mode=TwoWay}"
-                                 Command="{Binding SelectTabCommand}"
-                                 CommandParameter="5">
+                                 IsChecked="{Binding IsSettingsTabActive, Mode=TwoWay}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <views:MonoIcon Data="{DynamicResource Icon_Settings}" IconSize="14" />
                             <TextBlock Text="{DynamicResource Str_TabSettings}" VerticalAlignment="Center" />
@@ -562,14 +559,6 @@
                                                 <TextBlock Text="{DynamicResource Str_ReadProgrammer}" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </Button>
-                                        <Button Command="{Binding ImportVendorFileCommand}"
-                                                Padding="14,8"
-                                                Margin="4">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <views:MonoIcon Data="{DynamicResource Icon_Import}" IconSize="14" />
-                                                <TextBlock Text="{DynamicResource Str_ImportVendorFile}" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                        </Button>
                                         <Button Command="{Binding OpenModelCatalogCommand}"
                                                 Padding="14,8"
                                                 Margin="4">
@@ -691,31 +680,26 @@
                                     </Grid>
 
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <ToggleButton Content="{DynamicResource Str_CatalogTransportAll}"
-                                                      Style="{DynamicResource FilterPillButtonStyle}"
-                                                      IsChecked="{Binding IsFilterAll, Mode=OneWay}"
-                                                      Command="{Binding SelectCatalogFilterCommand}"
-                                                      CommandParameter="All" />
-                                        <ToggleButton Content="{DynamicResource Str_TransportSerialCom}"
-                                                      Style="{DynamicResource FilterPillButtonStyle}"
-                                                      IsChecked="{Binding IsFilterCom, Mode=OneWay}"
-                                                      Command="{Binding SelectCatalogFilterCommand}"
-                                                      CommandParameter="COM" />
-                                        <ToggleButton Content="{DynamicResource Str_TransportFeigNfc}"
-                                                      Style="{DynamicResource FilterPillButtonStyle}"
-                                                      IsChecked="{Binding IsFilterNfc, Mode=OneWay}"
-                                                      Command="{Binding SelectCatalogFilterCommand}"
-                                                      CommandParameter="NFC" />
-                                        <ToggleButton Content="{DynamicResource Str_TransportDaliBus}"
-                                                      Style="{DynamicResource FilterPillButtonStyle}"
-                                                      IsChecked="{Binding IsFilterDali, Mode=OneWay}"
-                                                      Command="{Binding SelectCatalogFilterCommand}"
-                                                      CommandParameter="DALI" />
-                                        <ToggleButton Content="{DynamicResource Str_CatalogFavoritesFilter}"
-                                                      Style="{DynamicResource FilterPillButtonStyle}"
-                                                      IsChecked="{Binding IsFilterFavorites, Mode=OneWay}"
-                                                      Command="{Binding SelectCatalogFilterCommand}"
-                                                      CommandParameter="Favorites" />
+                                        <RadioButton GroupName="CatalogTransportFilter"
+                                                     Content="{DynamicResource Str_CatalogTransportAll}"
+                                                     Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                     IsChecked="{Binding IsFilterAll, Mode=TwoWay}" />
+                                        <RadioButton GroupName="CatalogTransportFilter"
+                                                     Content="{DynamicResource Str_TransportSerialCom}"
+                                                     Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                     IsChecked="{Binding IsFilterCom, Mode=TwoWay}" />
+                                        <RadioButton GroupName="CatalogTransportFilter"
+                                                     Content="{DynamicResource Str_TransportFeigNfc}"
+                                                     Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                     IsChecked="{Binding IsFilterNfc, Mode=TwoWay}" />
+                                        <RadioButton GroupName="CatalogTransportFilter"
+                                                     Content="{DynamicResource Str_TransportDaliBus}"
+                                                     Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                     IsChecked="{Binding IsFilterDali, Mode=TwoWay}" />
+                                        <RadioButton GroupName="CatalogTransportFilter"
+                                                     Content="{DynamicResource Str_CatalogFavoritesFilter}"
+                                                     Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                     IsChecked="{Binding IsFilterFavorites, Mode=TwoWay}" />
                                     </StackPanel>
                                 </Grid>
 
@@ -729,31 +713,26 @@
                                                FontWeight="Medium"
                                                Foreground="{DynamicResource Brush_TextSecondary}"
                                                Margin="0,0,8,0" />
-                                    <ToggleButton Content="{DynamicResource Str_CatalogTransportAll}"
-                                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                                  IsChecked="{Binding IsBrandFilterAll, Mode=OneWay}"
-                                                  Command="{Binding SelectCatalogBrandFilterCommand}"
-                                                  CommandParameter="All" />
-                                    <ToggleButton Content="Sosen"
-                                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                                  IsChecked="{Binding IsBrandFilterSosen, Mode=OneWay}"
-                                                  Command="{Binding SelectCatalogBrandFilterCommand}"
-                                                  CommandParameter="sosen" />
-                                    <ToggleButton Content="T4TP"
-                                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                                  IsChecked="{Binding IsBrandFilterT4tp, Mode=OneWay}"
-                                                  Command="{Binding SelectCatalogBrandFilterCommand}"
-                                                  CommandParameter="t4tp" />
-                                    <ToggleButton Content="Multi-Prog"
-                                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                                  IsChecked="{Binding IsBrandFilterMultiProg, Mode=OneWay}"
-                                                  Command="{Binding SelectCatalogBrandFilterCommand}"
-                                                  CommandParameter="multiprog" />
-                                    <ToggleButton Content="Tridonic"
-                                                  Style="{DynamicResource FilterPillButtonStyle}"
-                                                  IsChecked="{Binding IsBrandFilterTridonic, Mode=OneWay}"
-                                                  Command="{Binding SelectCatalogBrandFilterCommand}"
-                                                  CommandParameter="tridonic" />
+                                    <RadioButton GroupName="CatalogBrandFilter"
+                                                 Content="{DynamicResource Str_CatalogTransportAll}"
+                                                 Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                 IsChecked="{Binding IsBrandFilterAll, Mode=TwoWay}" />
+                                    <RadioButton GroupName="CatalogBrandFilter"
+                                                 Content="Sosen"
+                                                 Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                 IsChecked="{Binding IsBrandFilterSosen, Mode=TwoWay}" />
+                                    <RadioButton GroupName="CatalogBrandFilter"
+                                                 Content="T4TP"
+                                                 Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                 IsChecked="{Binding IsBrandFilterT4tp, Mode=TwoWay}" />
+                                    <RadioButton GroupName="CatalogBrandFilter"
+                                                 Content="Multi-Prog"
+                                                 Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                 IsChecked="{Binding IsBrandFilterMultiProg, Mode=TwoWay}" />
+                                    <RadioButton GroupName="CatalogBrandFilter"
+                                                 Content="Tridonic"
+                                                 Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                 IsChecked="{Binding IsBrandFilterTridonic, Mode=TwoWay}" />
                                 </StackPanel>
                             </StackPanel>
 

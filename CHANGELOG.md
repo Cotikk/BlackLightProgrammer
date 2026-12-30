@@ -2,6 +2,23 @@
 
 Bu dosya BlackLightProgrammer projesinin tüm resmi sürüm ve dönüm noktası değişikliklerini takip eder.
 
+## [v0.7.8] - 2026-12-30
+
+**Yeni Tema Sistemi, P1/P2/P3 Denetim Düzeltmeleri ve Koyu Tema Kaydırma Çubukları:** Varsayılan açık tema kontrastı güçlendirilmiş **Açık — Alüminyum** paletine yükseltildi; **Sıcak Taş**, **Kobalt Açık** ve **Stüdyo (Çift Ton)** ek temaları eklendi. `v0.7.7` QA denetiminde tespit edilen tüm P1, P2 ve P3 hata ve UX iyileştirmeleri tamamlandı.
+
+### Yenilikler
+- **Yeni Çoklu Tema Sistemi (`ThemeService`, `Theme.Palette.*.xaml`):**
+  - Varsayılan açık tema **Açık — Alüminyum** (`#ECEEF2` zemin, `#FFFFFF` kartlar, `#111827` vurgu) olarak güncellendi.
+  - 3 yeni tema eklendi: **Sıcak Taş** (`WarmStone`), **Kobalt Açık** (`TechBlue`) ve koyu üst başlıklı **Stüdyo (Çift Ton)** (`DualTone`).
+  - Üst başlık çubuğu ve sekme şeridi bağımsız `Brush_Header*` ve `AppHeaderWordmarkImage` kaynaklarına bağlanarak çift ton temada beyaz logo ve net sekme kontrastı sağlandı.
+  - Tüm açık ve koyu temalara özel ince, yuvarlatılmış `ScrollBar` ve `ScrollViewer` köşe stilleri eklendi.
+
+### Düzeltmeler ve İyileştirmeler
+- **P1 — Filtre Hapları (`MainWindow.xaml`, `ProfilesView.xaml`, `MainViewModel`):** Model Kataloğu ve Profiller'deki tüm filtre hapları (`COM/NFC/DALI/Favoriler`, marka ve dinamik Kelvin) `ToggleButton` yerine tekil seçimli `RadioButton` (`Mode=TwoWay`) yapısına geçirildi.
+- **P2 — Üst Sekme Senkronizasyonu ve Katalog:** Üst sekme `RadioButton`'larındaki mükerrer `Command` bağlaması kaldırıldı; yükleme sırasında sayaç `"Model kataloğu yükleniyor..."` olarak güncellendi; `BRAND_OSRAM` → `OSRAM` normalizasyonu yapıldı; Multi-Prog'daki birebir aynı `[DALI]` kopyaları katalogdan tekilleştirilip (3806 → 3644) alias çözümlemesi korundu; T4TP `Load Power` (`cur.lpw*`) için eksik `W` birimi tamamlandı.
+- **P2 — Yerelleştirme ve Profil Kalitesi:** T4TP Türkçe parametre etiketleri (`Etkin`, `Akım`, `Gerilim`, `Güç`, `Yük Gücü`, `Min. Dim Seviyesi` vb.) ve özellik kodları (`om`, `cur`, `clm`, `ops`, `key`) eklendi; canlı çalışma sayacı `ops.ti` profil farklarından dışlandı; `Model Detayları` temizlendi (`T4TP`, `COM`, filtrelenmiş salt okunur kimlik bilgileri); profil kategorilerine 3 px sol vurgu çizgisi eklendi ve özellik listesi alt satıra sarıldı.
+- **P3 — Arayüz Sadeleştirme ve Erişilebilirlik:** Aktif profil yüklüyken üst bardaki `Profil Kaydet...` gizlenip alttaki aktif profil şeridine **`Düzenle...`** eklendi; boş Programlama ekranındaki mükerrer `Dosyayı İçe Aktar...` kaldırıldı; `"Bağlı Sürücü:"` → `"Sürücü / Model:"` yapıldı; kısa profil kartlarındaki boş dikey esneme kaldırıldı; dil değişiminde alt durum çubuğu otomatik yenileniyor; pencere kontrol, sekme ve ikon butonlarına `AutomationProperties.Name` eklendi.
+
 ## [v0.7.7] - 2026-12-29
 
 **FEIG NFC Çoklu-Marka Beklemeli Okuma, Yanıp Sönme ve Teşhis Düzeltmesi:** Ortak FEIG NFC okuyucuda `multiprog`'un `t4tp` arkasında kilitlenip hiç çalışmaması, tarama sırasında üst çubukta USB NFC'nin kopup geliyor gibi yanıp sönmesi ve sessiz kalan hata kayıtları giderildi.

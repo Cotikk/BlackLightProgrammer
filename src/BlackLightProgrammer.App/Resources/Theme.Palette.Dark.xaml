@@ -10,6 +10,18 @@
     <SolidColorBrush x:Key="Brush_Border" Color="#27272A" />
     <SolidColorBrush x:Key="Brush_BorderStrong" Color="#3F3F46" />
 
+    <SolidColorBrush x:Key="Brush_HeaderSurface" Color="#111114" />
+    <SolidColorBrush x:Key="Brush_HeaderBorder" Color="#27272A" />
+    <SolidColorBrush x:Key="Brush_HeaderDivider" Color="#3F3F46" />
+    <SolidColorBrush x:Key="Brush_HeaderTextPrimary" Color="#F4F4F5" />
+    <SolidColorBrush x:Key="Brush_HeaderTextSecondary" Color="#A1A1AA" />
+    <SolidColorBrush x:Key="Brush_HeaderTextMuted" Color="#71717A" />
+    <SolidColorBrush x:Key="Brush_HeaderBadgeSurface" Color="#1E1E22" />
+    <SolidColorBrush x:Key="Brush_HeaderTabHoverBg" Color="#09090B" />
+    <SolidColorBrush x:Key="Brush_HeaderTabActiveBg" Color="#1E1E22" />
+    <SolidColorBrush x:Key="Brush_HeaderTabActiveBorder" Color="#F4F4F5" />
+    <SolidColorBrush x:Key="Brush_HeaderTabActiveForeground" Color="#F4F4F5" />
+
     <SolidColorBrush x:Key="Brush_Primary" Color="#F4F4F5" />
     <SolidColorBrush x:Key="Brush_PrimaryHover" Color="#E4E4E7" />
     <SolidColorBrush x:Key="Brush_PrimaryPressed" Color="#D4D4D8" />
@@ -47,6 +59,11 @@
     <SolidColorBrush x:Key="Brush_ListItemSelected" Color="#27272A" />
     <SolidColorBrush x:Key="Brush_DataGridHeader" Color="#18181B" />
 
+    <SolidColorBrush x:Key="Brush_ScrollBarTrack" Color="#111114" />
+    <SolidColorBrush x:Key="Brush_ScrollBarThumb" Color="#3F3F46" />
+    <SolidColorBrush x:Key="Brush_ScrollBarThumbHover" Color="#52525B" />
+    <SolidColorBrush x:Key="Brush_ScrollBarThumbDrag" Color="#71717A" />
+
     <SolidColorBrush x:Key="Brush_CaptureTx" Color="#60A5FA" />
     <SolidColorBrush x:Key="Brush_CaptureRx" Color="#4ADE80" />
 
@@ -63,6 +80,7 @@
     <SolidColorBrush x:Key="Brush_ChartSelectedHalo" Color="#3AF59E0B" />
     <SolidColorBrush x:Key="Brush_ChartTagBg" Color="#EC111114" />
 
+    <BitmapImage x:Key="AppHeaderWordmarkImage" UriSource="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-wordmark-dark.png" />
     <BitmapImage x:Key="AppWordmarkImage" UriSource="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-wordmark-dark.png" />
     <BitmapImage x:Key="AppLogoImage" UriSource="pack://application:,,,/BlackLightProgrammer.App;component/Assets/app-logo-dark.png" />
 

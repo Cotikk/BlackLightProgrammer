@@ -382,6 +382,7 @@
                                 </StackPanel>
                             </Button>
                             <Button Command="{Binding OpenSaveProfileDialogCommand}"
+                                    Visibility="{Binding HasActiveProfile, Converter={StaticResource InvBoolToVis}}"
                                     Margin="0,0,6,0">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <views:MonoIcon Data="{DynamicResource Icon_Save}" IconSize="13.5" />
@@ -421,6 +422,12 @@
                                         <TextBlock Text="{DynamicResource Str_ProfileBtnUpdate}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
+                                <Button Command="{Binding OpenSaveProfileDialogCommand}"
+                                        Padding="8,2"
+                                        FontSize="11"
+                                        Margin="0,0,5,0">
+                                    <TextBlock Text="{DynamicResource Str_ProfileBtnEdit}" VerticalAlignment="Center" />
+                                </Button>
                                 <Button Command="{Binding SaveActiveProfileAsCommand}"
                                         Padding="8,2"
                                         FontSize="11"
@@ -430,6 +437,7 @@
                                 <Button Content="✕"
                                         Command="{Binding ClearActiveProfileCommand}"
                                         ToolTip="{DynamicResource Str_ProfileClearActiveTooltip}"
+                                        AutomationProperties.Name="{DynamicResource Str_ProfileClearActiveTooltip}"
                                         Padding="5,1"
                                         FontSize="10.5"
                                         Background="Transparent"

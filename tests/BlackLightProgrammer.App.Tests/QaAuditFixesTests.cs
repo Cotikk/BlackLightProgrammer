@@ -229,6 +229,116 @@ public sealed class QaAuditFixesTests
         });
     }
 
+    [Fact]
+    public void FilterPillTwoWaySetters_CatalogLoadingText_AndStatusLanguageRefreshWork()
+    {
+        RunOnStaThread(() =>
+        {
+            EnsureWpfAppInitialized();
+            var originalLang = LocalizationService.CurrentLanguageCode;
+            var tempRoot = Path.Combine(Path.GetTempPath(), "blp-p1p2p3-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempRoot);
+            var settings = new AppSettingsService(tempRoot);
+            var bindings = new PortBindingStore(settings.PortBindingsFilePath);
+            var leases = new TransportLeaseManager();
+            var discovery = new WindowsPortDiscoveryService(bindings);
+            var registry = new AdapterRegistry(leases);
+            var safety = new WriteSafetyCoordinator();
+            var vm = new MainViewModel(settings, bindings, leases, discovery, registry, safety);
+            try
+            {
+                LocalizationService.ApplyLanguage(LocalizationService.TurkishCode);
+
+                // P1: Mutually-exclusive filter pill TwoWay setters
+                vm.IsFilterNfc = true;
+                Assert.True(vm.IsFilterNfc);
+                Assert.False(vm.IsFilterAll);
+                vm.IsFilterDali = true;
+                Assert.True(vm.IsFilterDali);
+                Assert.False(vm.IsFilterNfc);
+
+                vm.IsBrandFilterMultiProg = true;
+                Assert.True(vm.IsBrandFilterMultiProg);
+                Assert.False(vm.IsBrandFilterAll);
+                vm.IsBrandFilterTridonic = true;
+                Assert.True(vm.IsBrandFilterTridonic);
+                Assert.False(vm.IsBrandFilterMultiProg);
+
+                vm.IsProfileBrandFilterT4tp = true;
+                Assert.True(vm.IsProfileBrandFilterT4tp);
+                Assert.False(vm.IsProfileBrandFilterAll);
+
+                // P1: Kelvin RadioButton callback
+                int? selectedKelvin = null;
+                var opt = new ProfileKelvinFilterOption(4000, "4000K", isSelected: false, onSelected: k => selectedKelvin = k);
+                opt.IsSelected = true;
+                Assert.Equal(4000, selectedKelvin);
+
+                // P2: CatalogCountText reflects IsCatalogLoading
+                vm.IsCatalogLoaded = false;
+                vm.IsCatalogLoading = true;
+                Assert.Equal(Application.Current!.TryFindResource("Str_CatalogLoading") as string, vm.CatalogCountText);
+                vm.IsCatalogLoading = false;
+                Assert.Equal(Application.Current!.TryFindResource("Str_CatalogNotLoadedYet") as string, vm.CatalogCountText);
+
+                // P2: T4TP Turkish label & feature code translations
+                Assert.Equal("Yük Gücü", LocalizationService.TranslateParameterLabel("cur.lpw0", "Load Power"));
+                Assert.Equal("Min. Dim Seviyesi", LocalizationService.TranslateParameterLabel("ajdim.lvl", "Min Dim Lvl"));
+                Assert.Equal("Çalışma Süresi 1", LocalizationService.TranslateParameterLabel("clm.t1", "Operating Time 1"));
+                Assert.Equal("Çıkış Seviyesi 2", LocalizationService.TranslateParameterLabel("clm.l2", "Output Level 2"));
+                Assert.Equal("Çalışma Modu", LocalizationService.TranslateFeatureCode("om"));
+                Assert.Equal("Çıkış Akımı", LocalizationService.TranslateFeatureCode("cur"));
+                Assert.Equal("Sabit Lümen", LocalizationService.TranslateFeatureCode("clm"));
+                Assert.Equal("Çalışma Süresi", LocalizationService.TranslateFeatureCode("ops"));
+                Assert.Equal("Yapılandırma Kilidi", LocalizationService.TranslateFeatureCode("key"));
+
+                // P3: Localized resource keys exist and status bar updates on language switch
+                Assert.False(string.IsNullOrWhiteSpace(Application.Current!.TryFindResource("Str_ProfileBtnEdit") as string));
+                Assert.Equal("Sürücü / Model:", Application.Current!.TryFindResource("Str_ProfileDialogDriverBindingLabel") as string);
+                var trStatus = vm.StatusText;
+                LocalizationService.ApplyLanguage(LocalizationService.EnglishCode);
+                Assert.NotEqual(trStatus, vm.StatusText);
+                Assert.Equal(Application.Current!.TryFindResource("Str_StatusReady") as string, vm.StatusText);
+            }
+            finally
+            {
+                LocalizationService.ApplyLanguage(originalLang);
+                vm.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                try { Directory.Delete(tempRoot, recursive: true); } catch { }
+            }
+        });
+    }
+
+    [Fact]
+    public void ModelDetailsSummary_FormatsBrandTransportsAndFiltersNonMetadataReadOnlyFields()
+    {
+        RunOnStaThread(() =>
+        {
+            EnsureWpfAppInitialized();
+            var schema = new DriverSchema(
+                BrandId: "t4tp",
+                ModelId: "AM51776",
+                ModelName: "IT 0-10 240/100-277/1A05 P67 G",
+                SupportedTransports: [TransportKind.SerialCom],
+                Parameters:
+                [
+                    new ParameterDescriptor("cur.en", "Enable", "Output Current", ParameterKind.ReadOnly, null, null, null, null, null, true, ParameterValue.FromReadOnly("True")),
+                    new ParameterDescriptor("clm.t2", "Time 2", "Constant Lumen", ParameterKind.ReadOnly, "kh", null, null, null, null, true, ParameterValue.FromReadOnly("255")),
+                    new ParameterDescriptor("rated_power_w", "Rated Power", "Device Info", ParameterKind.ReadOnly, "W", null, null, null, null, true, ParameterValue.FromReadOnly("240"))
+                ]);
+
+            var editor = new ParameterEditorViewModel();
+            editor.LoadSchema(schema);
+            var details = editor.GetModelDetailsSummary();
+
+            Assert.DoesNotContain(details, d => d.Value == "t4tp");
+            Assert.DoesNotContain(details, d => d.Value == "SerialCom");
+            Assert.Contains(details, d => d.Value == "COM");
+            Assert.DoesNotContain(details, d => d.Key == "Enable" || d.Key == "Time 2");
+            Assert.Contains(details, d => d.Value == "240");
+        });
+    }
+
     private static void EnsureWpfAppInitialized()
     {
         if (Application.Current is null)

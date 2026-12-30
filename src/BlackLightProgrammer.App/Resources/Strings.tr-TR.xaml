@@ -340,8 +340,11 @@
     <!-- Appearance & Theme -->
     <sys:String x:Key="Str_SettingsThemeLabel">Tema:</sys:String>
     <sys:String x:Key="Str_ThemeSystem">Sistem (Windows)</sys:String>
-    <sys:String x:Key="Str_ThemeLight">Açık</sys:String>
+    <sys:String x:Key="Str_ThemeLight">Açık — Alüminyum</sys:String>
     <sys:String x:Key="Str_ThemeDark">Karanlık</sys:String>
+    <sys:String x:Key="Str_ThemeWarmStone">Sıcak Taş</sys:String>
+    <sys:String x:Key="Str_ThemeTechBlue">Kobalt Açık</sys:String>
+    <sys:String x:Key="Str_ThemeDualTone">Stüdyo (Çift Ton)</sys:String>
 
     <!-- Multi-Brand Auto Mode (Phase D) -->
     <sys:String x:Key="Str_AutoModeStart">Auto Mode</sys:String>
@@ -409,6 +412,7 @@
     <sys:String x:Key="Str_ProfileBtnImport">İçe Aktar...</sys:String>
     <sys:String x:Key="Str_ProfileBtnExportZip">Yedekle (.zip)</sys:String>
     <sys:String x:Key="Str_ProfileBtnSave">Profil Kaydet...</sys:String>
+    <sys:String x:Key="Str_ProfileBtnEdit">Düzenle...</sys:String>
     <sys:String x:Key="Str_ProfileBtnUpdate">Profili Güncelle</sys:String>
     <sys:String x:Key="Str_ProfileBtnSaveAs">Farklı Kaydet...</sys:String>
     <sys:String x:Key="Str_ProfileActiveBarLabel">Aktif Profil</sys:String>
@@ -449,7 +453,7 @@
     <sys:String x:Key="Str_ProfileDialogKelvinHint">Örn: 3000, 4000, 6500</sys:String>
     <sys:String x:Key="Str_ProfileDialogNameLabel">Profil Adı</sys:String>
     <sys:String x:Key="Str_ProfileDialogNotesLabel">Atölye Notu (Opsiyonel)</sys:String>
-    <sys:String x:Key="Str_ProfileDialogDriverBindingLabel">Bağlı Sürücü:</sys:String>
+    <sys:String x:Key="Str_ProfileDialogDriverBindingLabel">Sürücü / Model:</sys:String>
     <sys:String x:Key="Str_ProfileDialogSaveButton">Profili Kaydet</sys:String>
     <sys:String x:Key="Str_ProfileDialogCancelButton">İptal</sys:String>
     <sys:String x:Key="Str_ProfileDialogValidationNameRequired">Lütfen bir profil adı girin.</sys:String>

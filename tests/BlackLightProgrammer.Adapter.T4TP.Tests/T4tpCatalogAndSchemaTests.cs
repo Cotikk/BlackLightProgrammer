@@ -26,6 +26,16 @@ public class T4tpCatalogAndSchemaTests
         var summary = T4tpCatalogStore.ToModelSummary(am52320);
         Assert.Equal(am52320.DeviceTypeName, summary.ModelName);
         Assert.DoesNotContain("—", summary.ModelName, StringComparison.Ordinal);
+        Assert.DoesNotContain("BRAND_", summary.Series, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal("OSRAM", T4tpCatalogStore.FormatBrandSeries("BRAND_OSRAM"));
+        Assert.Equal("Inventronics", T4tpCatalogStore.FormatBrandSeries("BRAND_INVENTRONICS"));
+        Assert.Equal("Tridonic", T4tpCatalogStore.FormatBrandSeries("BRAND_TRIDONIC"));
+
+        var am51776 = Assert.Single(entries, e => string.Equals(e.ModelId, "AM51776", StringComparison.OrdinalIgnoreCase));
+        var parsedAm51776 = T4tpFeaSchemaMapper.BuildSchema(am51776, Path.Combine(paths.FeaDir, am51776.FeaFileName));
+        var loadPower = parsedAm51776.Schema.Parameters.Single(p => string.Equals(p.Key, "cur.lpw0", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("W", loadPower.Unit);
     }
 
     [Fact]

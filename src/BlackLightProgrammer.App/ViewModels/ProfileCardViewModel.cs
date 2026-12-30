@@ -9,19 +9,34 @@ namespace BlackLightProgrammer.App.ViewModels;
 
 public sealed partial class ProfileKelvinFilterOption : ObservableObject
 {
+    private readonly Action<int?>? _onSelected;
+
     [ObservableProperty]
     private bool _isSelected;
 
-    public ProfileKelvinFilterOption(int? kelvinValue, string displayName, bool isSelected = false)
+    public ProfileKelvinFilterOption(
+        int? kelvinValue,
+        string displayName,
+        bool isSelected = false,
+        Action<int?>? onSelected = null)
     {
         KelvinValue = kelvinValue;
         DisplayName = displayName;
         _isSelected = isSelected;
+        _onSelected = onSelected;
     }
 
     public int? KelvinValue { get; }
 
     public string DisplayName { get; }
+
+    partial void OnIsSelectedChanged(bool value)
+    {
+        if (value)
+        {
+            _onSelected?.Invoke(KelvinValue);
+        }
+    }
 }
 
 public enum ProfileFamilyOptionKind
@@ -190,7 +205,7 @@ public sealed partial class ProfileCardViewModel : ObservableObject
     public bool HasPartialProgramming => Profile.SelectedProgrammingFeatures is { Count: > 0 };
 
     public string PartialFeaturesText => HasPartialProgramming
-        ? string.Join(", ", Profile.SelectedProgrammingFeatures!)
+        ? string.Join(", ", Profile.SelectedProgrammingFeatures!.Select(LocalizationService.TranslateFeatureCode))
         : string.Empty;
 
     public IReadOnlyList<ProfileChangeDisplayRow> PreviewChanges { get; private set; } = Array.Empty<ProfileChangeDisplayRow>();
@@ -276,6 +291,7 @@ public sealed partial class ProfileCardViewModel : ObservableObject
         OnPropertyChanged(nameof(PreviewChanges));
         OnPropertyChanged(nameof(ChangesHeaderText));
         OnPropertyChanged(nameof(MoreChangesText));
+        OnPropertyChanged(nameof(PartialFeaturesText));
     }
 
     private void RebuildChangeRows()

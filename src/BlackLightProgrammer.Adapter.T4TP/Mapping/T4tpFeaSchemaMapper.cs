@@ -271,7 +271,7 @@ public static class T4tpFeaSchemaMapper
                 }
 
                 var unitRaw = propElem.Attribute("Unit")?.Value?.Trim();
-                var unit = string.IsNullOrWhiteSpace(unitRaw) ? null : unitRaw;
+                var unit = string.IsNullOrWhiteSpace(unitRaw) ? InferMissingUnit(key, label) : unitRaw;
 
                 ParseProperty(key, label, feat.GroupName, unit, propElem, parameters, propertiesByKey, sharedEnums);
                 addedCount++;
@@ -952,6 +952,18 @@ public static class T4tpFeaSchemaMapper
             IsReadOnly: true,
             EnumLabelToRawValue: null,
             EnumRawValueToLabel: null);
+    }
+
+    private static string? InferMissingUnit(string key, string label)
+    {
+        if (key.StartsWith("cur.lpw", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(label, "Load Power", StringComparison.OrdinalIgnoreCase) ||
+            label.EndsWith("Power", StringComparison.OrdinalIgnoreCase))
+        {
+            return "W";
+        }
+
+        return null;
     }
 
     private static bool TryGetFiniteDouble(Dictionary<string, string> constants, string name, out double result)

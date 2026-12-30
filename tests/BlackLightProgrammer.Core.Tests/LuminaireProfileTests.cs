@@ -79,6 +79,56 @@ public sealed class LuminaireProfileTests : IDisposable
     }
 
     [Fact]
+    public void ParameterDefaultDiffBuilder_ExcludesOpsTiLiveTelemetryCounter()
+    {
+        var schema = new DriverSchema(
+            BrandId: "t4tp",
+            ModelId: "AM51776",
+            ModelName: "AM51776",
+            SupportedTransports: [TransportKind.SerialCom],
+            Parameters:
+            [
+                new ParameterDescriptor("cur.0", "Current", "Output Current", ParameterKind.Numeric, "mA", 70, 1050, 1, null, false, ParameterValue.FromNumber(700)),
+                new ParameterDescriptor("ops.ti", "Time", "Operating Time", ParameterKind.Numeric, "kh", 0, 1000, 0.0001, null, false, ParameterValue.FromNumber(0))
+            ]);
+        var snapshot = new DriverSnapshot(
+            BrandId: "t4tp",
+            ModelId: "AM51776",
+            ReportedHardwareModelId: "AM51776",
+            Values: new Dictionary<string, ParameterValue>(StringComparer.Ordinal)
+            {
+                ["cur.0"] = ParameterValue.FromNumber(850),
+                ["ops.ti"] = ParameterValue.FromNumber(0.0007)
+            },
+            IsFromLiveRead: true);
+
+        var diffs = ParameterDefaultDiffBuilder.BuildDefaultChanges(schema, snapshot);
+        Assert.Single(diffs);
+        Assert.Equal("cur.0", diffs[0].Key);
+
+        var profile = new LuminaireProfile(
+            SchemaVersion: 1,
+            ProfileId: "p-opsti",
+            ProfileName: "Test",
+            LuminaireFamily: "BAHAM",
+            TargetPowerW: null,
+            MeasuredPowerW: null,
+            LedBoardSpec: null,
+            Notes: null,
+            DriverBinding: new LuminaireDriverBinding("t4tp", "AM51776", "AM51776"),
+            Parameters: new Dictionary<string, ParameterValue>(StringComparer.Ordinal)
+            {
+                ["cur.0"] = ParameterValue.FromNumber(850),
+                ["ops.ti"] = ParameterValue.FromNumber(0)
+            },
+            SelectedProgrammingFeatures: null,
+            DefaultChangesSummary: diffs,
+            CreatedAtUtc: DateTimeOffset.UtcNow,
+            UpdatedAtUtc: DateTimeOffset.UtcNow);
+        Assert.True(ParameterDefaultDiffBuilder.MatchesLiveSnapshot(schema, snapshot, profile));
+    }
+
+    [Fact]
     public void LuminaireProfileStore_PersistsColorTemperatureK_AndKeepsLegacyJsonCompatible()
     {
         var store = new LuminaireProfileStore(Path.Combine(_tempRoot, "profiles-cct"));

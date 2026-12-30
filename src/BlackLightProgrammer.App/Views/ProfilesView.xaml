@@ -15,7 +15,8 @@
             <Border CornerRadius="8"
                     BorderThickness="1"
                     Padding="14,12"
-                    Margin="0,0,10,10">
+                    Margin="0,0,10,10"
+                    VerticalAlignment="Top">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="{DynamicResource Brush_Surface}" />
@@ -45,7 +46,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
@@ -215,20 +216,16 @@
                             Padding="9,7"
                             Margin="0,0,0,8">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,4">
-                                <TextBlock DockPanel.Dock="Right"
-                                           Text="{Binding PartialFeaturesText}"
-                                           Visibility="{Binding HasPartialProgramming, Converter={StaticResource BoolToVis}}"
-                                           FontFamily="Consolas"
-                                           FontSize="10"
-                                           Foreground="{DynamicResource Brush_WarningTitle}"
-                                           Margin="6,0,0,0"
-                                           VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding ChangesHeaderText}"
-                                           FontSize="11"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource Brush_TextSecondary}" />
-                            </DockPanel>
+                            <TextBlock Text="{Binding ChangesHeaderText}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush_TextSecondary}" />
+                            <TextBlock Text="{Binding PartialFeaturesText}"
+                                       Visibility="{Binding HasPartialProgramming, Converter={StaticResource BoolToVis}}"
+                                       FontSize="10.5"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush_WarningTitle}"
+                                       Margin="0,2,0,4" />
 
                             <ItemsControl ItemsSource="{Binding PreviewChanges}"
                                           Visibility="{Binding HasChanges, Converter={StaticResource BoolToVis}}">
@@ -287,6 +284,7 @@
                             <Button Command="{Binding DataContext.DuplicateProfileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     CommandParameter="{Binding}"
                                     ToolTip="{DynamicResource Str_ProfileBtnDuplicate}"
+                                    AutomationProperties.Name="{DynamicResource Str_ProfileBtnDuplicate}"
                                     Padding="7,4"
                                     Margin="0,0,4,0"
                                     IsEnabled="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InvBool}}">
@@ -295,6 +293,7 @@
                             <Button Command="{Binding DataContext.ExportSingleProfileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     CommandParameter="{Binding}"
                                     ToolTip="{DynamicResource Str_ProfileBtnExportSingle}"
+                                    AutomationProperties.Name="{DynamicResource Str_ProfileBtnExportSingle}"
                                     Padding="7,4"
                                     Margin="0,0,4,0"
                                     IsEnabled="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InvBool}}">
@@ -303,6 +302,7 @@
                             <Button Command="{Binding DataContext.DeleteProfileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                     CommandParameter="{Binding}"
                                     ToolTip="{DynamicResource Str_ProfileBtnDelete}"
+                                    AutomationProperties.Name="{DynamicResource Str_ProfileBtnDelete}"
                                     Padding="7,4"
                                     IsEnabled="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InvBool}}">
                                 <views:MonoIcon Data="{DynamicResource Icon_Clear}" IconSize="12.5" Margin="0" />
@@ -437,6 +437,7 @@
                                     Padding="6,2"
                                     MinWidth="0"
                                     ToolTip="{DynamicResource Str_ProfileToggleSidebarTooltip}"
+                                    AutomationProperties.Name="{DynamicResource Str_ProfileToggleSidebarTooltip}"
                                     Command="{Binding ToggleProfileCategorySidebarCommand}" />
                             <TextBlock Text="{DynamicResource Str_ProfileCategoriesTitle}"
                                        FontSize="11.5"
@@ -453,16 +454,18 @@
                                     <DataTemplate>
                                         <StackPanel Margin="0,0,0,2">
                                             <!-- Parent Category Row -->
-                                            <Border CornerRadius="5" Padding="4,5">
+                                            <Border CornerRadius="5" Padding="4,5" BorderThickness="3,0,0,0">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
                                                         <Setter Property="Background" Value="Transparent" />
+                                                        <Setter Property="BorderBrush" Value="Transparent" />
                                                         <Style.Triggers>
                                                             <Trigger Property="IsMouseOver" Value="True">
                                                                 <Setter Property="Background" Value="{DynamicResource Brush_ListItemHover}" />
                                                             </Trigger>
                                                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                                 <Setter Property="Background" Value="{DynamicResource Brush_ListItemSelected}" />
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush_Primary}" />
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -564,16 +567,18 @@
                                                           Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <Border CornerRadius="4" Padding="6,4" Margin="0,1,0,0">
+                                                        <Border CornerRadius="4" Padding="6,4" Margin="0,1,0,0" BorderThickness="3,0,0,0">
                                                             <Border.Style>
                                                                 <Style TargetType="Border">
                                                                     <Setter Property="Background" Value="Transparent" />
+                                                                    <Setter Property="BorderBrush" Value="Transparent" />
                                                                     <Style.Triggers>
                                                                         <Trigger Property="IsMouseOver" Value="True">
                                                                             <Setter Property="Background" Value="{DynamicResource Brush_ListItemHover}" />
                                                                         </Trigger>
                                                                         <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                                             <Setter Property="Background" Value="{DynamicResource Brush_ListItemSelected}" />
+                                                                            <Setter Property="BorderBrush" Value="{DynamicResource Brush_Primary}" />
                                                                         </DataTrigger>
                                                                     </Style.Triggers>
                                                                 </Style>
@@ -663,6 +668,7 @@
                                     MinWidth="0"
                                     Margin="0,0,8,0"
                                     ToolTip="{DynamicResource Str_ProfileToggleSidebarTooltip}"
+                                    AutomationProperties.Name="{DynamicResource Str_ProfileToggleSidebarTooltip}"
                                     Visibility="{Binding ShowProfileSidebarReopenButton, Converter={StaticResource BoolToVis}}"
                                     Command="{Binding ToggleProfileCategorySidebarCommand}" />
 
@@ -690,31 +696,26 @@
                             </Grid>
 
                             <WrapPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                                <ToggleButton Content="{DynamicResource Str_CatalogTransportAll}"
-                                              Style="{DynamicResource FilterPillButtonStyle}"
-                                              IsChecked="{Binding IsProfileBrandFilterAll, Mode=OneWay}"
-                                              Command="{Binding SelectProfileBrandFilterCommand}"
-                                              CommandParameter="All" />
-                                <ToggleButton Content="Sosen"
-                                              Style="{DynamicResource FilterPillButtonStyle}"
-                                              IsChecked="{Binding IsProfileBrandFilterSosen, Mode=OneWay}"
-                                              Command="{Binding SelectProfileBrandFilterCommand}"
-                                              CommandParameter="sosen" />
-                                <ToggleButton Content="T4TP"
-                                              Style="{DynamicResource FilterPillButtonStyle}"
-                                              IsChecked="{Binding IsProfileBrandFilterT4tp, Mode=OneWay}"
-                                              Command="{Binding SelectProfileBrandFilterCommand}"
-                                              CommandParameter="t4tp" />
-                                <ToggleButton Content="Multi-Prog"
-                                              Style="{DynamicResource FilterPillButtonStyle}"
-                                              IsChecked="{Binding IsProfileBrandFilterMultiProg, Mode=OneWay}"
-                                              Command="{Binding SelectProfileBrandFilterCommand}"
-                                              CommandParameter="multiprog" />
-                                <ToggleButton Content="Tridonic"
-                                              Style="{DynamicResource FilterPillButtonStyle}"
-                                              IsChecked="{Binding IsProfileBrandFilterTridonic, Mode=OneWay}"
-                                              Command="{Binding SelectProfileBrandFilterCommand}"
-                                              CommandParameter="tridonic" />
+                                <RadioButton GroupName="ProfileBrandFilter"
+                                             Content="{DynamicResource Str_CatalogTransportAll}"
+                                             Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                             IsChecked="{Binding IsProfileBrandFilterAll, Mode=TwoWay}" />
+                                <RadioButton GroupName="ProfileBrandFilter"
+                                             Content="Sosen"
+                                             Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                             IsChecked="{Binding IsProfileBrandFilterSosen, Mode=TwoWay}" />
+                                <RadioButton GroupName="ProfileBrandFilter"
+                                             Content="T4TP"
+                                             Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                             IsChecked="{Binding IsProfileBrandFilterT4tp, Mode=TwoWay}" />
+                                <RadioButton GroupName="ProfileBrandFilter"
+                                             Content="Multi-Prog"
+                                             Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                             IsChecked="{Binding IsProfileBrandFilterMultiProg, Mode=TwoWay}" />
+                                <RadioButton GroupName="ProfileBrandFilter"
+                                             Content="Tridonic"
+                                             Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                             IsChecked="{Binding IsProfileBrandFilterTridonic, Mode=TwoWay}" />
                             </WrapPanel>
                         </Grid>
 
@@ -735,11 +736,10 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <ToggleButton Content="{Binding DisplayName}"
-                                                      Style="{DynamicResource FilterPillButtonStyle}"
-                                                      IsChecked="{Binding IsSelected, Mode=OneWay}"
-                                                      Command="{Binding DataContext.SelectProfileKelvinFilterCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                      CommandParameter="{Binding}" />
+                                        <RadioButton GroupName="ProfileKelvinFilter"
+                                                     Content="{Binding DisplayName}"
+                                                     Style="{DynamicResource FilterPillRadioButtonStyle}"
+                                                     IsChecked="{Binding IsSelected, Mode=TwoWay}" />
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

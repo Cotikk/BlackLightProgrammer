@@ -253,6 +253,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private readonly HashSet<string> _collapsedProfileFamilies = new(StringComparer.OrdinalIgnoreCase);
     private bool _suppressKelvinFilterChange;
+    private bool _suppressStatusKeyReset;
+    private string? _lastStatusResourceKey;
+    private object[]? _lastStatusArgs;
 
     [ObservableProperty]
     private LuminaireProfile? _activeProfile;
@@ -328,6 +331,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         CaptureConsole = new CaptureConsoleViewModel();
 
         _statusText = AppStrings.Get("Str_StatusReady");
+        _lastStatusResourceKey = "Str_StatusReady";
         _leaseStatusText = AppStrings.Get("Str_LeaseNone");
         _activeTransferSummary = AppStrings.Format("Str_StatusBarTransferFormat", AppStrings.Get("Str_StatusBarTransferNone"));
         _updateStatusText = AppStrings.Get("Str_UpdateStatusIdle");
@@ -429,11 +433,31 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         set { if (value) SelectedTabIndex = (int)WorkspaceTab.Settings; }
     }
 
-    public bool IsProfileBrandFilterAll => string.Equals(ProfileBrandFilterKey, "All", StringComparison.OrdinalIgnoreCase);
-    public bool IsProfileBrandFilterSosen => string.Equals(ProfileBrandFilterKey, "sosen", StringComparison.OrdinalIgnoreCase);
-    public bool IsProfileBrandFilterT4tp => string.Equals(ProfileBrandFilterKey, "t4tp", StringComparison.OrdinalIgnoreCase);
-    public bool IsProfileBrandFilterMultiProg => string.Equals(ProfileBrandFilterKey, "multiprog", StringComparison.OrdinalIgnoreCase);
-    public bool IsProfileBrandFilterTridonic => string.Equals(ProfileBrandFilterKey, "tridonic", StringComparison.OrdinalIgnoreCase);
+    public bool IsProfileBrandFilterAll
+    {
+        get => string.Equals(ProfileBrandFilterKey, "All", StringComparison.OrdinalIgnoreCase);
+        set { if (value) ProfileBrandFilterKey = "All"; }
+    }
+    public bool IsProfileBrandFilterSosen
+    {
+        get => string.Equals(ProfileBrandFilterKey, "sosen", StringComparison.OrdinalIgnoreCase);
+        set { if (value) ProfileBrandFilterKey = "sosen"; }
+    }
+    public bool IsProfileBrandFilterT4tp
+    {
+        get => string.Equals(ProfileBrandFilterKey, "t4tp", StringComparison.OrdinalIgnoreCase);
+        set { if (value) ProfileBrandFilterKey = "t4tp"; }
+    }
+    public bool IsProfileBrandFilterMultiProg
+    {
+        get => string.Equals(ProfileBrandFilterKey, "multiprog", StringComparison.OrdinalIgnoreCase);
+        set { if (value) ProfileBrandFilterKey = "multiprog"; }
+    }
+    public bool IsProfileBrandFilterTridonic
+    {
+        get => string.Equals(ProfileBrandFilterKey, "tridonic", StringComparison.OrdinalIgnoreCase);
+        set { if (value) ProfileBrandFilterKey = "tridonic"; }
+    }
 
     public bool ShowProfileKelvinFilter => ProfileKelvinFilterOptions.Count > 0;
     public bool ShowProfileCategorySidebar => HasAnyProfiles && IsProfileCategorySidebarOpen;
@@ -461,22 +485,64 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             string.IsNullOrWhiteSpace(liveSchema.ModelName) ? liveSchema.ModelId : liveSchema.ModelName)
         : string.Empty;
 
-    public bool IsFilterAll => string.Equals(CatalogFilterKey, "All", StringComparison.OrdinalIgnoreCase);
-    public bool IsFilterCom => string.Equals(CatalogFilterKey, "COM", StringComparison.OrdinalIgnoreCase);
-    public bool IsFilterNfc => string.Equals(CatalogFilterKey, "NFC", StringComparison.OrdinalIgnoreCase);
-    public bool IsFilterDali => string.Equals(CatalogFilterKey, "DALI", StringComparison.OrdinalIgnoreCase);
-    public bool IsFilterFavorites => string.Equals(CatalogFilterKey, "Favorites", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterAll
+    {
+        get => string.Equals(CatalogFilterKey, "All", StringComparison.OrdinalIgnoreCase);
+        set { if (value) CatalogFilterKey = "All"; }
+    }
+    public bool IsFilterCom
+    {
+        get => string.Equals(CatalogFilterKey, "COM", StringComparison.OrdinalIgnoreCase);
+        set { if (value) CatalogFilterKey = "COM"; }
+    }
+    public bool IsFilterNfc
+    {
+        get => string.Equals(CatalogFilterKey, "NFC", StringComparison.OrdinalIgnoreCase);
+        set { if (value) CatalogFilterKey = "NFC"; }
+    }
+    public bool IsFilterDali
+    {
+        get => string.Equals(CatalogFilterKey, "DALI", StringComparison.OrdinalIgnoreCase);
+        set { if (value) CatalogFilterKey = "DALI"; }
+    }
+    public bool IsFilterFavorites
+    {
+        get => string.Equals(CatalogFilterKey, "Favorites", StringComparison.OrdinalIgnoreCase);
+        set { if (value) CatalogFilterKey = "Favorites"; }
+    }
 
-    public bool IsBrandFilterAll => string.Equals(CatalogBrandFilterKey, "All", StringComparison.OrdinalIgnoreCase);
-    public bool IsBrandFilterSosen => string.Equals(CatalogBrandFilterKey, "sosen", StringComparison.OrdinalIgnoreCase);
-    public bool IsBrandFilterT4tp => string.Equals(CatalogBrandFilterKey, "t4tp", StringComparison.OrdinalIgnoreCase);
-    public bool IsBrandFilterMultiProg => string.Equals(CatalogBrandFilterKey, "multiprog", StringComparison.OrdinalIgnoreCase);
-    public bool IsBrandFilterTridonic => string.Equals(CatalogBrandFilterKey, "tridonic", StringComparison.OrdinalIgnoreCase);
+    public bool IsBrandFilterAll
+    {
+        get => string.Equals(CatalogBrandFilterKey, "All", StringComparison.OrdinalIgnoreCase);
+        set { if (value) CatalogBrandFilterKey = "All"; }
+    }
+    public bool IsBrandFilterSosen
+    {
+        get => string.Equals(CatalogBrandFilterKey, "sosen", StringComparison.OrdinalIgnoreCase);
+        set { if (value) CatalogBrandFilterKey = "sosen"; }
+    }
+    public bool IsBrandFilterT4tp
+    {
+        get => string.Equals(CatalogBrandFilterKey, "t4tp", StringComparison.OrdinalIgnoreCase);
+        set { if (value) CatalogBrandFilterKey = "t4tp"; }
+    }
+    public bool IsBrandFilterMultiProg
+    {
+        get => string.Equals(CatalogBrandFilterKey, "multiprog", StringComparison.OrdinalIgnoreCase);
+        set { if (value) CatalogBrandFilterKey = "multiprog"; }
+    }
+    public bool IsBrandFilterTridonic
+    {
+        get => string.Equals(CatalogBrandFilterKey, "tridonic", StringComparison.OrdinalIgnoreCase);
+        set { if (value) CatalogBrandFilterKey = "tridonic"; }
+    }
     public bool ShowCatalogBrandFilters => !AllowManualBrandSelection;
 
-    public string CatalogCountText => IsCatalogLoaded
-        ? AppStrings.Format("Str_CatalogCountFormat", FilteredModels.Count, AllModels.Count)
-        : AppStrings.Get("Str_CatalogNotLoadedYet");
+    public string CatalogCountText => IsCatalogLoading
+        ? AppStrings.Get("Str_CatalogLoading")
+        : IsCatalogLoaded
+            ? AppStrings.Format("Str_CatalogCountFormat", FilteredModels.Count, AllModels.Count)
+            : AppStrings.Get("Str_CatalogNotLoadedYet");
 
     public string FavoritesCountText => AppStrings.Format("Str_SettingsFavoritesCountFormat", _favoriteModelIds.Count);
 
@@ -716,7 +782,34 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     partial void OnIsCatalogLoadingChanged(bool value)
     {
+        OnPropertyChanged(nameof(CatalogCountText));
         OnPropertyChanged(nameof(ShowCatalogEmptyMessage));
+    }
+
+    partial void OnStatusTextChanged(string value)
+    {
+        if (!_suppressStatusKeyReset)
+        {
+            _lastStatusResourceKey = null;
+            _lastStatusArgs = null;
+        }
+    }
+
+    private void SetLocalizedStatus(string resourceKey, params object[] args)
+    {
+        _lastStatusResourceKey = resourceKey;
+        _lastStatusArgs = args.Length > 0 ? args : null;
+        _suppressStatusKeyReset = true;
+        try
+        {
+            StatusText = args.Length > 0
+                ? AppStrings.Format(resourceKey, args)
+                : AppStrings.Get(resourceKey);
+        }
+        finally
+        {
+            _suppressStatusKeyReset = false;
+        }
     }
 
     partial void OnIsBusyChanged(bool value)
@@ -3212,6 +3305,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             UpdateWaitReadStatusTexts(_waitReadContactLost);
         }
+        else if (!string.IsNullOrWhiteSpace(_lastStatusResourceKey))
+        {
+            SetLocalizedStatus(_lastStatusResourceKey, _lastStatusArgs ?? Array.Empty<object>());
+        }
     }
 
     private void OnDeviceBarPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -3388,7 +3485,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     SyncCatalogSelection(schema.ModelId, schema.BrandId);
                 }
 
-                StatusText = AppStrings.Format("Str_StatusUnifiedCatalogLoadedFormat", AllModels.Count, loadedBrandCount);
+                SetLocalizedStatus("Str_StatusUnifiedCatalogLoadedFormat", AllModels.Count, loadedBrandCount);
             }
             finally
             {
@@ -3452,7 +3549,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var schema = await host.GetModelSchemaAsync(modelId);
         ParameterEditor.LoadSchema(schema);
         NotifyActionCommands();
-        StatusText = AppStrings.Format("Str_StatusSchemaLoadedFormat", schema.ModelName, schema.Parameters.Count);
+        SetLocalizedStatus("Str_StatusSchemaLoadedFormat", schema.ModelName, schema.Parameters.Count);
     }
 
     private async Task RefreshPortsInternalAsync(string? preferredPortId)
@@ -3897,7 +3994,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         if (!silent && !preserveAutoReadyUi)
         {
-            StatusText = AppStrings.Get("Str_StatusDisconnectedMessage");
+            SetLocalizedStatus("Str_StatusDisconnectedMessage");
         }
     }
 
@@ -4177,7 +4274,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         SelectedProfileCategoryKind = node.NodeKind;
         SelectedProfileFamily = node.FamilyKey;
         SelectedProfileVariant = node.VariantKey;
-        ApplyProfileFilterAndSorting();
+        ApplyProfileCategorySelectionInPlace();
+        ApplyProfileFilterAndSorting(rebuildCategoryTree: false);
     }
 
     [RelayCommand]
@@ -4221,7 +4319,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         var schema = ParameterEditor.Schema;
         var proposed = ParameterEditor.BuildProposedSnapshot();
-        var diffs = ParameterDefaultDiffBuilder.BuildDefaultChanges(schema, proposed);
+        var diffs = ParameterDefaultDiffBuilder.BuildDefaultChanges(schema, proposed, LocalizationService.TranslateParameterLabel);
         var currentDisplay = ParameterDefaultDiffBuilder.ExtractOutputCurrentDisplay(schema, proposed.Values);
 
         var updated = ActiveProfile with
@@ -4238,7 +4336,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ActiveProfile = saved;
         IsActiveProfileDirty = false;
         ReloadProfilesFromStore();
-        StatusText = AppStrings.Format("Str_ProfileStatusUpdatedFormat", saved.ProfileName);
+        SetLocalizedStatus("Str_ProfileStatusUpdatedFormat", saved.ProfileName);
     }
 
     private bool CanUpdateActiveProfile => !IsBusy && HasActiveProfile && IsActiveProfileDirty && ParameterEditor.HasSchema;
@@ -4472,7 +4570,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         var schema = ParameterEditor.Schema;
         var proposed = ParameterEditor.BuildProposedSnapshot();
-        var diffs = ParameterDefaultDiffBuilder.BuildDefaultChanges(schema, proposed);
+        var diffs = ParameterDefaultDiffBuilder.BuildDefaultChanges(schema, proposed, LocalizationService.TranslateParameterLabel);
         var currentDisplay = ParameterDefaultDiffBuilder.ExtractOutputCurrentDisplay(schema, proposed.Values) ?? "—";
 
         var existingFamilies = AllProfiles
@@ -4537,7 +4635,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ActiveProfile = saved;
         IsActiveProfileDirty = false;
         ReloadProfilesFromStore();
-        StatusText = AppStrings.Format("Str_ProfileStatusSavedFormat", saved.ProfileName);
+        SetLocalizedStatus("Str_ProfileStatusSavedFormat", saved.ProfileName);
     }
 
     public bool CanStartProfileAutoMode => !IsBusy && DeviceBar.IsConnected;
@@ -4618,7 +4716,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             IsActiveProfileDirty = false;
             NotifyActionCommands();
             SelectedTabIndex = (int)WorkspaceTab.Programming;
-            StatusText = AppStrings.Format("Str_ProfileStatusLoadedFormat", profile.ProfileName);
+            SetLocalizedStatus("Str_ProfileStatusLoadedFormat", profile.ProfileName);
             loadedSuccessfully = true;
         });
 
@@ -4650,7 +4748,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ExportProfilesZipCommand.NotifyCanExecuteChanged();
     }
 
-    private void ApplyProfileFilterAndSorting()
+    private void ApplyProfileFilterAndSorting(bool rebuildCategoryTree = true)
     {
         var liveBrandId = HasLiveDriverForProfiles ? ParameterEditor.Schema?.BrandId : null;
         var liveModelId = HasLiveDriverForProfiles ? ParameterEditor.Schema?.ModelId : null;
@@ -4662,7 +4760,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             card.UpdateLiveContext(liveBrandId, liveModelId, activeProfileId);
         }
 
-        RebuildProfileCategoryTree();
+        if (rebuildCategoryTree)
+        {
+            RebuildProfileCategoryTree();
+        }
+        else
+        {
+            ApplyProfileCategorySelectionInPlace();
+        }
         RebuildProfileKelvinFilterOptions();
 
         FilteredProfiles.Clear();
@@ -4891,18 +4996,67 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             ProfileKelvinFilterOptions.Add(new ProfileKelvinFilterOption(
                 null,
                 AppStrings.Get("Str_CatalogTransportAll"),
-                isSelected: !ProfileKelvinFilter.HasValue));
+                isSelected: !ProfileKelvinFilter.HasValue,
+                onSelected: OnProfileKelvinOptionSelected));
 
             foreach (var k in distinctKelvins)
             {
                 ProfileKelvinFilterOptions.Add(new ProfileKelvinFilterOption(
                     k,
                     $"{k.ToString(CultureInfo.InvariantCulture)}K",
-                    isSelected: ProfileKelvinFilter == k));
+                    isSelected: ProfileKelvinFilter == k,
+                    onSelected: OnProfileKelvinOptionSelected));
             }
         }
 
         OnPropertyChanged(nameof(ShowProfileKelvinFilter));
+    }
+
+    private void OnProfileKelvinOptionSelected(int? kelvinValue)
+    {
+        if (_suppressKelvinFilterChange || ProfileKelvinFilter == kelvinValue)
+        {
+            return;
+        }
+
+        ProfileKelvinFilter = kelvinValue;
+    }
+
+    private void ApplyProfileCategorySelectionInPlace()
+    {
+        bool Matches(ProfileCategoryNodeViewModel node) => node.NodeKind switch
+        {
+            ProfileCategoryNodeKind.All => SelectedProfileCategoryKind == ProfileCategoryNodeKind.All,
+            ProfileCategoryNodeKind.Uncategorized => SelectedProfileCategoryKind == ProfileCategoryNodeKind.Uncategorized,
+            ProfileCategoryNodeKind.Family =>
+                SelectedProfileCategoryKind == ProfileCategoryNodeKind.Family &&
+                string.Equals(node.FamilyKey, SelectedProfileFamily, StringComparison.OrdinalIgnoreCase),
+            ProfileCategoryNodeKind.Variant =>
+                SelectedProfileCategoryKind == ProfileCategoryNodeKind.Variant &&
+                string.Equals(node.FamilyKey, SelectedProfileFamily, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(node.VariantKey ?? string.Empty, SelectedProfileVariant ?? string.Empty, StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+
+        var anySelected = false;
+        foreach (var node in ProfileCategoryTree)
+        {
+            var selected = Matches(node);
+            node.IsSelected = selected;
+            anySelected |= selected;
+
+            foreach (var child in node.Children)
+            {
+                var childSelected = Matches(child);
+                child.IsSelected = childSelected;
+                anySelected |= childSelected;
+            }
+        }
+
+        if (!anySelected && ProfileCategoryTree.Count > 0)
+        {
+            ProfileCategoryTree[0].IsSelected = true;
+        }
     }
 
     private bool MatchesSelectedProfileCategory(ProfileCardViewModel card) =>

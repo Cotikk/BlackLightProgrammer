@@ -70,9 +70,39 @@ public sealed class MultiProgCatalogStore
 
         var byModelId = new Dictionary<string, MultiProgCatalogModel>(StringComparer.OrdinalIgnoreCase);
         var byIdentityHex = new Dictionary<string, List<MultiProgCatalogModel>>(StringComparer.OrdinalIgnoreCase);
+        var visibleModels = new List<MultiProgCatalogModel>(models.Count);
         var summaries = new List<DriverModelSummary>(models.Count);
 
+        const string DaliSuffix = " [DALI]";
+        var baseByModelId = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var aliasTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var model in models)
+        {
+            if (model.ModelId.EndsWith(DaliSuffix, StringComparison.OrdinalIgnoreCase))
+            {
+                var baseId = model.ModelId[..^DaliSuffix.Length].TrimEnd();
+                if (baseByModelId.TryGetValue(baseId, out var existingIdx))
+                {
+                    var existing = visibleModels[existingIdx];
+                    if (IsExactDuplicateVariant(existing, model))
+                    {
+                        var mergedSupport = existing.SupportFeatures
+                            .Concat(model.SupportFeatures)
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .ToArray();
+                        visibleModels[existingIdx] = existing with { SupportFeatures = mergedSupport };
+                        aliasTargets[model.ModelId] = existing.ModelId;
+                        continue;
+                    }
+                }
+            }
+
+            baseByModelId.TryAdd(model.ModelId, visibleModels.Count);
+            visibleModels.Add(model);
+        }
+
+        foreach (var model in visibleModels)
         {
             byModelId.TryAdd(model.ModelId, model);
 
@@ -91,6 +121,15 @@ public sealed class MultiProgCatalogStore
             summaries.Add(ToModelSummary(model));
         }
 
+        foreach (var alias in aliasTargets)
+        {
+            if (byModelId.TryGetValue(alias.Value, out var targetModel))
+            {
+                byModelId.TryAdd(alias.Key, targetModel);
+            }
+        }
+
+        Models = visibleModels;
         ByModelId = byModelId;
         ByIdentityHex = byIdentityHex
             .ToDictionary(
@@ -103,6 +142,14 @@ public sealed class MultiProgCatalogStore
                 StringComparer.OrdinalIgnoreCase);
         Summaries = summaries;
     }
+
+    private static bool IsExactDuplicateVariant(MultiProgCatalogModel first, MultiProgCatalogModel second) =>
+        string.Equals(first.ModelName, second.ModelName, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(first.IdentityHex, second.IdentityHex, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(first.Family, second.Family, StringComparison.OrdinalIgnoreCase) &&
+        first.PowerW == second.PowerW &&
+        Math.Abs(first.MaxCurrentA - second.MaxCurrentA) < 0.0001 &&
+        Math.Abs(first.MaxVoltageV - second.MaxVoltageV) < 0.001;
 
     public IReadOnlyList<MultiProgCatalogModel> Models { get; }
 

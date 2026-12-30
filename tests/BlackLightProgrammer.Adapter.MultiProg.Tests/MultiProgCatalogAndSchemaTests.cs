@@ -43,6 +43,14 @@ public class MultiProgCatalogAndSchemaTests
             preferDali: true);
         Assert.NotNull(resolvedByBytes);
         Assert.Equal("NFM-680S270Gx", resolvedByBytes!.ModelId);
+
+        // Exact [DALI] duplicate EUM-240S105B(G/T/B) [DALI] is deduplicated from Summaries while alias lookup works.
+        Assert.Single(store.Summaries, s => s.ModelName.Equals("EUM-240S105B(G/T/B)", StringComparison.OrdinalIgnoreCase));
+        Assert.True(store.ByModelId.TryGetValue("EUM-240S105B(G/T/B)", out var baseEum240));
+        Assert.True(store.ByModelId.TryGetValue("EUM-240S105B(G/T/B) [DALI]", out var aliasEum240));
+        Assert.Equal(baseEum240!.ModelId, aliasEum240!.ModelId);
+        Assert.Contains("ExtTrigger", baseEum240.SupportFeatures, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains("ExtCurrent", baseEum240.SupportFeatures, StringComparer.OrdinalIgnoreCase);
     }
 
     [Fact]

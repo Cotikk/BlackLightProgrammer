@@ -716,13 +716,40 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
             var window = new MainWindow(vm, settingsService.Load());
             try
             {
-                // Switch explicitly to Light and check brushes + wordmark.
+                // Switch explicitly to Light (Aluminum Gray) and check brushes + wordmark.
                 vm.SelectedTheme = vm.AvailableThemes.Single(t => t.Mode == ThemeService.LightMode);
                 Assert.False(ThemeService.IsDarkActive);
                 var lightCanvas = Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_Canvas"));
-                Assert.Equal(Color.FromRgb(0xF8, 0xF9, 0xFA), lightCanvas.Color);
+                Assert.Equal(Color.FromRgb(0xEC, 0xEE, 0xF2), lightCanvas.Color);
                 var lightWordmark = Assert.IsType<BitmapImage>(Application.Current.TryFindResource("AppWordmarkImage"));
                 Assert.EndsWith("app-wordmark.png", lightWordmark.UriSource.OriginalString, StringComparison.OrdinalIgnoreCase);
+
+                // Verify additional themes: WarmStone, TechBlue, DualTone.
+                Assert.Equal(6, vm.AvailableThemes.Count);
+
+                vm.SelectedTheme = vm.AvailableThemes.Single(t => t.Mode == ThemeService.WarmStoneMode);
+                Assert.False(ThemeService.IsDarkActive);
+                Assert.Equal(ThemeService.WarmStoneMode, settingsService.Load().ThemeMode);
+                Assert.Equal(Color.FromRgb(0xF3, 0xF1, 0xEC), Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_Canvas")).Color);
+
+                vm.SelectedTheme = vm.AvailableThemes.Single(t => t.Mode == ThemeService.TechBlueMode);
+                Assert.False(ThemeService.IsDarkActive);
+                Assert.Equal(ThemeService.TechBlueMode, settingsService.Load().ThemeMode);
+                Assert.Equal(Color.FromRgb(0x1D, 0x4E, 0xD8), Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_Primary")).Color);
+
+                vm.SelectedTheme = vm.AvailableThemes.Single(t => t.Mode == ThemeService.DualToneMode);
+                Assert.False(ThemeService.IsDarkActive);
+                Assert.Equal(ThemeService.DualToneMode, settingsService.Load().ThemeMode);
+                Assert.Equal(Color.FromRgb(0x18, 0x18, 0x1B), Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_HeaderSurface")).Color);
+                Assert.Equal(Color.FromRgb(0xEE, 0xF0, 0xF4), Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_Canvas")).Color);
+                var dualHeaderWordmark = Assert.IsType<BitmapImage>(Application.Current.TryFindResource("AppHeaderWordmarkImage"));
+                Assert.EndsWith("app-wordmark-dark.png", dualHeaderWordmark.UriSource.OriginalString, StringComparison.OrdinalIgnoreCase);
+                var dualSplashWordmark = Assert.IsType<BitmapImage>(Application.Current.TryFindResource("AppWordmarkImage"));
+                Assert.EndsWith("app-wordmark.png", dualSplashWordmark.UriSource.OriginalString, StringComparison.OrdinalIgnoreCase);
+
+                window.Measure(new Size(1280, 740));
+                window.Arrange(new Rect(0, 0, 1280, 740));
+                window.UpdateLayout();
 
                 // Switch live to Dark and verify inverted palette + white logos + persistence.
                 var themeChangedRaised = 0;
@@ -763,12 +790,16 @@ public sealed class AppStartupAndLocalizationTests : IDisposable
                 LocalizationService.ApplyLanguage(LocalizationService.EnglishCode);
                 Assert.Equal(ThemeService.DarkMode, vm.SelectedTheme?.Mode);
                 Assert.Equal("Dark", vm.SelectedTheme?.DisplayName);
+                Assert.Equal("Light — Aluminum", vm.AvailableThemes.Single(t => t.Mode == ThemeService.LightMode).DisplayName);
+                Assert.Equal("Warm Stone", vm.AvailableThemes.Single(t => t.Mode == ThemeService.WarmStoneMode).DisplayName);
+                Assert.Equal("Cobalt Light", vm.AvailableThemes.Single(t => t.Mode == ThemeService.TechBlueMode).DisplayName);
+                Assert.Equal("Studio (Dual-Tone)", vm.AvailableThemes.Single(t => t.Mode == ThemeService.DualToneMode).DisplayName);
 
                 // Switch back to Light and verify full restoration.
                 vm.SelectedTheme = vm.AvailableThemes.Single(t => t.Mode == ThemeService.LightMode);
                 Assert.False(ThemeService.IsDarkActive);
                 var restoredCanvas = Assert.IsType<SolidColorBrush>(Application.Current.TryFindResource("Brush_Canvas"));
-                Assert.Equal(Color.FromRgb(0xF8, 0xF9, 0xFA), restoredCanvas.Color);
+                Assert.Equal(Color.FromRgb(0xEC, 0xEE, 0xF2), restoredCanvas.Color);
             }
             finally
             {
